@@ -180,6 +180,25 @@ internal static class PostgresStepHarness
         return new CompiledPostgresStep(compiled, stepId, VarKeys.Connection(Target));
     }
 
+    /// <summary>
+    /// Compiles the emitted helper class with <paramref name="probeBlock"/> as the only block, so a
+    /// test can call the helper's private members synchronously (by reflection) from the script body.
+    /// </summary>
+    public static CompiledScript CompileHelperProbe(string probeBlock)
+    {
+        const string stepId = "probe";
+        var model = new DbAssertPostgresModel(
+            Target: Target,
+            Query: "select 1",
+            Parameters: null,
+            Expect: new PostgresExpectation(RowCount: 1, Row: null));
+        var emitted = new DbAssertPostgresProvider().Emit(model, new PinCompileContext(stepId));
+        var probe = new CsxFragment(emitted.RequiredUsings, emitted.RequiredHelpers, probeBlock);
+        var assembled = CsxAssembler.Assemble(new[] { (stepId, probe) });
+        return RoslynScriptCompiler.CompileOnce(
+            assembled.CsxSource, additionalReferencePaths: s_additionalRefs);
+    }
+
     /// <summary>Reads the <c>actual</c> text out of a column-mismatch observation.</summary>
     public static string ActualOf(StepOutcome outcome)
     {

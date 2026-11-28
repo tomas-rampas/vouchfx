@@ -430,10 +430,8 @@ internal static class PgBinary
     public const uint OidDateRange = 3912;
     public const uint OidInt8Range = 3926;
 
-    /// <summary>The range flags the binary format uses: a lower bound that is inclusive, an upper bound that is inclusive, and an empty range.</summary>
+    /// <summary>The range flag the binary format uses for a lower bound that is inclusive (the only flag a row here sets).</summary>
     public const byte RangeLowerInclusive = 2;
-    public const byte RangeUpperInclusive = 4;
-    public const byte RangeEmpty = 1;
 
     private static readonly DateTime s_epoch = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
@@ -535,8 +533,9 @@ internal static class PgBinary
     }
 
     /// <summary>
-    /// A range: the flags byte, then each bound that is present as a 4-byte length and the element's
-    /// binary value (a null bound is infinite and has no bytes).
+    /// A range: the flags byte, then each bound that is given as a 4-byte length and the element's
+    /// binary value. Both bounds are written when given and a null bound writes nothing, so pass
+    /// both bounds: an infinite or empty range would also need its flag, which is not supported.
     /// </summary>
     public static byte[] Range(byte flags, byte[]? lower, byte[]? upper)
     {

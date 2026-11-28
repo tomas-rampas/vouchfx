@@ -17,6 +17,7 @@
 // row asserts the step's unreadable-value Fail instead (PostgresStepHarness.AssertRenderingAsync).
 using System.Globalization;
 using Vouchfx.Engine.Abstractions;
+using Vouchfx.Engine.Compilation;
 using Xunit;
 
 namespace Vouchfx.Steps.DbAssert.Postgres.Tests;
@@ -136,6 +137,42 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
         Assert.True(
             underSynthetic.Verdict == Verdict.Pass,
             $"Under the synthetic culture the text '{enGb}' was expected to pass; observed {underSynthetic.Verdict}: {underSynthetic.Observation}");
+    }
+
+    [Fact]
+    public async Task RangeRendering_RestoresTheCallersCulture_AfterTheSwapToInvariant()
+    {
+        // A range is not IFormattable, so RenderValue runs its ToString() under the invariant culture
+        // and must put the previous culture back. The test calls the emitted helper's private
+        // RenderValue synchronously from the script body and records the culture before the call
+        // and after it. Checking CurrentCulture after RunAsync returns would pass either way: the
+        // step's async method hands its caller the caller's own culture back.
+        const string probe = """
+            {
+                var __render = typeof(DbAssertPostgres_Helpers).GetMethod(
+                    "RenderValue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                var __range = new NpgsqlTypes.NpgsqlRange<System.DateTime>(
+                    new System.DateTime(2024, 1, 5), true, new System.DateTime(2024, 1, 7), false);
+                Vars["culture-before"] = System.Globalization.CultureInfo.CurrentCulture.Name;
+                Vars["rendered"] = (string)__render.Invoke(null, new object?[] { __range, "daterange" })!;
+                Vars["culture-after"] = System.Globalization.CultureInfo.CurrentCulture.Name;
+            }
+            """;
+        var compiled = PostgresStepHarness.CompileHelperProbe(probe);
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await PostgresStepHarness.UnderCultureAsync("cs-CZ", async () =>
+        {
+            await RoslynScriptCompiler.RunIsolatedAsync(compiled, new ScriptGlobalVariables(vars));
+            return 0;
+        });
+
+        // The script ran under cs-CZ, where the range's own text would use dd.MM.yyyy dates.
+        Assert.Equal("cs-CZ", vars["culture-before"]);
+        // The swap happened: the text is the invariant one.
+        Assert.Equal("[01/05/2024 00:00:00,01/07/2024 00:00:00)", vars["rendered"]);
+        // The restore happened.
+        Assert.Equal("cs-CZ", vars["culture-after"]);
     }
 
     [Fact]

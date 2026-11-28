@@ -10,9 +10,10 @@
 //     server's own ::text.
 //   - every other type is formatted with the invariant culture ("null" for SQL NULL). A range is
 //     not IFormattable, so the helper runs its ToString() under the invariant culture, and its text
-//     is the driver's .NET text, which is NOT the server's spelling: a daterange compares as
+//     is the driver's .NET text. For an integer or numeric range that is the server's spelling; for
+//     a date or timestamp range it is NOT: a daterange compares as
 //     "[01/05/2024 00:00:00,01/07/2024 00:00:00)" where the server's ::text is
-//     "[2024-01-05,2024-01-07)". These rows are deliberately not in IsoTable.
+//     "[2024-01-05,2024-01-07)". No range row is in IsoTable.
 //
 // RECORDED DEFECTS. These are pinned as today's behaviour, NOT endorsed, and not fixed here: a
 // change to any of them is a product decision, not a test edit. Each has a test marked
