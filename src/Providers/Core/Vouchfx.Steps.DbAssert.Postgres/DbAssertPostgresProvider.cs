@@ -399,16 +399,18 @@ public sealed class DbAssertPostgresProvider
         "                                }\n" +
         "                                // A read that throws is a Fail; it is never compared as text.\n" +
         "                                object? rawVal;\n" +
+        "                                string typeName;\n" +
         "                                try\n" +
         "                                {\n" +
         "                                    rawVal = reader.GetValue(ordinal);\n" +
+        "                                    typeName = reader.GetDataTypeName(ordinal);\n" +
         "                                }\n" +
         "                                catch (System.Exception ex) when (!(ex is System.OperationCanceledException))\n" +
         "                                {\n" +
         "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
         "                                    break;\n" +
         "                                }\n" +
-        "                                var actualVal = RenderValue(rawVal);\n" +
+        "                                var actualVal = RenderValue(rawVal, typeName);\n" +
         "                                if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
         "                                {\n" +
         "                                    failObservation =\n" +
@@ -488,8 +490,10 @@ public sealed class DbAssertPostgresProvider
         "\n" +
         "    /// <summary>\n" +
         "    /// The text a value read from the result is compared as: SQL NULL is \"null\".\n" +
+        "    /// The type name is the driver's name for the column's database type, passed so that a\n" +
+        "    /// provider can render by column type; this provider does not use it yet.\n" +
         "    /// </summary>\n" +
-        "    private static string RenderValue(object? rawVal)\n" +
+        "    private static string RenderValue(object? rawVal, string typeName)\n" +
         "    {\n" +
         "        return rawVal is System.DBNull || rawVal is null\n" +
         "            ? \"null\"\n" +

@@ -22,7 +22,7 @@ public sealed class DbAssertHelperReadPathIdentityTests
     private const string StretchStart = "var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);";
     private const string StretchEnd = "reader.Dispose();";
     private const string UnreadableStart = "private static string UnreadableValueObservation(";
-    private const string RenderValueDeclaration = "private static string RenderValue(object? rawVal)";
+    private const string RenderValueDeclaration = "private static string RenderValue(object? rawVal, string typeName)";
 
     private sealed class StubCtx : ICompileContext
     {
@@ -161,7 +161,13 @@ public sealed class DbAssertHelperReadPathIdentityTests
             // in every helper, so a provider can change how it renders a value (the method body)
             // without touching the statements above.
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bRenderValue\("));
-            Assert.Contains("var actualVal = RenderValue(rawVal);", stretch, StringComparison.Ordinal);
+            Assert.Contains("var actualVal = RenderValue(rawVal, typeName);", stretch, StringComparison.Ordinal);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bRenderValue\(rawVal, typeName\)"));
+
+            // The column's database type name is read beside the value, from the same reader and
+            // ordinal, inside the try whose catch makes an unreadable read a Fail.
+            Assert.Contains("reader.GetDataTypeName(ordinal)", stretch, StringComparison.Ordinal);
+            Assert.DoesNotContain("rawVal = null;", stretch, StringComparison.Ordinal);
             Assert.Contains(RenderValueDeclaration, helper, StringComparison.Ordinal);
             Assert.DoesNotContain(".ToString()", stretch, StringComparison.Ordinal);
         }

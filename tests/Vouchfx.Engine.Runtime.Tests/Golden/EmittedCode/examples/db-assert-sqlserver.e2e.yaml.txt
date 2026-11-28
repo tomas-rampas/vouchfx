@@ -104,7 +104,7 @@ System.Threading.Tasks
 Microsoft.Data.SqlClient
 Vouchfx.Engine.Abstractions
 @@@@ step 2 helpers
-DbAssertSqlServer_Helpers sha256=7778fb031e33cec28f82f6598824fc6008072874dd45afab4bf1d74caff0d21a
+DbAssertSqlServer_Helpers sha256=cf8a57fda09103d373b2d32c2dcca170804cf8ec33c5e59d6731b5247e657a68
 Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d
 @@@@ step 2 statement-block
 {
@@ -128,7 +128,7 @@ using Vouchfx.Engine.Abstractions;
 using System.Collections.Generic;
 using Microsoft.Data.SqlClient;
 
-// [helper DbAssertSqlServer_Helpers sha256=7778fb031e33cec28f82f6598824fc6008072874dd45afab4bf1d74caff0d21a: body elided, recorded by name and hash]
+// [helper DbAssertSqlServer_Helpers sha256=cf8a57fda09103d373b2d32c2dcca170804cf8ec33c5e59d6731b5247e657a68: body elided, recorded by name and hash]
 // [helper Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d: body elided, recorded by name and hash]
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
