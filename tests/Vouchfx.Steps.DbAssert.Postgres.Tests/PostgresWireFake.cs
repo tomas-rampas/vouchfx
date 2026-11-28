@@ -423,6 +423,17 @@ internal static class PgBinary
     public const uint OidNumeric = 1700;
     public const uint OidUuid = 2950;
     public const uint OidJsonb = 3802;
+    public const uint OidInt4Range = 3904;
+    public const uint OidNumRange = 3906;
+    public const uint OidTsRange = 3908;
+    public const uint OidTsTzRange = 3910;
+    public const uint OidDateRange = 3912;
+    public const uint OidInt8Range = 3926;
+
+    /// <summary>The range flags the binary format uses: a lower bound that is inclusive, an upper bound that is inclusive, and an empty range.</summary>
+    public const byte RangeLowerInclusive = 2;
+    public const byte RangeUpperInclusive = 4;
+    public const byte RangeEmpty = 1;
 
     private static readonly DateTime s_epoch = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
@@ -522,6 +533,28 @@ internal static class PgBinary
         parts.AddRange(digits.Select(Int16));
         return parts.SelectMany(p => p).ToArray();
     }
+
+    /// <summary>
+    /// A range: the flags byte, then each bound that is present as a 4-byte length and the element's
+    /// binary value (a null bound is infinite and has no bytes).
+    /// </summary>
+    public static byte[] Range(byte flags, byte[]? lower, byte[]? upper)
+    {
+        var parts = new List<byte[]> { new[] { flags } };
+        foreach (var bound in new[] { lower, upper })
+        {
+            if (bound != null)
+            {
+                parts.Add(Int32(bound.Length));
+                parts.Add(bound);
+            }
+        }
+
+        return parts.SelectMany(p => p).ToArray();
+    }
+
+    /// <summary>int8 as the server sends it.</summary>
+    public static byte[] Int8(long value) => Int64(value);
 
     /// <summary>A one-dimensional int4[] with no NULL elements and lower bound 1.</summary>
     public static byte[] Int4Array(params int[] values)

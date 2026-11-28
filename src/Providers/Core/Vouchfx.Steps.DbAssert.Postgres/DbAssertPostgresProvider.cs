@@ -493,7 +493,9 @@ public sealed class DbAssertPostgresProvider
         "    /// and numeric are written as psql writes them in the ISO date style (timestamptz in UTC,\n" +
         "    /// fractional seconds only when not zero, at most six digits, no trailing zeros); every\n" +
         "    /// other value, and a value whose CLR type is not the one its type name promises, is\n" +
-        "    /// formatted with the invariant culture.\n" +
+        "    /// formatted with the invariant culture: through IFormattable when the value has it, and\n" +
+        "    /// otherwise through ToString() with the current culture set to the invariant one for that\n" +
+        "    /// call alone and restored afterwards.\n" +
         "    /// </summary>\n" +
         "    private static string RenderValue(object? rawVal, string typeName)\n" +
         "    {\n" +
@@ -545,7 +547,24 @@ public sealed class DbAssertPostgresProvider
         "                break;\n" +
         "        }\n" +
         "        var formattable = rawVal as System.IFormattable;\n" +
-        "        return formattable != null ? formattable.ToString(null, invariant) : rawVal.ToString() ?? \"null\";\n" +
+        "        if (formattable != null)\n" +
+        "        {\n" +
+        "            return formattable.ToString(null, invariant);\n" +
+        "        }\n" +
+        "        // A value that is not IFormattable (a range, for one) formats its parts with the current\n" +
+        "        // culture inside its own ToString(), so the culture is set to the invariant one for this\n" +
+        "        // call alone. No await sits between the swap and the restore, and the current culture is\n" +
+        "        // scoped to the async flow.\n" +
+        "        var previousCulture = System.Globalization.CultureInfo.CurrentCulture;\n" +
+        "        try\n" +
+        "        {\n" +
+        "            System.Globalization.CultureInfo.CurrentCulture = invariant;\n" +
+        "            return rawVal.ToString() ?? \"null\";\n" +
+        "        }\n" +
+        "        finally\n" +
+        "        {\n" +
+        "            System.Globalization.CultureInfo.CurrentCulture = previousCulture;\n" +
+        "        }\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>\n" +

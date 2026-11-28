@@ -207,6 +207,8 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
     [Theory]
     [InlineData("'-1.5'::float8", "-1.5")]
     [InlineData("'-5'::int4", "-5")]
+    [InlineData("'[-10,-5)'::int8range", "[-10,-5)")]
+    [InlineData("'[-10,-5)'::int4range", "[-10,-5)")]
     public async Task NegativeNumbers_UseTheAsciiHyphenMinus_UnderTheSyntheticCulture(string query, string expected)
     {
         var renderCase = PostgresRenderCases.ForQuery(query);

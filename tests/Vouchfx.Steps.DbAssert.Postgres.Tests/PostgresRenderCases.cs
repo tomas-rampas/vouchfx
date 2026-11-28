@@ -8,7 +8,11 @@
 //     seconds only when not zero (one to six digits, no trailing zeros), numeric with its scale.
 //     IsoTable below lists these rows with their text; the Docker twin checks each against the
 //     server's own ::text.
-//   - every other type is formatted with the invariant culture ("null" for SQL NULL).
+//   - every other type is formatted with the invariant culture ("null" for SQL NULL). A range is
+//     not IFormattable, so the helper runs its ToString() under the invariant culture, and its text
+//     is the driver's .NET text, which is NOT the server's spelling: a daterange compares as
+//     "[01/05/2024 00:00:00,01/07/2024 00:00:00)" where the server's ::text is
+//     "[2024-01-05,2024-01-07)". These rows are deliberately not in IsoTable.
 //
 // RECORDED DEFECTS. These are pinned as today's behaviour, NOT endorsed, and not fixed here: a
 // change to any of them is a product decision, not a test edit. Each has a test marked
@@ -36,6 +40,7 @@
 // encrypts without validating, T3 SSL Mode=Require ignores a provided root) are listed in the header
 // of DbAssertPostgresTlsPinDockerTests.cs; they carry the same trait.
 using System.Globalization;
+using NpgsqlTypes;
 
 namespace Vouchfx.Steps.DbAssert.Postgres.Tests;
 
@@ -151,6 +156,12 @@ internal static class PostgresRenderCases
         ["json / value"] = "{\"a\":1,\"b\":[true]}",
         ["jsonb / value"] = "{\"a\":1,\"b\":[true]}",
         ["integer[] / value"] = "{1,2,3}",
+        ["daterange / single-digit day and month"] = "[1/5/2024 12:00:00 AM,1/7/2024 12:00:00 AM)",
+        ["numrange / fractional bounds"] = "[1,5,2,5)",
+        ["int8range / negative bounds"] = "[−10,−5)",
+        ["int4range / negative bounds"] = "[−10,−5)",
+        ["tsrange / fractional seconds dropped"] = "[1/5/2024 1:45:30 PM,1/7/2024 1:02:03 AM)",
+        ["tstzrange / UTC instants"] = "[1/5/2024 11:45:30 AM,1/7/2024 1:02:03 AM)",
     };
 
     public static IReadOnlyList<RenderCase> All { get; } = Build();
@@ -267,6 +278,12 @@ internal static class PostgresRenderCases
             Case("json", "value", "'{\"a\": 1,  \"b\": [true]}'::json", PgBinary.OidJson, () => PgBinary.Text("{\"a\": 1,  \"b\": [true]}"), typeof(string), Same("{\"a\": 1,  \"b\": [true]}")),
             Case("jsonb", "value", "'{\"b\": [true],  \"a\": 1}'::jsonb", PgBinary.OidJsonb, () => PgBinary.Jsonb("{\"a\": 1, \"b\": [true]}"), typeof(string), Same("{\"a\": 1, \"b\": [true]}")),
             Case("integer[]", "value", "'{1,2,3}'::int4[]", PgBinary.OidInt4Array, () => PgBinary.Int4Array(1, 2, 3), typeof(Array), Same("System.Int32[]")) with { ValueClrType = typeof(int[]) }, // defect R3: see table
+            Case("daterange", "single-digit day and month", "'[2024-01-05,2024-01-07)'::daterange", PgBinary.OidDateRange, () => PgBinary.Range(PgBinary.RangeLowerInclusive, PgBinary.Date(2024, 1, 5), PgBinary.Date(2024, 1, 7)), typeof(NpgsqlRange<DateTime>), Same("[01/05/2024 00:00:00,01/07/2024 00:00:00)")) with { DriverTypeName = "daterange" }, // not the server's spelling: see the header
+            Case("numrange", "fractional bounds", "'[1.5,2.5)'::numrange", PgBinary.OidNumRange, () => PgBinary.Range(PgBinary.RangeLowerInclusive, PgBinary.Numeric("1.5"), PgBinary.Numeric("2.5")), typeof(NpgsqlRange<decimal>), Same("[1.5,2.5)")) with { DriverTypeName = "numrange" },
+            Case("int8range", "negative bounds", "'[-10,-5)'::int8range", PgBinary.OidInt8Range, () => PgBinary.Range(PgBinary.RangeLowerInclusive, PgBinary.Int8(-10), PgBinary.Int8(-5)), typeof(NpgsqlRange<long>), Same("[-10,-5)")) with { DriverTypeName = "int8range" },
+            Case("int4range", "negative bounds", "'[-10,-5)'::int4range", PgBinary.OidInt4Range, () => PgBinary.Range(PgBinary.RangeLowerInclusive, PgBinary.Int4(-10), PgBinary.Int4(-5)), typeof(NpgsqlRange<int>), Same("[-10,-5)")) with { DriverTypeName = "int4range" },
+            Case("tsrange", "fractional seconds dropped", "'[2024-01-05 13:45:30.5,2024-01-07 01:02:03)'::tsrange", PgBinary.OidTsRange, () => PgBinary.Range(PgBinary.RangeLowerInclusive, PgBinary.Timestamp(new DateTime(2024, 1, 5, 13, 45, 30).AddTicks(5000000)), PgBinary.Timestamp(new DateTime(2024, 1, 7, 1, 2, 3))), typeof(NpgsqlRange<DateTime>), Same("[01/05/2024 13:45:30,01/07/2024 01:02:03)")) with { DriverTypeName = "tsrange" }, // not the server's spelling: see the header
+            Case("tstzrange", "UTC instants", "'[2024-01-05 13:45:30+02,2024-01-07 01:02:03+00)'::tstzrange", PgBinary.OidTsTzRange, () => PgBinary.Range(PgBinary.RangeLowerInclusive, PgBinary.Timestamp(new DateTime(2024, 1, 5, 11, 45, 30)), PgBinary.Timestamp(new DateTime(2024, 1, 7, 1, 2, 3))), typeof(NpgsqlRange<DateTime>), Same("[01/05/2024 11:45:30,01/07/2024 01:02:03)")) with { DriverTypeName = "tstzrange" }, // not the server's spelling: see the header
         };
         return cases;
     }
