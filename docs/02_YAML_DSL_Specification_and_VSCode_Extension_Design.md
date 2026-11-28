@@ -1052,6 +1052,35 @@ The example below uses `db-assert.postgres`. It takes a SQL string with a parame
 
 Under `verifyMode: RETRY` each of the three is a failed attempt, so a step keeps polling until the row exists and never passes on a misspelt column. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed.
 
+**The text `db-assert.postgres` compares.** The text of a value does not depend on the culture or the time zone of the machine that runs the suite. Dates, times and `numeric` values are written the way PostgreSQL itself writes them in its ISO style, which is what `psql` prints and what `(<expression>)::text` returns in a session with `DateStyle = 'ISO'` and `TimeZone = 'UTC'`:
+
+| Query | Compared text |
+|---|---|
+| `'2024-01-05'::date` | `2024-01-05` |
+| `'1969-12-31'::date` | `1969-12-31` |
+| `'00:00:00'::time` | `00:00:00` |
+| `'13:45:30.123456'::time` | `13:45:30.123456` |
+| `'00:00:00+00'::timetz` | `00:00:00+00` |
+| `'13:45:30.123456+02'::timetz` | `13:45:30.123456+02` |
+| `'2024-01-05 00:00:00'::timestamp` | `2024-01-05 00:00:00` |
+| `'2024-01-05 13:45:30.123456'::timestamp` | `2024-01-05 13:45:30.123456` |
+| `'1969-12-31 23:59:59'::timestamp` | `1969-12-31 23:59:59` |
+| `'2024-01-05 00:00:00+00'::timestamptz` | `2024-01-05 00:00:00+00` |
+| `'2024-01-05 13:45:30.123456+02'::timestamptz` | `2024-01-05 11:45:30.123456+00` |
+| `12.3400::numeric` | `12.3400` |
+| `'-0.5000'::numeric` | `-0.5000` |
+
+The rules behind the table:
+
+- **Fractional seconds** are written only when they are not zero, with one to six digits and trailing zeros removed: `'13:45:30.500000'::time` compares as `13:45:30.5`, and `'2024-01-05 13:45:30.000000'::timestamp` as `2024-01-05 13:45:30`. Two values that differ only in microseconds compare as different text.
+- **A zone offset** is written `+HH`, or `+HH:MM` when its minutes are not zero, always with its sign: `'13:45:30+05:30'::timetz` compares as `13:45:30+05:30` and `'13:45:30-03'::timetz` as `13:45:30-03`. A `time with time zone` value has no date part.
+- **`timestamp with time zone` is always expressed in UTC** and ends `+00`: `'2024-01-05 13:45:30+05:30'::timestamptz` compares as `2024-01-05 08:15:30+00`.
+- **`numeric`** keeps every decimal place of its scale, with a full stop as the decimal separator and no group separators.
+
+Every other type also compares the same text on every machine. `boolean` compares as `True` or `False`; `uuid`, `json`, `jsonb`, text and integer values compare as their own text; floating-point and `money` values use a full stop and an ASCII minus sign (`'-1.5'::float8` compares as `-1.5`); an `interval` of days and smaller units compares in the form `1.02:03:04.5000000` (days, then the time, then seven fractional digits when the fraction is not zero). `bytea` and array columns do not compare their content: cast them to text in the query. To compare a value in any other spelling, convert it in the query (`to_char(created_at, 'DD Mon YYYY') AS created`) and expect that text.
+
+When a comparison of a `date`, `time`, `timetz`, `timestamp`, `timestamptz` or `numeric` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint.
+
 #### `db-assert.dynamodb` — step fields
 
 Asserts against a DynamoDB item via a single `GetItem` call. The engine provisions a real `dynamodb-local` container for the declared dependency (type `dynamodb`); the connection is a plain container with no HTTP health path of its own — see §3.2's `dynamodb` row and the engine's own EnvironmentMapper documentation for the health-gating choice. `key` is a deliberately simplified flat JSON template, not the low-level DynamoDB wire form: each top-level value becomes an `S`/`N`/`BOOL` attribute at execution time (a JSON string, number, or boolean respectively — nested objects/arrays are rejected, since a primary key cannot contain them).

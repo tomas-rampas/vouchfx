@@ -405,6 +405,9 @@ internal static class PgBinary
     public const uint OidBytea = 17;
     public const uint OidInt4 = 23;
     public const uint OidJson = 114;
+    public const uint OidFloat4 = 700;
+    public const uint OidFloat8 = 701;
+    public const uint OidMoney = 790;
     public const uint OidInt4Array = 1007;
     public const uint OidDate = 1082;
     public const uint OidTime = 1083;
@@ -435,6 +438,23 @@ internal static class PgBinary
     public static byte[] Boolean(bool value) => new[] { value ? (byte)1 : (byte)0 };
 
     public static byte[] Int4(int value) => Int32(value);
+
+    public static byte[] Float4(float value)
+    {
+        var buffer = new byte[4];
+        BinaryPrimitives.WriteSingleBigEndian(buffer, value);
+        return buffer;
+    }
+
+    public static byte[] Float8(double value)
+    {
+        var buffer = new byte[8];
+        BinaryPrimitives.WriteDoubleBigEndian(buffer, value);
+        return buffer;
+    }
+
+    /// <summary>money: a 64-bit count of the currency's smallest unit (cents with the default two fractional digits).</summary>
+    public static byte[] Money(long cents) => Int64(cents);
 
     public static byte[] Uuid(Guid value)
     {

@@ -4,6 +4,7 @@
 // step's structured observation.  These tests exercise CanRender / RenderDiff directly
 // against each Fail-observation JSON shape the provider's helper emits:
 //   • {"column":"<name>","expected":"<e>","actual":"<a>"}      → column diff table
+//     (with an optional "hint" string                          → the same table, then the hint line)
 //   • {"rowCount":{"expected":<n>,"actual":<m>}}               → rowCount diff table
 //   • {"missingColumn":{"column","expected","resultColumns"}}   → missing-column table
 //   • {"unreadableValue":{"column","expected","exceptionType"}} → unreadable-value table
@@ -74,6 +75,24 @@ public sealed class DbAssertPostgresDiffRendererTests
         Assert.Contains("status", diff, StringComparison.Ordinal);
         Assert.Contains("SHIPPED", diff, StringComparison.Ordinal);
         Assert.Contains("PENDING", diff, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A column-mismatch observation that carries a <c>hint</c> (expected text not in the canonical
+    /// form of the column's type) renders the same table as without it, followed by the hint text on
+    /// its own line.
+    /// </summary>
+    [Fact]
+    public void RenderDiff_ColumnObservationWithHint_ShowsTheHintAfterTheUnchangedTable()
+    {
+        const string Hint = "The expected text is not written the way db-assert.postgres compares a date value: YYYY-MM-DD, whatever the machine's culture. Written that way, the actual value is 2024-01-05.";
+        var withoutHint = _provider.RenderDiff(Parse("""{"column":"d","expected":"1/5/2024 12:00:00 AM","actual":"2024-01-05"}"""));
+        var withHint = _provider.RenderDiff(Parse(
+            """{"column":"d","expected":"1/5/2024 12:00:00 AM","actual":"2024-01-05","hint":""" + JsonSerializer.Serialize(Hint) + "}"));
+
+        Assert.NotNull(withoutHint);
+        Assert.Equal(withoutHint + "hint: " + Hint + "\n", withHint);
+        Assert.All(withHint!, ch => Assert.True(ch < 128, $"non-ASCII character U+{(int)ch:X4} in the rendered diff"));
     }
 
     // ── Row-count-mismatch observation ─────────────────────────────────────────

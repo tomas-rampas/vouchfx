@@ -2,17 +2,19 @@
 // "driver-rendered" column types on Npgsql 8.0.9, so that a later driver major shows exactly what
 // it changes (the dependency update policy holds Npgsql above 8 for this reason).
 //
-// The emitted helper reads each column with the non-generic reader[col] and compares
-// value.ToString() ordinally with the suite's expect.row text. These tests run the REAL emitted
-// step against a loopback fake of the PostgreSQL wire protocol (no Docker), returning binary-format
-// values encoded as the server encodes them. Their Docker-backed twin
+// The emitted helper reads each column with the non-generic reader.GetValue and compares the text
+// RenderValue makes of it ordinally with the suite's expect.row text. That text never depends on the
+// process culture: date/time types and numeric are written as psql writes them in the ISO date
+// style, everything else with the invariant culture. These tests run the REAL emitted step against
+// a loopback fake of the PostgreSQL wire protocol (no Docker), returning binary-format values
+// encoded as the server encodes them. Their Docker-backed twin
 // (DbAssertPostgresRenderingPinDockerTests) runs the same matrix against a real server.
 //
 // What is pinned is TODAY'S behaviour, including behaviour that is arguably a defect. Those are
-// listed once, as R1, R2, R3 and R5, in the header of PostgresRenderCases.cs, and every test here that
-// pins one carries [Trait("pins", "defect")]. Do not "fix" an expectation here without deciding that
-// the engine's behaviour is meant to change. A value whose read throws has no compared text: its
-// matrix row asserts the step's unreadable-value Fail instead (PostgresStepHarness.AssertRenderingAsync).
+// listed once, as R3, in the header of PostgresRenderCases.cs, and every test here that pins one
+// carries [Trait("pins", "defect")]. Do not "fix" an expectation here without deciding that the
+// engine's behaviour is meant to change. A value whose read throws has no compared text: its matrix
+// row asserts the step's unreadable-value Fail instead (PostgresStepHarness.AssertRenderingAsync).
 using System.Globalization;
 using Vouchfx.Engine.Abstractions;
 using Xunit;
@@ -55,12 +57,11 @@ public sealed class PostgresWireFakeFixture : IDisposable
 [Collection(PostgresPinCollectionDefinition.Name)]
 public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWireFakeFixture>
 {
-    private static readonly string[] s_cultureDependentTypes =
-        { "date", "numeric", "time with time zone", "timestamp", "timestamp with time zone" };
-
     private static readonly short[] s_binary = { 1 };
 
     private static readonly string[] s_otherCultures = { "en-US", "cs-CZ", string.Empty };
+
+    public static IEnumerable<object[]> IsoTableByCultureTheory() => PostgresRenderCases.IsoTableByCultureTheory();
 
     private readonly PostgresWireFakeFixture _fixture;
 
@@ -108,62 +109,113 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
     }
 
     [Fact]
-    [Trait("pins", "defect")]
-    public async Task CultureDependence_ASuiteWrittenUnderOneCulture_FailsUnderAnother()
+    public async Task CultureIndependence_ASuiteWrittenUnderOneCulture_PassesUnderAnother()
     {
-        // The recorded DEFECT R1, stated as a behaviour: the same database value renders differently
-        // per process culture, so an expect.row written on one machine can fail on another. Nothing
-        // in the provider fixes the culture.
+        // The text an author copies from a run under en-GB is the text the step compares under every
+        // other culture, so an expect.row written on one machine passes on another.
         var date = PostgresRenderCases.Find("date / single-digit day and month");
         var connection = _fixture.ConnectionString();
         var step = PostgresStepHarness.CompiledFor(date);
 
-        var enGb = date.RenderedUnder("en-GB");
-        Assert.Equal("05/01/2024 00:00:00", enGb);
-
-        var underEnGb = await PostgresStepHarness.UnderCultureAsync("en-GB", () => step.RunAsync(
-            connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = enGb }));
-        Assert.True(
-            underEnGb.Verdict == Verdict.Pass,
-            $"Under en-GB the en-GB text '{enGb}' was expected to pass; observed {underEnGb.Verdict}: {underEnGb.Observation}");
+        var enGb = await PostgresStepHarness.UnderCultureAsync(
+            "en-GB", () => PostgresStepHarness.RenderedAsync(date, connection));
+        Assert.Equal("2024-01-05", enGb);
 
         foreach (var other in s_otherCultures)
         {
             var underOther = await PostgresStepHarness.UnderCultureAsync(other, () => step.RunAsync(
                 connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = enGb }));
             Assert.True(
-                underOther.Verdict == Verdict.Fail,
-                $"Under culture '{other}' the en-GB text '{enGb}' was expected to FAIL (the recorded culture dependence); " +
+                underOther.Verdict == Verdict.Pass,
+                $"Under culture '{other}' the text '{enGb}' written under en-GB was expected to pass; " +
                 $"observed {underOther.Verdict}: {underOther.Observation}");
         }
+
+        var underSynthetic = await PostgresStepHarness.UnderCultureAsync(PostgresStepHarness.SyntheticCulture(), () => step.RunAsync(
+            connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = enGb }));
+        Assert.True(
+            underSynthetic.Verdict == Verdict.Pass,
+            $"Under the synthetic culture the text '{enGb}' was expected to pass; observed {underSynthetic.Verdict}: {underSynthetic.Observation}");
     }
 
     [Fact]
-    [Trait("pins", "defect")]
-    public async Task FractionalSeconds_AreDropped_SoADifferentMicrosecondValuePasses()
+    public async Task FractionalSeconds_AreCompared_SoADifferentMicrosecondValueFails()
     {
-        // The recorded DEFECT R2: a timestamp's text has no fractional seconds, so an expect.row cannot
-        // tell 13:45:30.123456 from 13:45:30.654321, and the text written for one passes for the other.
+        // Two timestamps that differ only in their microseconds compare as different text, so the
+        // expect.row written for one fails for the other.
         var first = PostgresRenderCases.Find("timestamp / fractional seconds");
         var connection = _fixture.ConnectionString();
-        var text = first.RenderedUnder(string.Empty);
-        Assert.Equal("01/05/2024 13:45:30", text);
+        var text = await PostgresStepHarness.RenderedAsync(first, connection);
+        Assert.Equal("2024-01-05 13:45:30.123456", text);
 
-        var otherText = await PostgresStepHarness.UnderCultureAsync(
-            string.Empty,
-            () => PostgresStepHarness.RenderedAsync(PostgresRenderCases.TimestampOtherMicrosecondsSql, connection));
-        Assert.Equal(text, otherText);
+        var otherText = await PostgresStepHarness.RenderedAsync(PostgresRenderCases.TimestampOtherMicrosecondsSql, connection);
+        Assert.Equal("2024-01-05 13:45:30.654321", otherText);
+        Assert.NotEqual(text, otherText);
 
-        foreach (var sql in new[] { first.Sql, PostgresRenderCases.TimestampOtherMicrosecondsSql })
+        var other = await PostgresStepHarness.CompiledForQuery(PostgresRenderCases.TimestampOtherMicrosecondsSql).RunAsync(
+            connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = text });
+        Assert.True(
+            other.Verdict == Verdict.Fail,
+            $"'{text}' was expected to FAIL for the value 530865 microseconds later; observed {other.Verdict}: {other.Observation}");
+    }
+
+    [Theory]
+    [MemberData(nameof(IsoTableByCultureTheory))]
+    public async Task IsoTable_ComparesExactlyTheListedText_UnderEachCulture(string query, string text, string culture)
+    {
+        // The table of compared text, row by row, under en-US, en-GB, cs-CZ and the invariant culture:
+        // the step reports exactly this text, and this text passes.
+        var renderCase = PostgresRenderCases.ForQuery(query);
+        Assert.Equal(text, renderCase.RenderedUnder(culture));
+        var connection = _fixture.ConnectionString();
+
+        var actual = await PostgresStepHarness.UnderCultureAsync(
+            culture, () => PostgresStepHarness.RenderedAsync(renderCase, connection));
+        Assert.Equal(text, actual);
+
+        var exact = await PostgresStepHarness.UnderCultureAsync(culture, () => PostgresStepHarness.CompiledFor(renderCase).RunAsync(
+            connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = text }));
+        Assert.Equal(Verdict.Pass, exact.Verdict);
+    }
+
+    [Fact]
+    public async Task EveryCase_ComparesTheSameText_UnderTheInvariantAndASyntheticCulture()
+    {
+        // No compared text depends on the culture, for any type in the matrix: the synthetic culture
+        // changes every separator, the negative sign and the AM/PM designators, and nothing moves.
+        var connection = _fixture.ConnectionString();
+        var synthetic = PostgresStepHarness.SyntheticCulture();
+        Assert.Equal("−1,5", (-1.5).ToString(synthetic));
+
+        foreach (var renderCase in PostgresRenderCases.All)
         {
-            var outcome = await PostgresStepHarness.UnderCultureAsync(
-                string.Empty,
-                () => PostgresStepHarness.CompiledForQuery(sql).RunAsync(
-                    connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = text }));
+            if (renderCase.ReadThrows)
+            {
+                continue; // No compared text under any culture: the step fails with unreadableValue.
+            }
+
+            var invariant = await PostgresStepHarness.UnderCultureAsync(
+                string.Empty, () => PostgresStepHarness.RenderedAsync(renderCase, connection));
+            var underSynthetic = await PostgresStepHarness.UnderCultureAsync(
+                synthetic, () => PostgresStepHarness.RenderedAsync(renderCase, connection));
             Assert.True(
-                outcome.Verdict == Verdict.Pass,
-                $"'{text}' was expected to pass for {sql} (different microseconds, same text); observed {outcome.Verdict}: {outcome.Observation}");
+                string.Equals(invariant, underSynthetic, StringComparison.Ordinal),
+                $"{renderCase}: invariant '{invariant}', synthetic '{underSynthetic}'");
         }
+    }
+
+    [Theory]
+    [InlineData("'-1.5'::float8", "-1.5")]
+    [InlineData("'-5'::int4", "-5")]
+    public async Task NegativeNumbers_UseTheAsciiHyphenMinus_UnderTheSyntheticCulture(string query, string expected)
+    {
+        var renderCase = PostgresRenderCases.ForQuery(query);
+
+        var actual = await PostgresStepHarness.UnderCultureAsync(
+            PostgresStepHarness.SyntheticCulture(),
+            () => PostgresStepHarness.RenderedAsync(renderCase, _fixture.ConnectionString()));
+
+        Assert.Equal(expected, actual);
     }
 
     [Fact]
@@ -191,32 +243,31 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
     }
 
     [Fact]
-    [Trait("pins", "defect")]
-    public async Task TimeTz_Text_CarriesAMeaninglessDatePart()
+    public async Task TimeTz_Text_HasNoDatePart()
     {
-        // The recorded DEFECT R5: a time with time zone is read as a DateTimeOffset on 0001-01-02, so
-        // the text starts with a date nothing in the database says, and the time-and-offset an author
-        // would expect (PostgreSQL's own spelling) does not match.
+        // A time with time zone is read as a DateTimeOffset on 0001-01-02; the compared text is the
+        // time and the offset only, which is PostgreSQL's own spelling, so that spelling passes.
         var timeTz = PostgresRenderCases.Find("time with time zone / fractional seconds, +02");
-        var invariant = timeTz.RenderedUnder(string.Empty);
-        Assert.StartsWith("01/02/0001 ", invariant, StringComparison.Ordinal);
+        var connection = _fixture.ConnectionString();
 
-        var outcome = await PostgresStepHarness.UnderCultureAsync(
-            string.Empty,
-            () => PostgresStepHarness.CompiledFor(timeTz).RunAsync(
-                _fixture.ConnectionString(),
-                new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = timeTz.Alternative }));
+        var actual = await PostgresStepHarness.RenderedAsync(timeTz, connection);
+        Assert.Equal("13:45:30.123456+02", actual);
+        Assert.DoesNotContain("0001", actual, StringComparison.Ordinal);
+        Assert.DoesNotContain("/", actual, StringComparison.Ordinal);
+
+        var outcome = await PostgresStepHarness.CompiledFor(timeTz).RunAsync(
+            connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = "13:45:30.123456+02" });
         Assert.True(
-            outcome.Verdict == Verdict.Fail,
-            $"The server's own spelling '{timeTz.Alternative}' was expected to fail; observed {outcome.Verdict}: {outcome.Observation}");
+            outcome.Verdict == Verdict.Pass,
+            $"The server's own spelling was expected to pass; observed {outcome.Verdict}: {outcome.Observation}");
     }
 
     [Fact]
-    public async Task CultureDependence_MeasuredFromRealRenders_IsLimitedToTheTypesBackedByCultureSensitiveClrFormatting()
+    public async Task CultureDependence_MeasuredFromRealRenders_IsNone()
     {
-        // Which pinned types vary with culture (date/timestamp-like values and numeric), and which do
-        // not (everything else), computed from what the step actually reports under each culture, so a
-        // driver that changed a type's text would move this set instead of leaving a table to agree with itself.
+        // Which pinned types vary with culture, computed from what the step actually reports under
+        // each culture, so a change that let a culture back into a type's text would show up here
+        // instead of leaving a table to agree with itself. There are none.
         var connection = _fixture.ConnectionString();
         var dependent = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var renderCase in PostgresRenderCases.All)
@@ -239,7 +290,7 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
             }
         }
 
-        Assert.Equal(s_cultureDependentTypes, dependent.ToArray());
+        Assert.Empty(dependent);
     }
 }
 

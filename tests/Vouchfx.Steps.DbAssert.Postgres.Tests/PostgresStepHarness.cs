@@ -215,12 +215,16 @@ internal static class PostgresStepHarness
     }
 
     /// <summary>Runs <paramref name="body"/> with <see cref="CultureInfo.CurrentCulture"/> set, then restores it.</summary>
-    public static async Task<T> UnderCultureAsync<T>(string cultureName, Func<Task<T>> body)
+    public static Task<T> UnderCultureAsync<T>(string cultureName, Func<Task<T>> body) =>
+        UnderCultureAsync(CultureInfo.GetCultureInfo(cultureName), body);
+
+    /// <summary>Runs <paramref name="body"/> with <see cref="CultureInfo.CurrentCulture"/> set to <paramref name="culture"/>, then restores it.</summary>
+    public static async Task<T> UnderCultureAsync<T>(CultureInfo culture, Func<Task<T>> body)
     {
         var original = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+            CultureInfo.CurrentCulture = culture;
             return await body();
         }
         finally
@@ -236,6 +240,29 @@ internal static class PostgresStepHarness
     /// U+202F is replaced: no pinned literal needs U+00A0.
     /// </summary>
     public static string NormaliseSpaces(string text) => text.Replace('\u202f', ' ');
+
+    /// <summary>
+    /// A culture built to differ from the invariant culture in everything a careless renderer could
+    /// pick up: decimal separator <c>,</c>, group separator <c>.</c>, negative sign U+2212, date
+    /// separator <c>.</c>, and non-default AM/PM designators.
+    /// </summary>
+    public static CultureInfo SyntheticCulture()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        var numbers = culture.NumberFormat;
+        numbers.NumberDecimalSeparator = ",";
+        numbers.NumberGroupSeparator = ".";
+        numbers.CurrencyDecimalSeparator = ",";
+        numbers.CurrencyGroupSeparator = ".";
+        numbers.PercentDecimalSeparator = ",";
+        numbers.PercentGroupSeparator = ".";
+        numbers.NegativeSign = "−";
+        var dates = culture.DateTimeFormat;
+        dates.DateSeparator = ".";
+        dates.AMDesignator = "vorm.";
+        dates.PMDesignator = "nachm.";
+        return culture;
+    }
 
     /// <summary>
     /// The CLR type Npgsql reports for column 0 and the CLR type of the value the emitted helper's
