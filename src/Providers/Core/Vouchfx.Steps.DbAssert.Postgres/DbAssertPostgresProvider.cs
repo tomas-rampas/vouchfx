@@ -397,26 +397,25 @@ public sealed class DbAssertPostgresProvider
         "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
         "                                    break;\n" +
         "                                }\n" +
-        "                                // A read that throws is a Fail; it is never compared as text.\n" +
+        "                                // A value that cannot be read or rendered as text is a Fail; it is\n" +
+        "                                // never compared as text.\n" +
         "                                object? rawVal;\n" +
         "                                string typeName;\n" +
+        "                                string actualVal;\n" +
         "                                try\n" +
         "                                {\n" +
         "                                    rawVal = reader.GetValue(ordinal);\n" +
         "                                    typeName = reader.GetDataTypeName(ordinal);\n" +
+        "                                    actualVal = RenderValue(rawVal, typeName);\n" +
         "                                }\n" +
         "                                catch (System.Exception ex) when (!(ex is System.OperationCanceledException))\n" +
         "                                {\n" +
         "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
         "                                    break;\n" +
         "                                }\n" +
-        "                                var actualVal = RenderValue(rawVal, typeName);\n" +
         "                                if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
         "                                {\n" +
-        "                                    failObservation =\n" +
-        "                                        \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
-        "                                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
-        "                                        \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
+        "                                    failObservation = ColumnMismatchObservation(colName, expectedVal, actualVal, rawVal, typeName);\n" +
         "                                    break;\n" +
         "                                }\n" +
         "                            }\n" +
@@ -498,6 +497,19 @@ public sealed class DbAssertPostgresProvider
         "        return rawVal is System.DBNull || rawVal is null\n" +
         "            ? \"null\"\n" +
         "            : rawVal.ToString() ?? \"null\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// Builds the Fail observation for an expect.row column whose value does not match the\n" +
+        "    /// expected text. The raw value and the driver's type name are passed so that a provider can\n" +
+        "    /// add information that depends on the column's type; this provider adds none.\n" +
+        "    /// It is called outside the read's try, so it must never throw.\n" +
+        "    /// </summary>\n" +
+        "    private static string ColumnMismatchObservation(string colName, string expectedVal, string actualVal, object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        return \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "            \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "            \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>\n" +

@@ -161,7 +161,7 @@ public sealed class DbAssertHelperReadPathIdentityTests
             // in every helper, so a provider can change how it renders a value (the method body)
             // without touching the statements above.
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bRenderValue\("));
-            Assert.Contains("var actualVal = RenderValue(rawVal, typeName);", stretch, StringComparison.Ordinal);
+            Assert.Contains("actualVal = RenderValue(rawVal, typeName);", stretch, StringComparison.Ordinal);
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bRenderValue\(rawVal, typeName\)"));
 
             // The column's database type name is read beside the value, from the same reader and
@@ -170,6 +170,64 @@ public sealed class DbAssertHelperReadPathIdentityTests
             Assert.DoesNotContain("rawVal = null;", stretch, StringComparison.Ordinal);
             Assert.Contains(RenderValueDeclaration, helper, StringComparison.Ordinal);
             Assert.DoesNotContain(".ToString()", stretch, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void RenderValue_IsCalledInsideTheReadsTry_SoARenderingExceptionIsAnUnreadableValueFail()
+    {
+        // A renderer that throws must not escape to the outer connection/protocol catch (an
+        // EnvironmentError, which exits 0 by default). The call sits in the same try as the read,
+        // whose catch builds the unreadable-value Fail.
+        const string ReadStart = "rawVal = reader.GetValue(ordinal);";
+        const string ReadCatch = "catch (System.Exception ex) when (!(ex is System.OperationCanceledException))";
+        foreach (var (provider, helper, _) in s_providers)
+        {
+            var stretch = ReadStretch(helper, provider);
+            var tryStart = stretch.IndexOf(ReadStart, StringComparison.Ordinal);
+            Assert.True(tryStart >= 0, $"{provider}: no '{ReadStart}' in the stretch.");
+            var tryEnd = stretch.IndexOf('}', tryStart);
+            Assert.True(tryEnd >= 0, $"{provider}: the read's try block does not close.");
+            var tryBody = stretch.Substring(tryStart, tryEnd - tryStart);
+
+            Assert.Contains("typeName = reader.GetDataTypeName(ordinal);", tryBody, StringComparison.Ordinal);
+            Assert.Contains("actualVal = RenderValue(rawVal, typeName);", tryBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("var actualVal", stretch, StringComparison.Ordinal);
+
+            var afterTry = stretch.Substring(tryEnd + 1).TrimStart();
+            Assert.StartsWith(ReadCatch, afterTry, StringComparison.Ordinal);
+            var catchBodyEnd = afterTry.IndexOf('}', StringComparison.Ordinal);
+            Assert.True(catchBodyEnd >= 0, $"{provider}: the read's catch block does not close.");
+            Assert.Contains(
+                "failObservation = UnreadableValueObservation(colName, expectedVal, ex);",
+                afterTry.Substring(0, catchBodyEnd),
+                StringComparison.Ordinal);
+
+            // The mismatch observation is built after the comparison, outside that try.
+            var mismatchCall = stretch.IndexOf("ColumnMismatchObservation(", StringComparison.Ordinal);
+            Assert.True(mismatchCall > tryEnd, $"{provider}: ColumnMismatchObservation must be called after the read's try.");
+        }
+    }
+
+    [Fact]
+    public void ReadToComparisonStatements_BuildTheColumnMismatchObservationThroughOneCall()
+    {
+        // The mismatch observation is built by ONE call to a private static method of the same name
+        // in every helper, given the raw value and the type name, so a provider can add
+        // type-dependent information to it (the method body, which is deliberately not compared
+        // here) without touching the statements above.
+        const string Call = "ColumnMismatchObservation(colName, expectedVal, actualVal, rawVal, typeName)";
+        foreach (var (provider, helper, _) in s_providers)
+        {
+            var stretch = ReadStretch(helper, provider);
+
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bColumnMismatchObservation\("));
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, System.Text.RegularExpressions.Regex.Escape(Call)));
+            Assert.DoesNotContain("\"{\\\"column\\\":", stretch, StringComparison.Ordinal);
+            Assert.Contains(
+                "private static string ColumnMismatchObservation(string colName, string expectedVal, string actualVal, object? rawVal, string typeName)",
+                helper,
+                StringComparison.Ordinal);
         }
     }
 

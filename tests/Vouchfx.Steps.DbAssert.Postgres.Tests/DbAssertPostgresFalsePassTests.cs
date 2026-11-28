@@ -187,8 +187,9 @@ public sealed class DbAssertPostgresFalsePassTests : IClassFixture<PostgresFalse
 
         var (outcome, attempts) = await step.RunWithAttemptsAsync(_fixture.ConnectionString());
 
-        Assert.NotEqual(Verdict.Pass, outcome.Verdict);
-        Assert.NotEmpty(attempts);
+        // The budget runs out with every attempt failing: Inconclusive, after polling continued.
+        Assert.Equal(Verdict.Inconclusive, outcome.Verdict);
+        Assert.True(attempts.Count >= 2, $"expected at least 2 attempts, got {attempts.Count}");
         Assert.All(attempts, attempt =>
         {
             Assert.NotEqual(Verdict.Pass, attempt.Verdict);
@@ -204,8 +205,9 @@ public sealed class DbAssertPostgresFalsePassTests : IClassFixture<PostgresFalse
 
         var (outcome, attempts) = await step.RunWithAttemptsAsync(_fixture.ConnectionString());
 
-        Assert.NotEqual(Verdict.Pass, outcome.Verdict);
-        Assert.NotEmpty(attempts);
+        // The budget runs out with every attempt failing: Inconclusive, after polling continued.
+        Assert.Equal(Verdict.Inconclusive, outcome.Verdict);
+        Assert.True(attempts.Count >= 2, $"expected at least 2 attempts, got {attempts.Count}");
         Assert.All(attempts, attempt =>
         {
             Assert.NotEqual(Verdict.Pass, attempt.Verdict);

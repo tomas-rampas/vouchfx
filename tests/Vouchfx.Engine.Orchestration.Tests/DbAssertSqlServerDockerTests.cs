@@ -346,6 +346,35 @@ public sealed class DbAssertSqlServerDockerTests
     }
 
     /// <summary>
+    /// A <c>geography</c> column (a CLR user-defined type the driver cannot materialise without
+    /// its types assembly) is a value the driver cannot read, even when it is NULL: the step fails
+    /// with the unreadable-value observation (column and exception type name), never an error.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_GeographyColumn_TheDriverCannotRead_FailsWithUnreadableValue()
+    {
+        await using var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+        var connStr = ConnectionStringOf(suite);
+
+        var outcome = await RunStepAsync(
+            Model("SELECT CAST(NULL AS geography) AS v", rowCount: null, column: "v", expected: "null"),
+            "assert-unreadable",
+            VarsFor(connStr));
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        Assert.Equal(Verdict.Fail, outcome.Verdict);
+        Assert.NotNull(outcome.Observation);
+        Assert.Contains("\"unreadableValue\"", outcome.Observation, StringComparison.Ordinal);
+        Assert.Contains("\"column\":\"v\"", outcome.Observation, StringComparison.Ordinal);
+        Assert.Matches("\"exceptionType\":\"[A-Za-z0-9_.]+Exception\"", outcome.Observation);
+        Assert.DoesNotContain("\"error\"", outcome.Observation, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// <c>expect.row</c> over a query that returns no row fails with the no-row observation
     /// (with no <c>rowCount</c>, and with <c>rowCount: 0</c>); <c>rowCount: 0</c> alone over the
     /// same query still passes.
