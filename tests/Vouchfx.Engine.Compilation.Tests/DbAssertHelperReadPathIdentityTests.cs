@@ -1,0 +1,180 @@
+// The emitted helpers of db-assert.postgres, db-assert.mysql and db-assert.sqlserver evaluate a
+// result with the SAME statements, from the column read to the comparison and the outcome.
+//
+// Why this is a test of behaviour and not of style: only PostgreSQL has a fake server that can make
+// a read throw (DbAssertPostgresFalsePassTests in Vouchfx.Steps.DbAssert.Postgres.Tests runs the
+// real emitted step against it). Because the statements are identical here, after provider-specific
+// identifiers are normalised, that test proves the behaviour of all three helpers: a missing column,
+// an unreadable value and a missing row are each a Fail, and no read exception becomes compared text.
+//
+// It lives in this project because this is the non-Docker test project that references all three
+// providers (and emits through the same CsxFragment contract the engine uses).
+using Vouchfx.Sdk;
+using Vouchfx.Steps.DbAssert.Mysql;
+using Vouchfx.Steps.DbAssert.Postgres;
+using Vouchfx.Steps.DbAssert.SqlServer;
+using Xunit;
+
+namespace Vouchfx.Engine.Compilation.Tests;
+
+public sealed class DbAssertHelperReadPathIdentityTests
+{
+    private const string StretchStart = "var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);";
+    private const string StretchEnd = "reader.Dispose();";
+    private const string UnreadableStart = "private static string UnreadableValueObservation(";
+    private const string RenderValueDeclaration = "private static string RenderValue(object? rawVal)";
+
+    private sealed class StubCtx : ICompileContext
+    {
+        public string SuiteDirectory => System.IO.Directory.GetCurrentDirectory();
+
+        public string StepId => "identity";
+
+        public string SuiteNamespace => "Generated";
+
+        public IReadOnlyDictionary<string, string> Captures { get; } =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
+        public IReadOnlyDictionary<string, CaptureExpr> CaptureExprs { get; } =
+            new Dictionary<string, CaptureExpr>(StringComparer.Ordinal);
+    }
+
+    private static readonly IReadOnlyDictionary<string, string> s_row =
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["v"] = "1" };
+
+    /// <summary>Provider-specific identifiers in each helper, mapped to one neutral spelling.</summary>
+    private static readonly (string Provider, string Helper, (string From, string To)[] Identifiers)[] s_providers =
+    {
+        ("postgres", PostgresHelper(), new[]
+        {
+            ("DbAssertPostgres_Helpers", "DbAssertDriver_Helpers"),
+            ("Npgsql.NpgsqlException", "Driver.DriverException"),
+            ("Npgsql.NpgsqlConnection", "Driver.DriverConnection"),
+            ("db-assert.postgres", "db-assert.driver"),
+        }),
+        ("mysql", MysqlHelper(), new[]
+        {
+            ("DbAssertMysql_Helpers", "DbAssertDriver_Helpers"),
+            ("MySqlConnector.MySqlException", "Driver.DriverException"),
+            ("MySqlConnector.MySqlConnection", "Driver.DriverConnection"),
+            ("db-assert.mysql", "db-assert.driver"),
+        }),
+        ("sqlserver", SqlServerHelper(), new[]
+        {
+            ("DbAssertSqlServer_Helpers", "DbAssertDriver_Helpers"),
+            ("Microsoft.Data.SqlClient.SqlException", "Driver.DriverException"),
+            ("Microsoft.Data.SqlClient.SqlConnection", "Driver.DriverConnection"),
+            ("db-assert.sqlserver", "db-assert.driver"),
+        }),
+    };
+
+    private static string PostgresHelper() =>
+        new DbAssertPostgresProvider().Emit(
+            new DbAssertPostgresModel("db", "SELECT 1 AS v", null, new PostgresExpectation(null, s_row)),
+            new StubCtx()).RequiredHelpers[0];
+
+    private static string MysqlHelper() =>
+        new DbAssertMysqlProvider().Emit(
+            new DbAssertMysqlModel("db", "SELECT 1 AS v", null, new MysqlExpectation(null, s_row)),
+            new StubCtx()).RequiredHelpers[0];
+
+    private static string SqlServerHelper() =>
+        new DbAssertSqlServerProvider().Emit(
+            new DbAssertSqlServerModel("db", "SELECT 1 AS v", null, new SqlServerExpectation(null, s_row)),
+            new StubCtx()).RequiredHelpers[0];
+
+    private static string Normalise(string text, (string From, string To)[] identifiers)
+    {
+        foreach (var (from, to) in identifiers)
+        {
+            text = text.Replace(from, to, StringComparison.Ordinal);
+        }
+
+        return text;
+    }
+
+    /// <summary>The helper text from <paramref name="start"/> up to and including the first <paramref name="end"/> after it.</summary>
+    private static string Slice(string helper, string start, string end, string provider)
+    {
+        var from = helper.IndexOf(start, StringComparison.Ordinal);
+        Assert.True(from >= 0, $"{provider}: the helper has no '{start}'.");
+        var to = helper.IndexOf(end, from + start.Length, StringComparison.Ordinal);
+        Assert.True(to >= 0, $"{provider}: the helper has no '{end}' after '{start}'.");
+        return helper.Substring(from, to + end.Length - from);
+    }
+
+    /// <summary>
+    /// The read-and-compare stretch: from executing the reader to disposing it. It holds the row
+    /// loop, the column lookup, the read, the call that turns a value into text, the comparison,
+    /// the no-row check, the row-count check and the verdict.
+    /// </summary>
+    private static string ReadStretch(string helper, string provider) =>
+        Slice(helper, StretchStart, StretchEnd, provider);
+
+    /// <summary>The whole <c>UnreadableValueObservation</c> method (the stretch calls it).</summary>
+    private static string UnreadableMethod(string helper, string provider) =>
+        Slice(helper, UnreadableStart, "\n    }\n", provider);
+
+    [Fact]
+    public void ReadToComparisonStatements_AreIdenticalAcrossTheThreeProviders_AfterNormalisingProviderIdentifiers()
+    {
+        var (_, postgresHelper, postgresIds) = s_providers[0];
+        var expectedStretch = Normalise(ReadStretch(postgresHelper, "postgres"), postgresIds);
+        var expectedUnreadable = Normalise(UnreadableMethod(postgresHelper, "postgres"), postgresIds);
+
+        foreach (var (provider, helper, identifiers) in s_providers.Skip(1))
+        {
+            Assert.Equal(expectedStretch, Normalise(ReadStretch(helper, provider), identifiers));
+            Assert.Equal(expectedUnreadable, Normalise(UnreadableMethod(helper, provider), identifiers));
+        }
+    }
+
+    [Fact]
+    public void ReadToComparisonStatements_NameNoProviderSpecificIdentifier()
+    {
+        // The normalisation above is a safety net: today the stretch needs none.
+        foreach (var (provider, helper, identifiers) in s_providers)
+        {
+            var stretch = ReadStretch(helper, provider) + UnreadableMethod(helper, provider);
+            foreach (var (from, _) in identifiers)
+            {
+                Assert.DoesNotContain(from, stretch, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public void ReadToComparisonStatements_ResolveWithTheDriversLookup_AndConvertThroughOneRenderValueCall()
+    {
+        foreach (var (provider, helper, _) in s_providers)
+        {
+            var stretch = ReadStretch(helper, provider);
+
+            Assert.Contains("reader.GetOrdinal(colName)", stretch, StringComparison.Ordinal);
+            Assert.Contains("catch (System.IndexOutOfRangeException)", stretch, StringComparison.Ordinal);
+            Assert.Contains("reader.GetValue(ordinal)", stretch, StringComparison.Ordinal);
+            Assert.DoesNotContain("reader[colName]", stretch, StringComparison.Ordinal);
+            Assert.Contains("noRow", stretch, StringComparison.Ordinal);
+            Assert.Contains("missingColumn", stretch, StringComparison.Ordinal);
+
+            // The value-to-text conversion is ONE call to a private static method of the same name
+            // in every helper, so a provider can change how it renders a value (the method body)
+            // without touching the statements above.
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bRenderValue\("));
+            Assert.Contains("var actualVal = RenderValue(rawVal);", stretch, StringComparison.Ordinal);
+            Assert.Contains(RenderValueDeclaration, helper, StringComparison.Ordinal);
+            Assert.DoesNotContain(".ToString()", stretch, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void NoHelper_TurnsAReadExceptionIntoTheTextNull()
+    {
+        foreach (var (provider, helper, _) in s_providers)
+        {
+            Assert.False(
+                helper.Contains("rawVal = null;", StringComparison.Ordinal),
+                $"{provider}: the helper must not turn a read exception into compared text ('rawVal = null;').");
+        }
+    }
+}

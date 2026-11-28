@@ -8,6 +8,9 @@
 //   Pass          — query returns the expected row count and/or column value.
 //   Fail          — query returns an unexpected row count (assertion mismatch).
 //   EnvironmentError — connection key absent from Vars.
+// Plus the cases that must never pass without comparing a real value: an expect.row column the
+// result does not have, and expect.row over a query that returns no row (both Fail); SQL NULL
+// still passes expected "null".
 //
 // Run with:  dotnet test --filter "requires=docker&FullyQualifiedName~DbAssertMysqlDocker"
 // Excluded from non-Docker CI: dotnet test --filter "requires!=docker"
@@ -260,6 +263,124 @@ public sealed class DbAssertMysqlDockerTests
         Assert.Equal(Verdict.Fail, outcome.Verdict);
         Assert.NotNull(outcome.Observation);
         Assert.Contains("rowCount", outcome.Observation, StringComparison.Ordinal);
+    }
+
+    /// <summary>The MySQL dependency's connection string from a started topology.</summary>
+    private static string ConnectionStringOf(SuiteTopology suite)
+    {
+        var connStr = suite.DiscoveredServices[DepName] as string;
+        Assert.False(string.IsNullOrWhiteSpace(connStr),
+            $"DiscoveredServices['{DepName}'] must be a non-empty connection string.");
+        return connStr!;
+    }
+
+    private static DbAssertMysqlModel Model(string query, int? rowCount, string? column, string? expected) =>
+        new DbAssertMysqlModel(
+            Target: DepName,
+            Query: query,
+            Parameters: null,
+            Expect: new MysqlExpectation(
+                RowCount: rowCount,
+                Row: column is null
+                    ? null
+                    : new Dictionary<string, string>(StringComparer.Ordinal) { [column] = expected! }));
+
+    private static Dictionary<string, object?> VarsFor(string connStr) =>
+        new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            [VarKeys.Connection(DepName)] = connStr,
+        };
+
+    /// <summary>
+    /// An <c>expect.row</c> column the result does not have (<c>vv</c> over a result whose only
+    /// column is <c>v</c>) fails whatever text is expected, <c>"null"</c> included, and the
+    /// observation names the missing column and the column the result does have.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_MisspeltColumn_FailsWhateverIsExpected_NamingTheMissingAndThePresentColumns()
+    {
+        await using var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+        var connStr = ConnectionStringOf(suite);
+
+        foreach (var expected in new[] { "null", "1" })
+        {
+            var outcome = await RunStepAsync(
+                Model("SELECT 1 AS v", rowCount: null, column: "vv", expected: expected),
+                "assert-misspelt",
+                VarsFor(connStr));
+
+            _output.WriteLine($"expected '{expected}': Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+            Assert.Equal(Verdict.Fail, outcome.Verdict);
+            Assert.NotNull(outcome.Observation);
+            Assert.Contains("\"missingColumn\"", outcome.Observation, StringComparison.Ordinal);
+            Assert.Contains("\"vv\"", outcome.Observation, StringComparison.Ordinal);
+            Assert.Contains("\"expected\":\"" + expected + "\"", outcome.Observation, StringComparison.Ordinal);
+            Assert.Contains("\"resultColumns\":[\"v\"]", outcome.Observation, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// A column that exists and holds SQL NULL still passes <c>expect.row</c> text <c>"null"</c>.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_SqlNullColumn_StillPassesExpectedNull()
+    {
+        await using var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+        var connStr = ConnectionStringOf(suite);
+
+        var outcome = await RunStepAsync(
+            Model("SELECT NULL AS v", rowCount: null, column: "v", expected: "null"),
+            "assert-sql-null",
+            VarsFor(connStr));
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        Assert.Equal(Verdict.Pass, outcome.Verdict);
+    }
+
+    /// <summary>
+    /// <c>expect.row</c> over a query that returns no row fails with the no-row observation
+    /// (with no <c>rowCount</c>, and with <c>rowCount: 0</c>); <c>rowCount: 0</c> alone over the
+    /// same query still passes.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_ZeroRows_WithExpectRow_FailsWithNoRow_AndRowCountZeroAloneStillPasses()
+    {
+        await using var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+        var connStr = ConnectionStringOf(suite);
+        const string ZeroRows = "SELECT 1 AS v FROM DUAL WHERE 1 = 0";
+
+        foreach (var rowCount in new int?[] { null, 0 })
+        {
+            var outcome = await RunStepAsync(
+                Model(ZeroRows, rowCount: rowCount, column: "v", expected: "1"),
+                "assert-zero-rows",
+                VarsFor(connStr));
+
+            _output.WriteLine($"rowCount {rowCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(none)"}: Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+            Assert.Equal(Verdict.Fail, outcome.Verdict);
+            Assert.Equal("{\"noRow\":{\"rowCount\":0,\"expectedColumns\":[\"v\"]}}", outcome.Observation);
+        }
+
+        var countOnly = await RunStepAsync(
+            Model(ZeroRows, rowCount: 0, column: null, expected: null),
+            "assert-zero-rows-count",
+            VarsFor(connStr));
+
+        _output.WriteLine($"rowCount 0 alone: Verdict: {countOnly.Verdict}, Observation: {countOnly.Observation}");
+        Assert.Equal(Verdict.Pass, countOnly.Verdict);
+        Assert.Equal("{\"rowCount\":0}", countOnly.Observation);
     }
 
     /// <summary>

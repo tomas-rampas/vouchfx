@@ -28,19 +28,15 @@
 //       What: "System.Byte[]" and "System.Int32[]", so their content is never compared.
 //       Pinned by: ByteaAndArrays_RenderAsClrTypeNames_TheirContentIsNeverCompared
 //       A driver upgrade: unchanged on 9.0.5 and 10.0.4.
-//   R4  An interval with a months part renders as "null".
-//       What: the read throws, the helper turns that into the text "null", which is also the text of SQL NULL.
-//       Pinned by: Interval_WithAMonthsComponent_IsIndistinguishableFromSqlNull
-//       A driver upgrade: unchanged on 9.0.5 and 10.0.4.
 //   R5  timetz text carries a date part that means nothing (01/02/0001).
 //       What: the value is read as a DateTimeOffset on 0001-01-02, so PostgreSQL's own spelling never matches.
 //       Pinned by: TimeTz_Text_CarriesAMeaninglessDatePart
 //       A driver upgrade: unchanged on 9.0.5 and 10.0.4.
-//   R6  Any exception from the read becomes "null", a misspelt column name included.
-//       What: the emitted helper catches everything from reader[column], so an unreadable value and a
-//             column that does not exist both pass expect.row "null".
-//       Pinned by: UnreadableValueAndMisspeltColumn_BothRenderAsNull
-//       A driver upgrade: unchanged (the read is the helper's own code).
+//
+// A value the driver cannot read (the interval with a months part below, whose read throws on
+// Npgsql 8) has no compared text: the step fails with an "unreadableValue" observation naming the
+// column and the exception type, whatever expect.row says. DbAssertPostgresFalsePassTests covers it,
+// together with a column the result does not have and a query that returns no row.
 //
 // What a reviewer measured on a scratch copy (22 November 2026): on Npgsql 9.0.5 nothing here
 // changes; on 10.0.4 exactly the date rows (DateTime becomes DateOnly) and the time rows (TimeSpan
@@ -69,8 +65,8 @@ internal sealed record RenderCase(
 
     /// <summary>
     /// True when the non-generic read itself throws (Npgsql 8 cannot hand back an interval with a
-    /// months component as a TimeSpan). The emitted helper swallows that exception and compares the
-    /// text "null" - the same text it uses for SQL NULL.
+    /// months component as a TimeSpan). Such a row has no compared text (<see cref="Rendered"/> is
+    /// empty): the step fails with the unreadable-value observation whatever is expected.
     /// </summary>
     public bool ReadThrows { get; init; }
 
@@ -96,6 +92,9 @@ internal static class PostgresRenderCases
             ["cs-CZ"] = csCz,
             [string.Empty] = invariant,
         };
+
+    /// <summary>No compared text under any culture: the read throws (see <see cref="RenderCase.ReadThrows"/>).</summary>
+    private static Dictionary<string, string> NoText() => new(StringComparer.Ordinal);
 
     private static RenderCase Case(
         string type,
@@ -193,7 +192,7 @@ internal static class PostgresRenderCases
             Case("timestamp with time zone", "NULL", "NULL::timestamptz", PgBinary.OidTimestampTz, () => null, typeof(DateTime), Same("null")),
             Case("interval", "zero", "'0'::interval", PgBinary.OidInterval, () => PgBinary.Interval(0, 0, 0), typeof(TimeSpan), Same("00:00:00")),
             Case("interval", "days and fractional seconds", "'1 day 02:03:04.5'::interval", PgBinary.OidInterval, () => PgBinary.Interval(((2L * 3600) + (3 * 60) + 4) * 1_000_000 + 500_000, 1, 0), typeof(TimeSpan), Same("1.02:03:04.5000000")),
-            Case("interval", "months, days and time", "'1 mon 2 days 03:04:05'::interval", PgBinary.OidInterval, () => PgBinary.Interval(((3L * 3600) + (4 * 60) + 5) * 1_000_000, 2, 1), typeof(TimeSpan), Same("null")) with { ReadThrows = true }, // defect R4: see table
+            Case("interval", "months, days and time", "'1 mon 2 days 03:04:05'::interval", PgBinary.OidInterval, () => PgBinary.Interval(((3L * 3600) + (4 * 60) + 5) * 1_000_000, 2, 1), typeof(TimeSpan), NoText()) with { ReadThrows = true },
             Case("interval", "NULL", "NULL::interval", PgBinary.OidInterval, () => null, typeof(TimeSpan), Same("null")),
             Case("numeric", "trailing zeros", "12.3400::numeric", PgBinary.OidNumeric, () => PgBinary.Numeric("12.3400"), typeof(decimal), PerCulture("12.3400", "12.3400", "12,3400", "12.3400")), // defect R1: see table
             Case("numeric", "negative fraction", "'-0.5000'::numeric", PgBinary.OidNumeric, () => PgBinary.Numeric("-0.5000"), typeof(decimal), PerCulture("-0.5000", "-0.5000", "-0,5000", "-0.5000")), // defect R1: see table

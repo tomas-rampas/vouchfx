@@ -3,7 +3,8 @@
 //
 // What it is: enough of the protocol for Npgsql 8 to open a connection with
 // "Server Compatibility Mode=NoTypeLoading" (which skips the pg_type catalogue query), send one
-// unprepared query (Parse/Bind/Describe/Execute/Sync) and read ONE row of binary-format values
+// unprepared query (Parse/Bind/Describe/Execute/Sync) and read ONE row (or, when the test asks for
+// it, a chosen number of copies of that row, zero included) of binary-format values
 // that the test supplies, encoded exactly as PostgreSQL's binary send functions do. It performs
 // no authentication, speaks no TLS (an SSLRequest is refused with 'N') and does not parse SQL:
 // the query text is the key into the canned result.
@@ -29,10 +30,22 @@ internal sealed class PostgresWireFake : IDisposable
     private readonly Task _acceptLoop;
     private readonly ConcurrentQueue<Task> _connections = new();
     private readonly Func<string, IReadOnlyList<FakeColumn>?> _results;
+    private readonly Func<string, int> _rowCount;
 
+    /// <summary>Starts the fake; every known query returns exactly one row.</summary>
     public PostgresWireFake(Func<string, IReadOnlyList<FakeColumn>?> results)
+        : this(results, _ => 1)
+    {
+    }
+
+    /// <summary>
+    /// Starts the fake; <paramref name="rowCount"/> says how many copies of the canned row a known
+    /// query returns (0 gives a result with its columns described and no row).
+    /// </summary>
+    public PostgresWireFake(Func<string, IReadOnlyList<FakeColumn>?> results, Func<string, int> rowCount)
     {
         _results = results;
+        _rowCount = rowCount;
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -185,8 +198,15 @@ internal sealed class PostgresWireFake : IDisposable
                         await stream.WriteAsync(RowDescription(columns!), ct).ConfigureAwait(false);
                         break;
                     case 'E' when !failed:
-                        await stream.WriteAsync(DataRow(columns!), ct).ConfigureAwait(false);
-                        await stream.WriteAsync(Message('C', CString("SELECT 1")), ct).ConfigureAwait(false);
+                        var rows = _rowCount(query!);
+                        for (var r = 0; r < rows; r++)
+                        {
+                            await stream.WriteAsync(DataRow(columns!), ct).ConfigureAwait(false);
+                        }
+
+                        await stream.WriteAsync(
+                            Message('C', CString("SELECT " + rows.ToString(System.Globalization.CultureInfo.InvariantCulture))), ct)
+                            .ConfigureAwait(false);
                         break;
                     case 'C' when !failed:
                         await stream.WriteAsync(Message('3'), ct).ConfigureAwait(false);
@@ -413,6 +433,8 @@ internal static class PgBinary
         Int64(microseconds).Concat(Int32(days)).Concat(Int32(months)).ToArray();
 
     public static byte[] Boolean(bool value) => new[] { value ? (byte)1 : (byte)0 };
+
+    public static byte[] Int4(int value) => Int32(value);
 
     public static byte[] Uuid(Guid value)
     {

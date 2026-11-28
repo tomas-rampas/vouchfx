@@ -39,7 +39,7 @@
 //
 // RECORDED TLS WEAKNESSES. Pinned as today's behaviour, NOT endorsed, and not fixed here. Each has a
 // test marked [Trait("pins", "defect")], so `dotnet test --list-tests --filter "pins=defect"` lists
-// them with the rendering defects R1-R6 (listed in the header of PostgresRenderCases.cs), and the
+// them with the rendering defects R1, R2, R3 and R5 (listed in the header of PostgresRenderCases.cs), and the
 // affected matrix rows end with "// defect".
 //
 //   T1  One diagnostic for different causes.

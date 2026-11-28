@@ -9,9 +9,10 @@
 // (DbAssertPostgresRenderingPinDockerTests) runs the same matrix against a real server.
 //
 // What is pinned is TODAY'S behaviour, including behaviour that is arguably a defect. Those are
-// listed once, as R1-R6, in the header of PostgresRenderCases.cs, and every test here that pins one
-// carries [Trait("pins", "defect")]. Do not "fix" an expectation here without deciding that the
-// engine's behaviour is meant to change.
+// listed once, as R1, R2, R3 and R5, in the header of PostgresRenderCases.cs, and every test here that
+// pins one carries [Trait("pins", "defect")]. Do not "fix" an expectation here without deciding that
+// the engine's behaviour is meant to change. A value whose read throws has no compared text: its
+// matrix row asserts the step's unreadable-value Fail instead (PostgresStepHarness.AssertRenderingAsync).
 using System.Globalization;
 using Vouchfx.Engine.Abstractions;
 using Xunit;
@@ -191,25 +192,6 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
 
     [Fact]
     [Trait("pins", "defect")]
-    public async Task Interval_WithAMonthsComponent_IsIndistinguishableFromSqlNull()
-    {
-        // The recorded DEFECT R4: Npgsql 8 cannot return an interval with months as a TimeSpan, the
-        // helper swallows that read failure as null, and "null" is also the text it uses for SQL NULL.
-        // So expect.row "null" passes for an interval that has a value.
-        var withMonths = PostgresRenderCases.Find("interval / months, days and time");
-        var sqlNull = PostgresRenderCases.Find("interval / NULL");
-
-        foreach (var renderCase in new[] { withMonths, sqlNull })
-        {
-            var outcome = await PostgresStepHarness.CompiledFor(renderCase).RunAsync(
-                _fixture.ConnectionString(),
-                new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = "null" });
-            Assert.Equal(Verdict.Pass, outcome.Verdict);
-        }
-    }
-
-    [Fact]
-    [Trait("pins", "defect")]
     public async Task TimeTz_Text_CarriesAMeaninglessDatePart()
     {
         // The recorded DEFECT R5: a time with time zone is read as a DateTimeOffset on 0001-01-02, so
@@ -230,35 +212,6 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
     }
 
     [Fact]
-    [Trait("pins", "defect")]
-    public async Task UnreadableValueAndMisspeltColumn_BothRenderAsNull()
-    {
-        // The recorded DEFECT R6: the emitted helper catches every exception from reader[column] and
-        // compares the text "null", so an unreadable value (an interval with months) and a column name
-        // that does not exist (a misspelling of "v") both pass expect.row "null". The control shows the
-        // same step reports the real text when the column is spelt right.
-        var connection = _fixture.ConnectionString();
-        var timestamp = PostgresRenderCases.Find("timestamp / fractional seconds");
-        var withMonths = PostgresRenderCases.Find("interval / months, days and time");
-        var nullExpected = new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = "null" };
-
-        var control = await PostgresStepHarness.CompiledFor(timestamp).RunAsync(connection, nullExpected);
-        Assert.Equal(Verdict.Fail, control.Verdict);
-
-        var misspelt = await PostgresStepHarness.CompiledForQuery(timestamp.Sql, "vv").RunAsync(connection, nullExpected);
-        Assert.True(
-            misspelt.Verdict == Verdict.Pass,
-            $"A misspelt column ('vv' for 'v') with expect 'null' was expected to pass; observed {misspelt.Verdict}: {misspelt.Observation}");
-
-        var misspeltOther = await PostgresStepHarness.CompiledForQuery(timestamp.Sql, "vv").RunAsync(
-            connection, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = "01/05/2024 13:45:30" });
-        Assert.Equal("null", PostgresStepHarness.ActualOf(misspeltOther));
-
-        var unreadable = await PostgresStepHarness.CompiledFor(withMonths).RunAsync(connection, nullExpected);
-        Assert.Equal(Verdict.Pass, unreadable.Verdict);
-    }
-
-    [Fact]
     public async Task CultureDependence_MeasuredFromRealRenders_IsLimitedToTheTypesBackedByCultureSensitiveClrFormatting()
     {
         // Which pinned types vary with culture (date/timestamp-like values and numeric), and which do
@@ -268,6 +221,11 @@ public sealed class DbAssertPostgresRenderingPinTests : IClassFixture<PostgresWi
         var dependent = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var renderCase in PostgresRenderCases.All)
         {
+            if (renderCase.ReadThrows)
+            {
+                continue; // No compared text under any culture: the step fails with unreadableValue.
+            }
+
             var texts = new HashSet<string>(StringComparer.Ordinal);
             foreach (var culture in PostgresRenderCases.Cultures)
             {
