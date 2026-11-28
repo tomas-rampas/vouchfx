@@ -59,6 +59,20 @@ internal sealed record RenderCase(
     /// </summary>
     public bool ReadThrows { get; init; }
 
+    /// <summary>
+    /// The type modifier the wire fake sends in RowDescription, as the server does for a column
+    /// declared with a precision (-1 when none). timestamp, timestamptz, time and timetz: the
+    /// precision itself; numeric: <c>((precision &lt;&lt; 16) | scale) + 4</c>.
+    /// </summary>
+    public int TypeModifier { get; init; } = -1;
+
+    /// <summary>
+    /// The name Npgsql 8 gives <c>GetDataTypeName</c> for a column declared with a precision (it
+    /// carries the precision, e.g. <c>timestamp(3) without time zone</c>), or null when the row is
+    /// not pinned for it. The fake and the real server must report the same name.
+    /// </summary>
+    public string? DriverTypeName { get; init; }
+
     public override string ToString() => $"{Type} / {Label}";
 
     /// <summary>Rendered text under the culture named <paramref name="culture"/> ("" is the invariant culture).</summary>
@@ -125,6 +139,11 @@ internal static class PostgresRenderCases
         ["numeric / trailing zeros"] = "12.34",
         ["numeric / negative fraction"] = "-.5000",
         ["numeric / NULL"] = "NULL",
+        ["timestamp(3) / fractional seconds"] = "01/05/2024 13:45:30",
+        ["timestamp with time zone(0) / UTC instant, +02"] = "01/05/2024 11:45:30",
+        ["time(2) / fractional seconds"] = "13:45:30.1200000",
+        ["time with time zone(1) / fractional seconds, +02"] = "01/02/0001 13:45:30 +02:00",
+        ["numeric(10,2) / scale 2"] = "12,50",
         ["boolean / true"] = "true",
         ["boolean / NULL"] = "NULL",
         ["uuid / value"] = "0F8FAD5B-D9CB-469F-A165-70867728950E",
@@ -162,6 +181,11 @@ internal static class PostgresRenderCases
         ("'13:45:30+05:30'::timetz", "13:45:30+05:30"),
         ("'13:45:30-03'::timetz", "13:45:30-03"),
         ("'2024-01-05 13:45:30+05:30'::timestamptz", "2024-01-05 08:15:30+00"),
+        ("'2024-01-05 13:45:30.123'::timestamp(3)", "2024-01-05 13:45:30.123"),
+        ("'2024-01-05 13:45:30+02'::timestamptz(0)", "2024-01-05 11:45:30+00"),
+        ("'13:45:30.12'::time(2)", "13:45:30.12"),
+        ("'13:45:30.1+02'::timetz(1)", "13:45:30.1+02"),
+        ("12.5::numeric(10,2)", "12.50"),
     };
 
     /// <summary>The matrix row whose query is <c>SELECT <paramref name="query"/> AS v</c>.</summary>
@@ -226,6 +250,11 @@ internal static class PostgresRenderCases
             Case("interval", "NULL", "NULL::interval", PgBinary.OidInterval, () => null, typeof(TimeSpan), Same("null")),
             Case("numeric", "trailing zeros", "12.3400::numeric", PgBinary.OidNumeric, () => PgBinary.Numeric("12.3400"), typeof(decimal), Same("12.3400")),
             Case("numeric", "negative fraction", "'-0.5000'::numeric", PgBinary.OidNumeric, () => PgBinary.Numeric("-0.5000"), typeof(decimal), Same("-0.5000")),
+            Case("timestamp(3)", "fractional seconds", "'2024-01-05 13:45:30.123'::timestamp(3)", PgBinary.OidTimestamp, () => PgBinary.Timestamp(new DateTime(2024, 1, 5, 13, 45, 30).AddTicks(1230000)), typeof(DateTime), Same("2024-01-05 13:45:30.123")) with { TypeModifier = 3, DriverTypeName = "timestamp(3) without time zone" },
+            Case("timestamp with time zone(0)", "UTC instant, +02", "'2024-01-05 13:45:30+02'::timestamptz(0)", PgBinary.OidTimestampTz, () => PgBinary.Timestamp(new DateTime(2024, 1, 5, 11, 45, 30)), typeof(DateTime), Same("2024-01-05 11:45:30+00")) with { TypeModifier = 0, DriverTypeName = "timestamp(0) with time zone" },
+            Case("time(2)", "fractional seconds", "'13:45:30.12'::time(2)", PgBinary.OidTime, () => PgBinary.Time(((13L * 3600) + (45 * 60) + 30) * 1_000_000 + 120000), typeof(TimeSpan), Same("13:45:30.12")) with { TypeModifier = 2, DriverTypeName = "time(2) without time zone" },
+            Case("time with time zone(1)", "fractional seconds, +02", "'13:45:30.1+02'::timetz(1)", PgBinary.OidTimeTz, () => PgBinary.TimeTz(((13L * 3600) + (45 * 60) + 30) * 1_000_000 + 100000, -7200), typeof(DateTimeOffset), Same("13:45:30.1+02")) with { TypeModifier = 1, DriverTypeName = "time(1) with time zone" },
+            Case("numeric(10,2)", "scale 2", "12.5::numeric(10,2)", PgBinary.OidNumeric, () => PgBinary.Numeric("12.50"), typeof(decimal), Same("12.50")) with { TypeModifier = ((10 << 16) | 2) + 4, DriverTypeName = "numeric(10, 2)" },
             Case("numeric", "NULL", "NULL::numeric", PgBinary.OidNumeric, () => null, typeof(decimal), Same("null")),
             Case("real", "negative fraction", "'-2.5'::real", PgBinary.OidFloat4, () => PgBinary.Float4(-2.5f), typeof(float), Same("-2.5")),
             Case("double precision", "negative fraction", "'-1.5'::float8", PgBinary.OidFloat8, () => PgBinary.Float8(-1.5), typeof(double), Same("-1.5")),

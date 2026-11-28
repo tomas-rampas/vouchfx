@@ -261,6 +261,8 @@ internal static class PostgresStepHarness
         dates.DateSeparator = ".";
         dates.AMDesignator = "vorm.";
         dates.PMDesignator = "nachm.";
+        dates.LongTimePattern = "h:mm:ss tt";
+        dates.TimeSeparator = ".";
         return culture;
     }
 
@@ -291,6 +293,39 @@ internal static class PostgresStepHarness
                     {
                         return (fieldType, null, ex);
                     }
+                }
+                finally
+                {
+                    await reader.DisposeAsync();
+                }
+            }
+            finally
+            {
+                await command.DisposeAsync();
+            }
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    /// <summary>The name <c>GetDataTypeName(0)</c> gives for column 0 of the first row of <paramref name="sql"/>.</summary>
+    public static async Task<string> DataTypeNameAsync(string connectionString, string sql)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        try
+        {
+            await connection.OpenAsync();
+            var command = connection.CreateCommand();
+            try
+            {
+                command.CommandText = sql;
+                var reader = await command.ExecuteReaderAsync();
+                try
+                {
+                    Assert.True(await reader.ReadAsync());
+                    return reader.GetDataTypeName(0);
                 }
                 finally
                 {
@@ -354,6 +389,10 @@ internal static class PostgresStepHarness
     {
         var (fieldType, value, error) = await ReadClrAsync(connectionString, renderCase.Sql);
         Assert.Equal(renderCase.ClrType, fieldType);
+        if (renderCase.DriverTypeName != null)
+        {
+            Assert.Equal(renderCase.DriverTypeName, await DataTypeNameAsync(connectionString, renderCase.Sql));
+        }
         if (renderCase.ReadThrows)
         {
             Assert.NotNull(error);

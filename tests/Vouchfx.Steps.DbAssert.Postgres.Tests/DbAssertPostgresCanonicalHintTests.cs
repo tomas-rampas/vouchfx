@@ -119,6 +119,31 @@ public sealed class DbAssertPostgresCanonicalHintTests : IClassFixture<PostgresW
     [InlineData("numeric / trailing zeros", "1,234.5", true)]
     [InlineData("numeric / trailing zeros", "12.34", false)]
     [InlineData("numeric / negative fraction", "-.5000", true)]
+    [InlineData("numeric / trailing zeros", "012.3400", true)]
+    [InlineData("numeric / trailing zeros", "00012.3400", true)]
+    [InlineData("numeric / trailing zeros", "-0", true)]
+    [InlineData("numeric / trailing zeros", "-0.00", true)]
+    [InlineData("numeric / trailing zeros", "0", false)]
+    [InlineData("numeric / trailing zeros", "0.5", false)]
+    [InlineData("numeric / trailing zeros", "-0.5", false)]
+    [InlineData("numeric / trailing zeros", "-0.0001", false)]
+    [InlineData("numeric / trailing zeros", "-", true)]
+    [InlineData("numeric / trailing zeros", "1.", true)]
+    [InlineData("numeric / trailing zeros", "1.2x", true)]
+    [InlineData("timestamp(3) / fractional seconds", "01/05/2024 13:45:30", true)]
+    [InlineData("timestamp(3) / fractional seconds", "2024-01-05 13:45:30.120", true)]
+    [InlineData("timestamp(3) / fractional seconds", "2024-01-05 13:45:30.12", false)]
+    [InlineData("timestamp with time zone(0) / UTC instant, +02", "01/05/2024 11:45:30", true)]
+    [InlineData("timestamp with time zone(0) / UTC instant, +02", "2024-01-05 11:45:31+00", false)]
+    [InlineData("time(2) / fractional seconds", "13:45:30.1200000", true)]
+    [InlineData("time(2) / fractional seconds", "13:45:30.13", false)]
+    [InlineData("time with time zone(1) / fractional seconds, +02", "01/02/0001 13:45:30 +02:00", true)]
+    [InlineData("time with time zone(1) / fractional seconds, +02", "13:45:30.2+02", false)]
+    [InlineData("numeric(10,2) / scale 2", "12,50", true)]
+    [InlineData("numeric(10,2) / scale 2", "12.5", false)]
+    [InlineData("time with time zone / zero time of day, UTC", "24:00:00+00", true)]
+    [InlineData("time with time zone / zero time of day, UTC", "00:00:01+00", false)]
+    [InlineData("time / zero time of day", "24:00:00", false)]
     public async Task Hint_IsAddedExactlyWhenTheExpectedTextIsNotInCanonicalForm(string caseName, string expected, bool hinted)
     {
         var observation = await FailObservationAsync(caseName, expected);
@@ -143,5 +168,40 @@ public sealed class DbAssertPostgresCanonicalHintTests : IClassFixture<PostgresW
             "The expected text is not written the way db-assert.postgres compares a date value: YYYY-MM-DD, " +
             "whatever the machine's culture. Written that way, the actual value is 2024-01-05.",
             HintOf(observation));
+    }
+
+    [Fact]
+    public async Task Numeric_DeclaredWithAPrecision_FailsWithAHintThatNamesTheTypeWithoutItsModifier()
+    {
+        var observation = await FailObservationAsync("numeric(10,2) / scale 2", "12,50");
+
+        Assert.Equal("12.50", observation.GetProperty("actual").GetString());
+        var hint = HintOf(observation);
+        Assert.Contains("12.50", hint, StringComparison.Ordinal);
+        Assert.Contains("compares a numeric value:", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("(", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("10", hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TimestampDeclaredWithAPrecision_FailsWithAHintThatNamesTheBaseType()
+    {
+        var observation = await FailObservationAsync("timestamp(3) / fractional seconds", "01/05/2024 13:45:30");
+
+        Assert.Equal("2024-01-05 13:45:30.123", observation.GetProperty("actual").GetString());
+        var hint = HintOf(observation);
+        Assert.Contains("compares a timestamp without time zone value:", hint, StringComparison.Ordinal);
+        Assert.Contains("2024-01-05 13:45:30.123", hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TimeTz_ExpectedAtTwentyFourHundred_FailsWithAHintStatingTheActualValue()
+    {
+        // The driver reads 24:00:00+00 as 00:00:00+00, so 24:00:00+00 never matches; it is not the
+        // canonical text of a timetz, and the hint states the value the step compared.
+        var observation = await FailObservationAsync("time with time zone / zero time of day, UTC", "24:00:00+00");
+
+        Assert.Equal("00:00:00+00", observation.GetProperty("actual").GetString());
+        Assert.Contains("the actual value is 00:00:00+00.", HintOf(observation), StringComparison.Ordinal);
     }
 }

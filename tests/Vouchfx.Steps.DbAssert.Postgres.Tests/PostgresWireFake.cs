@@ -19,8 +19,13 @@ using System.Text;
 
 namespace Vouchfx.Steps.DbAssert.Postgres.Tests;
 
-/// <summary>One result column: name, type OID, and the binary value (<see langword="null"/> is SQL NULL).</summary>
-internal sealed record FakeColumn(string Name, uint TypeOid, byte[]? Value);
+/// <summary>
+/// One result column: name, type OID, the binary value (<see langword="null"/> is SQL NULL) and the
+/// type modifier sent in RowDescription (-1, none, unless the column is declared with a precision;
+/// timestamp, timestamptz, time and timetz carry the precision itself, numeric carries
+/// <c>((precision &lt;&lt; 16) | scale) + 4</c>).
+/// </summary>
+internal sealed record FakeColumn(string Name, uint TypeOid, byte[]? Value, int TypeModifier = -1);
 
 /// <summary>Loopback PostgreSQL wire-protocol server returning canned single-row results.</summary>
 internal sealed class PostgresWireFake : IDisposable
@@ -286,7 +291,7 @@ internal sealed class PostgresWireFake : IDisposable
             parts.Add(Int16(0)); // column attribute number
             parts.Add(Int32((int)column.TypeOid));
             parts.Add(Int16(-1)); // type size
-            parts.Add(Int32(-1)); // type modifier
+            parts.Add(Int32(column.TypeModifier)); // type modifier
             parts.Add(Int16(1)); // binary
         }
 

@@ -34,7 +34,7 @@ public sealed class PostgresFalsePassFakeFixture : IDisposable
         };
         foreach (var renderCase in PostgresRenderCases.All)
         {
-            results[renderCase.Sql] = new[] { new FakeColumn("v", renderCase.Oid, renderCase.Binary()) };
+            results[renderCase.Sql] = new[] { new FakeColumn("v", renderCase.Oid, renderCase.Binary(), renderCase.TypeModifier) };
         }
 
         _fake = new PostgresWireFake(

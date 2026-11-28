@@ -502,6 +502,7 @@ public sealed class DbAssertPostgresProvider
         "            return \"null\";\n" +
         "        }\n" +
         "        var invariant = System.Globalization.CultureInfo.InvariantCulture;\n" +
+        "        typeName = BaseTypeName(typeName);\n" +
         "        switch (typeName)\n" +
         "        {\n" +
         "            case \"date\":\n" +
@@ -545,6 +546,22 @@ public sealed class DbAssertPostgresProvider
         "        }\n" +
         "        var formattable = rawVal as System.IFormattable;\n" +
         "        return formattable != null ? formattable.ToString(null, invariant) : rawVal.ToString() ?? \"null\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The type name without a parenthesised modifier: the driver reports a column declared with a\n" +
+        "    /// precision as <c>timestamp(3) without time zone</c> or <c>numeric(10, 2)</c>. A name without a\n" +
+        "    /// modifier is returned unchanged. It never throws.\n" +
+        "    /// </summary>\n" +
+        "    private static string BaseTypeName(string typeName)\n" +
+        "    {\n" +
+        "        if (typeName == null)\n" +
+        "        {\n" +
+        "            return string.Empty;\n" +
+        "        }\n" +
+        "        var open = typeName.IndexOf('(');\n" +
+        "        var close = open < 0 ? -1 : typeName.IndexOf(')', open);\n" +
+        "        return close > open ? typeName.Remove(open, close - open + 1) : typeName;\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>yyyy-MM-dd HH:mm:ss and the fractional seconds of <paramref name=\"value\"/>, as it stands.</summary>\n" +
@@ -627,6 +644,7 @@ public sealed class DbAssertPostgresProvider
         "        {\n" +
         "            return null;\n" +
         "        }\n" +
+        "        typeName = BaseTypeName(typeName);\n" +
         "        string form;\n" +
         "        switch (typeName)\n" +
         "        {\n" +
@@ -667,7 +685,7 @@ public sealed class DbAssertPostgresProvider
         "    /// </summary>\n" +
         "    private static bool IsCanonicalText(string typeName, string text)\n" +
         "    {\n" +
-        "        switch (typeName)\n" +
+        "        switch (BaseTypeName(typeName))\n" +
         "        {\n" +
         "            case \"date\":\n" +
         "                return text.Length == 10 && IsCanonicalDate(text);\n" +
@@ -675,7 +693,7 @@ public sealed class DbAssertPostgresProvider
         "                return CanonicalTimeLength(text, 0, true) == text.Length;\n" +
         "            case \"time with time zone\":\n" +
         "                {\n" +
-        "                    var end = CanonicalTimeLength(text, 0, true);\n" +
+        "                    var end = CanonicalTimeLength(text, 0, false);\n" +
         "                    return end > 0 && IsCanonicalOffset(text, end);\n" +
         "                }\n" +
         "            case \"timestamp without time zone\":\n" +
@@ -689,19 +707,17 @@ public sealed class DbAssertPostgresProvider
         "                    var i = text.Length > 0 && text[0] == '-' ? 1 : 0;\n" +
         "                    var digitsStart = i;\n" +
         "                    while (i < text.Length && text[i] >= '0' && text[i] <= '9') i++;\n" +
-        "                    if (i == digitsStart)\n" +
+        "                    if (i == digitsStart || (i - digitsStart > 1 && text[digitsStart] == '0'))\n" +
         "                    {\n" +
         "                        return false;\n" +
         "                    }\n" +
-        "                    if (i == text.Length)\n" +
-        "                    {\n" +
-        "                        return true;\n" +
-        "                    }\n" +
-        "                    if (text[i] != '.' || i + 1 == text.Length)\n" +
+        "                    var fractionStart = i + 1;\n" +
+        "                    if (i < text.Length && (text[i] != '.' || fractionStart == text.Length || !IsDigits(text, fractionStart, text.Length - fractionStart)))\n" +
         "                    {\n" +
         "                        return false;\n" +
         "                    }\n" +
-        "                    return IsDigits(text, i + 1, text.Length - i - 1);\n" +
+        "                    // The server never prints a negative zero, whatever the scale.\n" +
+        "                    return !(digitsStart == 1 && text.Substring(1).Trim('0', '.').Length == 0);\n" +
         "                }\n" +
         "            default:\n" +
         "                return false;\n" +

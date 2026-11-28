@@ -30,7 +30,7 @@ public sealed class PostgresWireFakeFixture : IDisposable
     {
         var results = PostgresRenderCases.All.ToDictionary(
             c => c.Sql,
-            c => (IReadOnlyList<FakeColumn>?)new[] { new FakeColumn("v", c.Oid, c.Binary()) },
+            c => (IReadOnlyList<FakeColumn>?)new[] { new FakeColumn("v", c.Oid, c.Binary(), c.TypeModifier) },
             StringComparer.Ordinal);
         foreach (var (sql, column) in PostgresRenderCases.ExtraResults)
         {
