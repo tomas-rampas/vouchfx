@@ -78,7 +78,7 @@ public sealed class PostgresWireFakeRobustnessTests
     public async Task AfterMalformedClients_TheFakeStillServesAWellFormedOne()
     {
         var renderCase = PostgresRenderCases.Find("timestamp / fractional seconds");
-        var column = new FakeColumn("v", renderCase.Oid, renderCase.Binary());
+        var column = new FakeColumn("v", renderCase.Oid, renderCase.Binary(), renderCase.TypeModifier);
         using var fake = new PostgresWireFake(sql => sql == renderCase.Sql ? new[] { column } : null);
 
         using (var bad = new TcpClient())

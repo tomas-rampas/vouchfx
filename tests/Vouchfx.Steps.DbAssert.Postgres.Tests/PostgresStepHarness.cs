@@ -180,6 +180,25 @@ internal static class PostgresStepHarness
         return new CompiledPostgresStep(compiled, stepId, VarKeys.Connection(Target));
     }
 
+    /// <summary>
+    /// Compiles the emitted helper class with <paramref name="probeBlock"/> as the only block, so a
+    /// test can call the helper's private members synchronously (by reflection) from the script body.
+    /// </summary>
+    public static CompiledScript CompileHelperProbe(string probeBlock)
+    {
+        const string stepId = "probe";
+        var model = new DbAssertPostgresModel(
+            Target: Target,
+            Query: "select 1",
+            Parameters: null,
+            Expect: new PostgresExpectation(RowCount: 1, Row: null));
+        var emitted = new DbAssertPostgresProvider().Emit(model, new PinCompileContext(stepId));
+        var probe = new CsxFragment(emitted.RequiredUsings, emitted.RequiredHelpers, probeBlock);
+        var assembled = CsxAssembler.Assemble(new[] { (stepId, probe) });
+        return RoslynScriptCompiler.CompileOnce(
+            assembled.CsxSource, additionalReferencePaths: s_additionalRefs);
+    }
+
     /// <summary>Reads the <c>actual</c> text out of a column-mismatch observation.</summary>
     public static string ActualOf(StepOutcome outcome)
     {
@@ -215,12 +234,16 @@ internal static class PostgresStepHarness
     }
 
     /// <summary>Runs <paramref name="body"/> with <see cref="CultureInfo.CurrentCulture"/> set, then restores it.</summary>
-    public static async Task<T> UnderCultureAsync<T>(string cultureName, Func<Task<T>> body)
+    public static Task<T> UnderCultureAsync<T>(string cultureName, Func<Task<T>> body) =>
+        UnderCultureAsync(CultureInfo.GetCultureInfo(cultureName), body);
+
+    /// <summary>Runs <paramref name="body"/> with <see cref="CultureInfo.CurrentCulture"/> set to <paramref name="culture"/>, then restores it.</summary>
+    public static async Task<T> UnderCultureAsync<T>(CultureInfo culture, Func<Task<T>> body)
     {
         var original = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+            CultureInfo.CurrentCulture = culture;
             return await body();
         }
         finally
@@ -236,6 +259,31 @@ internal static class PostgresStepHarness
     /// U+202F is replaced: no pinned literal needs U+00A0.
     /// </summary>
     public static string NormaliseSpaces(string text) => text.Replace('\u202f', ' ');
+
+    /// <summary>
+    /// A culture built to differ from the invariant culture in everything a careless renderer could
+    /// pick up: decimal separator <c>,</c>, group separator <c>.</c>, negative sign U+2212, date
+    /// separator <c>.</c>, and non-default AM/PM designators.
+    /// </summary>
+    public static CultureInfo SyntheticCulture()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        var numbers = culture.NumberFormat;
+        numbers.NumberDecimalSeparator = ",";
+        numbers.NumberGroupSeparator = ".";
+        numbers.CurrencyDecimalSeparator = ",";
+        numbers.CurrencyGroupSeparator = ".";
+        numbers.PercentDecimalSeparator = ",";
+        numbers.PercentGroupSeparator = ".";
+        numbers.NegativeSign = "−";
+        var dates = culture.DateTimeFormat;
+        dates.DateSeparator = ".";
+        dates.AMDesignator = "vorm.";
+        dates.PMDesignator = "nachm.";
+        dates.LongTimePattern = "h:mm:ss tt";
+        dates.TimeSeparator = ".";
+        return culture;
+    }
 
     /// <summary>
     /// The CLR type Npgsql reports for column 0 and the CLR type of the value the emitted helper's
@@ -264,6 +312,39 @@ internal static class PostgresStepHarness
                     {
                         return (fieldType, null, ex);
                     }
+                }
+                finally
+                {
+                    await reader.DisposeAsync();
+                }
+            }
+            finally
+            {
+                await command.DisposeAsync();
+            }
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    /// <summary>The name <c>GetDataTypeName(0)</c> gives for column 0 of the first row of <paramref name="sql"/>.</summary>
+    public static async Task<string> DataTypeNameAsync(string connectionString, string sql)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        try
+        {
+            await connection.OpenAsync();
+            var command = connection.CreateCommand();
+            try
+            {
+                command.CommandText = sql;
+                var reader = await command.ExecuteReaderAsync();
+                try
+                {
+                    Assert.True(await reader.ReadAsync());
+                    return reader.GetDataTypeName(0);
                 }
                 finally
                 {
@@ -327,6 +408,10 @@ internal static class PostgresStepHarness
     {
         var (fieldType, value, error) = await ReadClrAsync(connectionString, renderCase.Sql);
         Assert.Equal(renderCase.ClrType, fieldType);
+        if (renderCase.DriverTypeName != null)
+        {
+            Assert.Equal(renderCase.DriverTypeName, await DataTypeNameAsync(connectionString, renderCase.Sql));
+        }
         if (renderCase.ReadThrows)
         {
             Assert.NotNull(error);
