@@ -10,6 +10,7 @@ using System.Globalization;
 using System.Text.Json;
 using Npgsql;
 using Vouchfx.Engine.Abstractions;
+using Vouchfx.Engine.Abstractions.Retry;
 using Vouchfx.Engine.Compilation;
 using Vouchfx.Sdk;
 using Vouchfx.Steps.DbAssert.Postgres;
@@ -36,6 +37,16 @@ internal sealed class CompiledPostgresStep
     /// <summary>Runs the compiled step once with the supplied connection string and extra variables.</summary>
     public async Task<StepOutcome> RunAsync(
         string connectionString,
+        IReadOnlyDictionary<string, string>? variables = null) =>
+        (await RunWithAttemptsAsync(connectionString, variables)).Outcome;
+
+    /// <summary>
+    /// As <see cref="RunAsync"/>, also returning the attempt records a RETRY step leaves under
+    /// <c>VarKeys.Attempts</c> (the records each <c>step-attempt</c> event is built from; empty for
+    /// an IMMEDIATE step).
+    /// </summary>
+    public async Task<(StepOutcome Outcome, IReadOnlyList<AttemptRecord> Attempts)> RunWithAttemptsAsync(
+        string connectionString,
         IReadOnlyDictionary<string, string>? variables = null)
     {
         var vars = new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -52,9 +63,15 @@ internal sealed class CompiledPostgresStep
 
         await RoslynScriptCompiler.RunIsolatedAsync(_compiled, new ScriptGlobalVariables(vars));
 
-        var outcomeKey = VarKeys.Outcome(CsxFragment.SanitiseId(_stepId));
+        var safeId = CsxFragment.SanitiseId(_stepId);
+        var outcomeKey = VarKeys.Outcome(safeId);
         Assert.True(vars.ContainsKey(outcomeKey), $"Vars must contain the outcome key '{outcomeKey}'.");
-        return Assert.IsType<StepOutcome>(vars[outcomeKey]);
+        var outcome = Assert.IsType<StepOutcome>(vars[outcomeKey]);
+        IReadOnlyList<AttemptRecord> attempts =
+            vars.TryGetValue(VarKeys.Attempts(safeId), out var recorded) && recorded is List<AttemptRecord> list
+                ? list
+                : Array.Empty<AttemptRecord>();
+        return (outcome, attempts);
     }
 }
 
@@ -117,6 +134,51 @@ internal static class PostgresStepHarness
             stepId,
             query,
             new Dictionary<string, string>(StringComparer.Ordinal) { [column] = "{expected}" });
+
+    /// <summary>
+    /// Asserts a Fail whose observation is the unreadable-value shape
+    /// <c>{"unreadableValue":{"column","expected","exceptionType"}}</c> for the given column.
+    /// </summary>
+    public static void AssertUnreadableValue(StepOutcome outcome, string column, string expected, Type exceptionType)
+    {
+        Assert.True(
+            outcome.Verdict == Verdict.Fail,
+            $"An unreadable value must fail; observed {outcome.Verdict}: {outcome.Observation}");
+        using var document = JsonDocument.Parse(outcome.Observation!);
+        var root = document.RootElement;
+        Assert.False(root.TryGetProperty("actual", out _), "An unreadable value has no compared text.");
+        var unreadable = root.GetProperty("unreadableValue");
+        Assert.Equal(column, unreadable.GetProperty("column").GetString());
+        Assert.Equal(expected, unreadable.GetProperty("expected").GetString());
+        Assert.Equal(exceptionType.FullName, unreadable.GetProperty("exceptionType").GetString());
+    }
+
+    /// <summary>
+    /// Compiles a step like <see cref="Compile"/> but under <c>verifyMode: RETRY</c>: the real
+    /// <see cref="CsxAssembler"/> wraps it in <c>RetryRunner.PollAsync</c> with the given budget.
+    /// </summary>
+    public static CompiledPostgresStep CompileRetry(
+        string stepId,
+        string query,
+        IReadOnlyDictionary<string, string>? expectRow,
+        int timeoutMs,
+        int pollIntervalMs)
+    {
+        var model = new DbAssertPostgresModel(
+            Target: Target,
+            Query: query,
+            Parameters: null,
+            Expect: new PostgresExpectation(RowCount: null, Row: expectRow));
+
+        var fragment = new DbAssertPostgresProvider().Emit(model, new PinCompileContext(stepId));
+        var assembled = CsxAssembler.Assemble(new[]
+        {
+            new StepCompilePlan(stepId, fragment, Retry: true, TimeoutMs: timeoutMs, PollIntervalMs: pollIntervalMs),
+        });
+        var compiled = RoslynScriptCompiler.CompileOnce(
+            assembled.CsxSource, additionalReferencePaths: s_additionalRefs);
+        return new CompiledPostgresStep(compiled, stepId, VarKeys.Connection(Target));
+    }
 
     /// <summary>Reads the <c>actual</c> text out of a column-mismatch observation.</summary>
     public static string ActualOf(StepOutcome outcome)
@@ -229,6 +291,20 @@ internal static class PostgresStepHarness
         await UnderCultureAsync(cultureName, async () =>
         {
             var step = CompiledFor(renderCase);
+            if (renderCase.ReadThrows)
+            {
+                // No compared text exists: "null" (SQL NULL's text) and the alternative spelling
+                // both fail with the unreadable-value observation.
+                foreach (var expected in new[] { "null", renderCase.Alternative })
+                {
+                    var unreadable = await step.RunAsync(
+                        connectionString, new Dictionary<string, string>(StringComparer.Ordinal) { ["expected"] = expected });
+                    AssertUnreadableValue(unreadable, "v", expected, typeof(InvalidCastException));
+                }
+
+                return 0;
+            }
+
             var actual = await RenderedAsync(renderCase, connectionString);
             Assert.Equal(renderCase.RenderedUnder(cultureName), NormaliseSpaces(actual));
 

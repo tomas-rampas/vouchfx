@@ -1044,6 +1044,14 @@ The example below uses `db-assert.postgres`. It takes a SQL string with a parame
       billing_account_id: "{billingAccountId}"
 ```
 
+**What `expect.row` checks in the relational providers.** In `db-assert.postgres`, `db-assert.mysql` and `db-assert.sqlserver`, `expect.row` compares the first row the query returns, column by column, as text; a column that holds SQL NULL compares as the text `null`. Three situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **The query returns no row.** The step fails and reports that no row was returned. This holds whether or not `rowCount` is declared, `rowCount: 0` included: a step that expects a row's values cannot be satisfied by an empty result. To assert that a query returns nothing, declare `rowCount: 0` and no `row`.
+- **A column named in `expect.row` is not in the result.** The step fails, names the column and lists the columns the result does contain. Whether two names match is decided by the database driver's own lookup.
+- **The driver cannot read the value, or it cannot be rendered as text.** The step fails and names the column and the type of the exception. Known cases: a PostgreSQL `interval` with a months part, which the driver cannot return; a MySQL zero date (`0000-00-00`), which the driver refuses under its default settings; and a SQL Server `geography` column, which the driver cannot read without an assembly the engine does not ship, even when the column holds NULL. In each case convert the column to text in the query (`SELECT my_interval::text AS my_interval` in PostgreSQL, `CAST(… AS CHAR)` in MySQL, `my_column.ToString()` in SQL Server) and compare the text.
+
+Under `verifyMode: RETRY` each of the three is a failed attempt, so a step keeps polling until the row exists and never passes on a misspelt column. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed.
+
 #### `db-assert.dynamodb` — step fields
 
 Asserts against a DynamoDB item via a single `GetItem` call. The engine provisions a real `dynamodb-local` container for the declared dependency (type `dynamodb`); the connection is a plain container with no HTTP health path of its own — see §3.2's `dynamodb` row and the engine's own EnvironmentMapper documentation for the health-gating choice. `key` is a deliberately simplified flat JSON template, not the low-level DynamoDB wire form: each top-level value becomes an `S`/`N`/`BOOL` attribute at execution time (a JSON string, number, or boolean respectively — nested objects/arrays are rejected, since a primary key cannot contain them).

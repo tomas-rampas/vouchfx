@@ -286,6 +286,9 @@ public sealed class DbAssertSqlServerProvider
         "    /// StepOutcome into Vars.\n" +
         "    /// Missing connection string = EnvironmentError (§12.1).\n" +
         "    /// Row-count or column mismatch = Fail.\n" +
+        "    /// An expect.row column the result does not have, a value the driver\n" +
+        "    /// cannot read, or no row returned while expect.row is declared = Fail;\n" +
+        "    /// none of these is ever compared as text.\n" +
         "    /// Successful assertion = Pass.\n" +
         "    /// </summary>\n" +
         "    public static async System.Threading.Tasks.Task ExecuteAsync(\n" +
@@ -368,29 +371,63 @@ public sealed class DbAssertSqlServerProvider
         "                            {\n" +
         "                                var colName = expectColumns[ci];\n" +
         "                                var expectedVal = expectValues[ci];\n" +
-        "                                object? rawVal = null;\n" +
+        "                                // The driver's own lookup decides whether the column exists\n" +
+        "                                // (reader[name] is GetValue(GetOrdinal(name))); only the name it\n" +
+        "                                // reports absent is a missing column.\n" +
+        "                                int ordinal;\n" +
         "                                try\n" +
         "                                {\n" +
-        "                                    rawVal = reader[colName];\n" +
+        "                                    ordinal = reader.GetOrdinal(colName);\n" +
         "                                }\n" +
-        "                                catch (System.Exception)\n" +
+        "                                catch (System.IndexOutOfRangeException)\n" +
         "                                {\n" +
-        "                                    rawVal = null;\n" +
+        "                                    var resultColumns = new string[reader.FieldCount];\n" +
+        "                                    for (int fi = 0; fi < resultColumns.Length; fi++)\n" +
+        "                                    {\n" +
+        "                                        resultColumns[fi] = reader.GetName(fi);\n" +
+        "                                    }\n" +
+        "                                    failObservation =\n" +
+        "                                        \"{\\\"missingColumn\\\":{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "                                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "                                        \",\\\"resultColumns\\\":\" + System.Text.Json.JsonSerializer.Serialize(resultColumns) + \"}}\";\n" +
+        "                                    break;\n" +
         "                                }\n" +
-        "                                var actualVal = rawVal is System.DBNull || rawVal is null\n" +
-        "                                    ? \"null\"\n" +
-        "                                    : rawVal.ToString() ?? \"null\";\n" +
+        "                                catch (System.Exception ex) when (!(ex is System.OperationCanceledException))\n" +
+        "                                {\n" +
+        "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
+        "                                    break;\n" +
+        "                                }\n" +
+        "                                // A value that cannot be read or rendered as text is a Fail; it is\n" +
+        "                                // never compared as text.\n" +
+        "                                object? rawVal;\n" +
+        "                                string typeName;\n" +
+        "                                string actualVal;\n" +
+        "                                try\n" +
+        "                                {\n" +
+        "                                    rawVal = reader.GetValue(ordinal);\n" +
+        "                                    typeName = reader.GetDataTypeName(ordinal);\n" +
+        "                                    actualVal = RenderValue(rawVal, typeName);\n" +
+        "                                }\n" +
+        "                                catch (System.Exception ex) when (!(ex is System.OperationCanceledException))\n" +
+        "                                {\n" +
+        "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
+        "                                    break;\n" +
+        "                                }\n" +
         "                                if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
         "                                {\n" +
-        "                                    failObservation =\n" +
-        "                                        \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
-        "                                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
-        "                                        \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
+        "                                    failObservation = ColumnMismatchObservation(colName, expectedVal, actualVal, rawVal, typeName);\n" +
         "                                    break;\n" +
         "                                }\n" +
         "                            }\n" +
         "                        }\n" +
         "                        firstRow = false;\n" +
+        "                    }\n" +
+        "                    // expect.row with no row returned is a Fail whether or not a row count is\n" +
+        "                    // expected (rowCount 0 included); it takes precedence over a row-count mismatch.\n" +
+        "                    if (failObservation is null && expectColumns.Length > 0 && actualRowCount == 0)\n" +
+        "                    {\n" +
+        "                        failObservation =\n" +
+        "                            \"{\\\"noRow\\\":{\\\"rowCount\\\":0,\\\"expectedColumns\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectColumns) + \"}}\";\n" +
         "                    }\n" +
         "                    // Evaluate row-count expectation.\n" +
         "                    if (failObservation is null && expectedRowCount.HasValue && actualRowCount != expectedRowCount.Value)\n" +
@@ -448,6 +485,43 @@ public sealed class DbAssertSqlServerProvider
         "        }\n" +
         "        vars[outcomeKey] = new Vouchfx.Engine.Abstractions.StepOutcome(\n" +
         "            verdict, sw.ElapsedMilliseconds, observation);\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The text a value read from the result is compared as: SQL NULL is \"null\".\n" +
+        "    /// The type name is the driver's name for the column's database type, passed so that a\n" +
+        "    /// provider can render by column type; this provider does not use it yet.\n" +
+        "    /// </summary>\n" +
+        "    private static string RenderValue(object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        return rawVal is System.DBNull || rawVal is null\n" +
+        "            ? \"null\"\n" +
+        "            : rawVal.ToString() ?? \"null\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// Builds the Fail observation for an expect.row column whose value does not match the\n" +
+        "    /// expected text. The raw value and the driver's type name are passed so that a provider can\n" +
+        "    /// add information that depends on the column's type; this provider adds none.\n" +
+        "    /// It is called outside the read's try, so it must never throw.\n" +
+        "    /// </summary>\n" +
+        "    private static string ColumnMismatchObservation(string colName, string expectedVal, string actualVal, object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        return \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "            \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "            \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The Fail observation for an expect.row column whose value the driver could not read.\n" +
+        "    /// Carries the exception's type name only: its message can carry data.\n" +
+        "    /// </summary>\n" +
+        "    private static string UnreadableValueObservation(string colName, string expectedVal, System.Exception ex)\n" +
+        "    {\n" +
+        "        var exceptionType = ex.GetType().FullName ?? ex.GetType().Name;\n" +
+        "        return \"{\\\"unreadableValue\\\":{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "            \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "            \",\\\"exceptionType\\\":\" + System.Text.Json.JsonSerializer.Serialize(exceptionType) + \"}}\";\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>\n" +
@@ -636,12 +710,22 @@ public sealed class DbAssertSqlServerProvider
     /// <list type="bullet">
     ///   <item><description><c>{"column":…,"expected":…,"actual":…}</c> — a column-value mismatch.</description></item>
     ///   <item><description><c>{"rowCount":{"expected":…,"actual":…}}</c> — a row-count mismatch.</description></item>
+    ///   <item><description><c>{"missingColumn":{"column":…,"expected":…,"resultColumns":[…]}}</c> — an
+    ///   <c>expect.row</c> column the result does not have (as the driver's own lookup reports it),
+    ///   with the column names the result does have.</description></item>
+    ///   <item><description><c>{"unreadableValue":{"column":…,"expected":…,"exceptionType":…}}</c> — a
+    ///   column whose value the driver could not read; only the exception's type name is carried.</description></item>
+    ///   <item><description><c>{"noRow":{"rowCount":0,"expectedColumns":[…]}}</c> — <c>expect.row</c> was
+    ///   declared and the query returned no row.</description></item>
     /// </list>
     /// </remarks>
     /// <inheritdoc cref="IStepDiffRenderer.CanRender" />
     public bool CanRender(JsonElement observation) =>
         TryReadColumnDiff(observation, out _, out _, out _)
-        || TryReadRowCountDiff(observation, out _, out _);
+        || TryReadRowCountDiff(observation, out _, out _)
+        || TryReadMissingColumn(observation, out _, out _, out _)
+        || TryReadUnreadableValue(observation, out _, out _, out _)
+        || TryReadNoRow(observation, out _);
 
     /// <inheritdoc cref="IStepDiffRenderer.RenderDiff" />
     public string? RenderDiff(JsonElement observation)
@@ -656,7 +740,52 @@ public sealed class DbAssertSqlServerProvider
             return RenderRowCountTable(expectedCount, actualCount);
         }
 
+        if (TryReadMissingColumn(observation, out var missing, out var missingExpected, out var resultColumns))
+        {
+            return RenderMissingColumnTable(missing, missingExpected, resultColumns);
+        }
+
+        if (TryReadUnreadableValue(observation, out var unreadable, out var unreadableExpected, out var exceptionType))
+        {
+            return RenderUnreadableValueTable(unreadable, unreadableExpected, exceptionType);
+        }
+
+        if (TryReadNoRow(observation, out var expectedColumns))
+        {
+            return RenderNoRowTable(expectedColumns);
+        }
+
         return null;
+    }
+
+    /// <summary>
+    /// Renders a single-row table for an <c>expect.row</c> column the result does not have.
+    /// </summary>
+    private static string RenderMissingColumnTable(string column, string expected, string resultColumns)
+    {
+        var headers = new[] { "missing column", "expected", "result columns" };
+        var values = new[] { column, expected, resultColumns };
+        return RenderTable(headers, values);
+    }
+
+    /// <summary>
+    /// Renders a single-row table for a column whose value the driver could not read.
+    /// </summary>
+    private static string RenderUnreadableValueTable(string column, string expected, string exceptionType)
+    {
+        var headers = new[] { "column", "expected", "unreadable value" };
+        var values = new[] { column, expected, "read failed: " + exceptionType };
+        return RenderTable(headers, values);
+    }
+
+    /// <summary>
+    /// Renders a single-row table for <c>expect.row</c> over a result with no row.
+    /// </summary>
+    private static string RenderNoRowTable(string expectedColumns)
+    {
+        var headers = new[] { "row", "expected columns", "actual" };
+        var values = new[] { "(first row)", expectedColumns, "no row returned" };
+        return RenderTable(headers, values);
     }
 
     // ── IStepDiffRenderer helpers ─────────────────────────────────────────────
@@ -710,6 +839,103 @@ public sealed class DbAssertSqlServerProvider
         expected = ScalarText(expectedEl);
         actual = ScalarText(actualEl);
         return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the missing-column shape
+    /// <c>{"missingColumn":{"column":…,"expected":…,"resultColumns":[…]}}</c>; the result's
+    /// column names are returned joined with <c>", "</c>.
+    /// </summary>
+    private static bool TryReadMissingColumn(
+        JsonElement observation,
+        out string column,
+        out string expected,
+        out string resultColumns)
+    {
+        column = string.Empty;
+        expected = string.Empty;
+        resultColumns = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("missingColumn", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("column", out var columnEl)
+            || columnEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("resultColumns", out var resultColumnsEl)
+            || resultColumnsEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        column = columnEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        resultColumns = JoinNames(resultColumnsEl);
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the unreadable-value shape
+    /// <c>{"unreadableValue":{"column":…,"expected":…,"exceptionType":…}}</c>.
+    /// </summary>
+    private static bool TryReadUnreadableValue(
+        JsonElement observation,
+        out string column,
+        out string expected,
+        out string exceptionType)
+    {
+        column = string.Empty;
+        expected = string.Empty;
+        exceptionType = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("unreadableValue", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("column", out var columnEl)
+            || columnEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("exceptionType", out var exceptionTypeEl))
+        {
+            return false;
+        }
+
+        column = columnEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        exceptionType = ScalarText(exceptionTypeEl);
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the no-row shape <c>{"noRow":{"rowCount":0,"expectedColumns":[…]}}</c>;
+    /// the expected column names are returned joined with <c>", "</c>.
+    /// </summary>
+    private static bool TryReadNoRow(JsonElement observation, out string expectedColumns)
+    {
+        expectedColumns = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("noRow", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("expectedColumns", out var expectedColumnsEl)
+            || expectedColumnsEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        expectedColumns = JoinNames(expectedColumnsEl);
+        return true;
+    }
+
+    /// <summary>Joins the elements of a JSON array of names with <c>", "</c> for one diff cell.</summary>
+    private static string JoinNames(JsonElement names)
+    {
+        var parts = new List<string>();
+        foreach (var name in names.EnumerateArray())
+        {
+            parts.Add(ScalarText(name));
+        }
+
+        return string.Join(", ", parts);
     }
 
     private static string ScalarText(JsonElement element) => element.ValueKind switch
