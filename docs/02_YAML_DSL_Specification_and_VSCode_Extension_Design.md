@@ -1086,6 +1086,15 @@ Every other type also compares the same text on every machine, though not always
 
 When a comparison of a `date`, `time`, `timetz`, `timestamp`, `timestamptz` or `numeric` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint.
 
+**What `expect.document` checks in `db-assert.mongodb`.** `expect.document` compares the named top-level fields of the first document the filter matches, one field at a time, as text. A string field compares as its own text, and a field that holds BSON null compares as the text `null`. Any other value compares as the driver's text for it, which does not depend on the culture of the machine that runs the suite. A BSON Date compares as `2024-01-05T13:45:30.123Z` for that instant under every culture, including cultures whose default calendar is not Gregorian. The milliseconds are written with trailing zeros removed (`2024-01-05T13:45:30.1Z` for 100 milliseconds) and are omitted when zero (`2024-01-05T13:45:30Z`); a Date inside an array field follows the same rules.
+
+Two situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **The filter matches no document.** The step fails and reports that no document matched, naming the expected fields. This holds whether or not `count` is declared, and `count: 0` together with `document` fails too. To assert that a filter matches nothing, declare `count: 0` and no `document`.
+- **A field named in `expect.document` is not in the document.** The step fails, names the field and lists the names of the document's top-level fields, never their values. Field names are case-sensitive: `Status` is not `status`. Such a field fails whatever text is expected, `null` included.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the document and field exist. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7).
+
 #### `db-assert.dynamodb` — step fields
 
 Asserts against a DynamoDB item via a single `GetItem` call. The engine provisions a real `dynamodb-local` container for the declared dependency (type `dynamodb`); the connection is a plain container with no HTTP health path of its own — see §3.2's `dynamodb` row and the engine's own EnvironmentMapper documentation for the health-gating choice. `key` is a deliberately simplified flat JSON template, not the low-level DynamoDB wire form: each top-level value becomes an `S`/`N`/`BOOL` attribute at execution time (a JSON string, number, or boolean respectively — nested objects/arrays are rejected, since a primary key cannot contain them).
