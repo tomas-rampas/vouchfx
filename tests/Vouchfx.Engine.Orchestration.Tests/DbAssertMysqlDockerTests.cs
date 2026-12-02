@@ -730,7 +730,7 @@ public sealed class DbAssertMysqlDockerTests : IClassFixture<DbAssertMysqlDocker
 
     /// <summary>
     /// The driver reports BINARY, VARBINARY and BLOB columns alike as <c>System.Byte[]</c> with the type
-    /// name <c>BLOB</c>, and a spatial value as <c>System.Byte[]</c> with <c>GEOMETRY</c>.
+    /// name <c>BLOB</c>.
     /// </summary>
     [Fact]
     [Trait("requires", "docker")]
