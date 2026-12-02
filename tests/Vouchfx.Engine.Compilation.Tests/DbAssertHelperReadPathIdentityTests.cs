@@ -235,10 +235,10 @@ public sealed class DbAssertHelperReadPathIdentityTests
     public void ReadToComparisonStatements_RefuseThroughOneRefusalCall_AfterTheReadsTry_AndBeforeTheComparison()
     {
         // One statement refuses a column whose value must never be compared as text (today: a byte
-        // array in db-assert.sqlserver). It sits after the read's try/catch and before the text
+        // array in db-assert.sqlserver and db-assert.mysql). It sits after the read's try/catch and before the text
         // comparison, so it needs no change to the statements around it, and its answer is made
         // outside the read's try. The method behind it has the same name and signature in every
-        // helper; only db-assert.sqlserver's body refuses anything.
+        // helper; only the db-assert.sqlserver and db-assert.mysql bodies refuse anything.
         const string Statement =
             "if (RefusalObservation(colName, expectedVal, rawVal, typeName) is string refusal)\n" +
             "{\n" +
@@ -271,14 +271,14 @@ public sealed class DbAssertHelperReadPathIdentityTests
     }
 
     [Fact]
-    public void OnlyTheSqlServerHelper_RefusesAnything()
+    public void OnlyTheSqlServerAndMysqlHelpers_RefuseAnything()
     {
         const string Declaration = "private static string? RefusalObservation(string colName, string expectedVal, object? rawVal, string typeName)";
         foreach (var (provider, helper, _) in s_providers)
         {
             var body = Slice(helper, Declaration, "\n    }\n", provider);
             var squeezed = System.Text.RegularExpressions.Regex.Replace(body, @"\s+", " ");
-            if (provider == "sqlserver")
+            if (provider == "sqlserver" || provider == "mysql")
             {
                 Assert.Contains("rawVal is byte[]", squeezed, StringComparison.Ordinal);
                 Assert.Contains("binaryColumn", squeezed, StringComparison.Ordinal);
