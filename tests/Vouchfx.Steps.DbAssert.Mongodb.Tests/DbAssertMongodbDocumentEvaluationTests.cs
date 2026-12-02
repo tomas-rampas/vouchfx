@@ -179,7 +179,7 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
     {
         foreach (var culture in MongodbEvaluationHarness.CultureNames)
         {
-            foreach (var caseName in new[] { "date", "date-zero-milliseconds", "date-hundred-milliseconds", "date-in-array", "date-in-document" })
+            foreach (var caseName in new[] { "date", "date-zero-milliseconds", "date-hundred-milliseconds", "date-in-array", "date-in-document", "date-in-document-before-1970", "date-before-1900" })
             {
                 yield return new object[] { caseName, culture };
             }
@@ -193,6 +193,8 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
         { "date-hundred-milliseconds", new BsonDateTime(s_instantHundredMilliseconds) },
         { "date-in-array", new BsonArray { new BsonDateTime(s_instant) } },
         { "date-in-document", new BsonDocument("d", new BsonDateTime(s_instant)) },
+        { "date-in-document-before-1970", new BsonDocument("d", new BsonDateTime(new DateTime(1960, 1, 1, 0, 0, 0, DateTimeKind.Utc))) },
+        { "date-before-1900", new BsonDateTime(new DateTime(1899, 1, 1, 0, 0, 0, DateTimeKind.Utc)) },
     };
 
     // What origin/main gives for each case under the invariant culture.
@@ -203,6 +205,8 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
         ["date-hundred-milliseconds"] = "2024-01-05T13:45:30.1Z",
         ["date-in-array"] = "[2024-01-05T13:45:30.123Z]",
         ["date-in-document"] = "{ \"d\" : { \"$date\" : \"2024-01-05T13:45:30.123Z\" } }",
+        ["date-in-document-before-1970"] = "{ \"d\" : { \"$date\" : { \"$numberLong\" : \"-315619200000\" } } }",
+        ["date-before-1900"] = "1899-01-01T00:00:00Z",
     };
 
     [Theory]
@@ -271,11 +275,13 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
             ("decimal128", "1234.50"),
             ("decimal128-negative", "-1.50"),
             ("timestamp", "7320609964613959687"),
+            ("timestamp-negative", "-5"),
             ("boolean", "true"),
             ("objectid", "65986d3a0123456789abcdef"),
             ("binary", "Binary:0x010203"),
             ("array", "[1.5, -2]"),
             ("document", "{ \"x\" : -1.5 }"),
+            ("document-negative-int", "{ \"x\" : -5 }"),
             ("string", "hello"),
         };
         foreach (var name in MongodbEvaluationHarness.CultureNames)
@@ -298,11 +304,13 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
         "decimal128" => new BsonDecimal128(1234.50m),
         "decimal128-negative" => new BsonDecimal128(-1.50m),
         "timestamp" => new BsonTimestamp(1704462330, 7),
+        "timestamp-negative" => new BsonTimestamp(-5L),
         "boolean" => BsonBoolean.True,
         "objectid" => new BsonObjectId(new ObjectId("65986d3a0123456789abcdef")),
         "binary" => new BsonBinaryData(new byte[] { 1, 2, 3 }),
         "array" => new BsonArray { 1.5, -2 },
         "document" => new BsonDocument("x", -1.5),
+        "document-negative-int" => new BsonDocument("x", -5),
         "string" => new BsonString("hello"),
         _ => throw new ArgumentOutOfRangeException(nameof(caseName)),
     };
