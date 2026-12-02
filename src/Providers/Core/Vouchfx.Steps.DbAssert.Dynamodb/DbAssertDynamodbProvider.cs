@@ -18,9 +18,14 @@
 //
 // Item-attribute stringification (for expect.item comparison, top-level only — nested M/L/SS/
 // NS/BS attributes are out of v1 scope): S as-is; N as DynamoDB's raw number string (e.g. "42"
-// or "42.5", never re-formatted); BOOL as the literal "true"/"false"; any other/unsupported
-// attribute type or a missing field renders as the literal "null" (a definite non-match against
-// any author-declared expected string, never a silent skip).
+// or "42.5", never re-formatted); BOOL as the literal "true"/"false"; a NULL attribute as the
+// literal "null". The literal "null" is also what an S attribute holding those four characters
+// compares as, so the two are indistinguishable to an author (a known ambiguity, not resolved
+// here). An attribute the step cannot compare (B, SS, NS, BS, L, M, empty or not) and an
+// attribute the item does not contain are never rendered as text at all: each fails the step
+// whatever the expected text is, and the observation names the attribute (and, for the
+// unsupported type, its type code; for the missing attribute, the names of the attributes the
+// item does contain) but never an attribute value.
 //
 // Injection safety (JSON breakout via {placeholder} substitution — replicates
 // DbAssertMongodbProvider's ResolveFilter hardening exactly, applied to the key template
@@ -47,6 +52,10 @@
 //   • an expect.item field mismatch                             → Fail,
 //     {"field":…,"expected":…,"actual":…} (mirrors db-assert.mongodb's diff shape exactly, so
 //     the same table-rendering IStepDiffRenderer logic applies unchanged).
+//   • an expect.item attribute the item does not contain        → Fail,
+//     {"missingAttribute":{"attribute":…,"expected":…,"itemAttributes":[…names…]}}.
+//   • an expect.item attribute of type B/SS/NS/BS/L/M            → Fail,
+//     {"unsupportedType":{"attribute":…,"expected":…,"type":"B"|"SS"|"NS"|"BS"|"L"|"M"}}.
 //   • otherwise                                                 → Pass, {"exists":true|false}.
 //
 // GetItem is a read-only, idempotent call, so this provider fully supports verifyMode: RETRY
@@ -403,9 +412,10 @@ public sealed class DbAssertDynamodbProvider
 
             /// <summary>
             /// Stringifies a top-level DynamoDB attribute for expect.item comparison: S as-is,
-            /// N as the raw stored number string, BOOL as "true"/"false". Any other attribute
-            /// type (M/L/SS/NS/BS/NULL — nested attributes are out of v1 scope) renders as the
-            /// literal "null", a definite non-match for any declared expected string.
+            /// N as the number text the service returns (its normalised form), BOOL as "true"/"false", NULL as the literal
+            /// "null". Attributes of type B/SS/NS/BS/L/M never reach this method: the caller
+            /// asks <c>UnsupportedTypeCode</c> first and fails the step instead of
+            /// comparing text, because no text stands for them.
             /// </summary>
             private static string StringifyAttribute(Amazon.DynamoDBv2.Model.AttributeValue attr)
             {
@@ -420,11 +430,39 @@ public sealed class DbAssertDynamodbProvider
             }
 
             /// <summary>
+            /// Returns the DynamoDB type code (B, SS, NS, BS, L or M) of an attribute the step
+            /// cannot compare as text, or null for S, N, BOOL and NULL. The scalar types are
+            /// checked first so that a collection member left empty by the deserialiser never
+            /// shadows them. The SDK's Is*Set flags are exact for an unmarshalled value, empty
+            /// collections included, and do not depend on AWSConfigs.InitializeCollections, so
+            /// each collection type is detected through its flag rather than by a non-null member.
+            /// </summary>
+            private static string? UnsupportedTypeCode(Amazon.DynamoDBv2.Model.AttributeValue attr)
+            {
+                if (attr.S is not null || attr.N is not null || attr.BOOL is not null || attr.NULL is not null)
+                    return null;
+                if (attr.B is not null)
+                    return "B";
+                if (attr.IsSSSet)
+                    return "SS";
+                if (attr.IsNSSet)
+                    return "NS";
+                if (attr.IsBSSet)
+                    return "BS";
+                if (attr.IsLSet)
+                    return "L";
+                if (attr.IsMSet)
+                    return "M";
+                return null;
+            }
+
+            /// <summary>
             /// Executes a GetItem call via AWSSDK.DynamoDBv2, evaluates the exists/item-field
             /// expectations, and writes a typed StepOutcome into Vars. Missing connection string
             /// or any AWS SDK/network exception = EnvironmentError (§12.1); exception TYPE names
             /// only are emitted, never the exception message (the AWS SDK's own messages can
-            /// embed the ServiceURL). Existence/attribute mismatch = Fail. Otherwise = Pass.
+            /// embed the ServiceURL). Existence mismatch, attribute mismatch, a missing attribute
+            /// and an attribute of an uncomparable type = Fail. Otherwise = Pass.
             /// </summary>
             public static async System.Threading.Tasks.Task ExecuteAsync(
                 System.Collections.Generic.IDictionary<string, object?> vars,
@@ -528,9 +566,30 @@ public sealed class DbAssertDynamodbProvider
                         {
                             var fieldName = expectFields[i];
                             var expectedVal = expectValues[i];
-                            var actualVal = response.Item.TryGetValue(fieldName, out var attr)
-                                ? StringifyAttribute(attr)
-                                : "null";
+                            if (!response.Item.TryGetValue(fieldName, out var attr))
+                            {
+                                // Names only, sorted so the observation is stable; never a value.
+                                var itemNames = new string[response.Item.Count];
+                                response.Item.Keys.CopyTo(itemNames, 0);
+                                System.Array.Sort(itemNames, System.StringComparer.Ordinal);
+                                failObservation =
+                                    "{\"missingAttribute\":{\"attribute\":" + System.Text.Json.JsonSerializer.Serialize(fieldName) +
+                                    ",\"expected\":" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +
+                                    ",\"itemAttributes\":" + System.Text.Json.JsonSerializer.Serialize(itemNames) + "}}";
+                                continue;
+                            }
+
+                            var typeCode = UnsupportedTypeCode(attr);
+                            if (typeCode is not null)
+                            {
+                                failObservation =
+                                    "{\"unsupportedType\":{\"attribute\":" + System.Text.Json.JsonSerializer.Serialize(fieldName) +
+                                    ",\"expected\":" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +
+                                    ",\"type\":" + System.Text.Json.JsonSerializer.Serialize(typeCode) + "}}";
+                                continue;
+                            }
+
+                            var actualVal = StringifyAttribute(attr);
                             if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))
                             {
                                 failObservation =
@@ -682,10 +741,15 @@ public sealed class DbAssertDynamodbProvider
     /// Determines whether <paramref name="observation"/> is the
     /// <c>{"field":…,"expected":…,"actual":…}</c> attribute-mismatch shape this provider can
     /// render as an expected-vs-observed diff (mirrors
-    /// <c>DbAssertMongodbProvider.CanRender</c>'s field-diff branch).
+    /// <c>DbAssertMongodbProvider.CanRender</c>'s field-diff branch), or one of the two
+    /// attribute-failure shapes
+    /// <c>{"missingAttribute":{"attribute":…,"expected":…,"itemAttributes":[…]}}</c> and
+    /// <c>{"unsupportedType":{"attribute":…,"expected":…,"type":…}}</c>.
     /// </summary>
     public bool CanRender(JsonElement observation) =>
-        TryReadFieldDiff(observation, out _, out _, out _);
+        TryReadFieldDiff(observation, out _, out _, out _)
+        || TryReadMissingAttribute(observation, out _, out _, out _)
+        || TryReadUnsupportedType(observation, out _, out _, out _);
 
     /// <inheritdoc />
     public string? RenderDiff(JsonElement observation)
@@ -695,10 +759,24 @@ public sealed class DbAssertDynamodbProvider
             return RenderFieldTable(field, expected, actual);
         }
 
+        if (TryReadMissingAttribute(observation, out var missing, out var missingExpected, out var itemAttributes))
+        {
+            return RenderTable(s_missingAttributeHeaders, new[] { missing, missingExpected, itemAttributes });
+        }
+
+        if (TryReadUnsupportedType(observation, out var unsupported, out var unsupportedExpected, out var typeCode))
+        {
+            return RenderTable(s_unsupportedTypeHeaders, new[] { unsupported, unsupportedExpected, typeCode });
+        }
+
         return null;
     }
 
     // ── IStepDiffRenderer helpers ──────────────────────────────────────────────
+
+    private static readonly string[] s_missingAttributeHeaders = { "missing attribute", "expected", "item attributes" };
+
+    private static readonly string[] s_unsupportedTypeHeaders = { "unsupported attribute", "expected", "type" };
 
     private static bool TryReadFieldDiff(
         JsonElement observation,
@@ -724,6 +802,74 @@ public sealed class DbAssertDynamodbProvider
         field = fieldEl.GetString() ?? string.Empty;
         expected = ScalarText(expectedEl);
         actual = ScalarText(actualEl);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads <c>{"missingAttribute":{"attribute":…,"expected":…,"itemAttributes":[…]}}</c>; the
+    /// item's attribute names are returned joined with <c>", "</c>.
+    /// </summary>
+    private static bool TryReadMissingAttribute(
+        JsonElement observation,
+        out string attribute,
+        out string expected,
+        out string itemAttributes)
+    {
+        attribute = string.Empty;
+        expected = string.Empty;
+        itemAttributes = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("missingAttribute", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("attribute", out var attributeEl)
+            || attributeEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("itemAttributes", out var namesEl)
+            || namesEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        attribute = attributeEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        var names = new List<string>();
+        foreach (var name in namesEl.EnumerateArray())
+        {
+            names.Add(ScalarText(name));
+        }
+
+        itemAttributes = string.Join(", ", names);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads <c>{"unsupportedType":{"attribute":…,"expected":…,"type":…}}</c>.
+    /// </summary>
+    private static bool TryReadUnsupportedType(
+        JsonElement observation,
+        out string attribute,
+        out string expected,
+        out string typeCode)
+    {
+        attribute = string.Empty;
+        expected = string.Empty;
+        typeCode = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("unsupportedType", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("attribute", out var attributeEl)
+            || attributeEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("type", out var typeEl))
+        {
+            return false;
+        }
+
+        attribute = attributeEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        typeCode = ScalarText(typeEl);
         return true;
     }
 
