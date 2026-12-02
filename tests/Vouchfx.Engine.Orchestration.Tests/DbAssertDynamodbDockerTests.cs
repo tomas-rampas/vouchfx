@@ -481,5 +481,7 @@ public sealed class DbAssertDynamodbDockerTests
             connStr!, "assert-dynamo-number-written", ItemModel("numbers", ("fixed", "12.3400")));
         _output.WriteLine($"written: {written.Verdict}, {written.Observation}");
         Assert.Equal(Verdict.Fail, written.Verdict);
+        using var writtenDoc = System.Text.Json.JsonDocument.Parse(written.Observation!);
+        Assert.Equal("12.34", writtenDoc.RootElement.GetProperty("actual").GetString());
     }
 }

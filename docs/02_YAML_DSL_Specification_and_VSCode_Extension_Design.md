@@ -1105,7 +1105,7 @@ Asserts against a DynamoDB item via a single `GetItem` call. The engine provisio
 - **an attribute named in `expect.item` is not in the item**: the step fails, names the attribute and lists the names of the item's attributes, never their values. A misspelt attribute name therefore fails, where it used to compare as `null`, and so passed expected `null`. An item that does not exist is still reported as absent under `expect.exists`.
 - **the attribute is of a type the step does not compare**: the type is `B` (binary), `SS`, `NS` or `BS` (sets), `L` (list) or `M` (map), empty or not. The step fails and names the attribute and the type code. The content of these types is not compared in any form.
 
-Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling; a step still failing when its budget ends is Inconclusive, as for any other retried failure (§7).
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling; a step still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed. `db-assert.dynamodb` cannot assert that an attribute is absent from an item that exists, nor check a binary, set, list or map attribute; do such checks in a `script.csharp` step with the AWS SDK.
 
 > **Substitution scope.** `db-assert.dynamodb` fields resolve `{placeholder}` tokens only; `${secret:…}` references are not resolved by this provider and pass through literally. This differs from `storage-assert.s3`, which resolves both.
 

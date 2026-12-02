@@ -432,8 +432,8 @@ public sealed class DbAssertDynamodbProvider
             /// <summary>
             /// Returns the DynamoDB type code (B, SS, NS, BS, L or M) of an attribute the step
             /// cannot compare as text, or null for S, N, BOOL and NULL. The scalar types are
-            /// checked first so that a collection member left empty by the deserialiser never
-            /// shadows them. The SDK's Is*Set flags are exact for an unmarshalled value, empty
+            /// checked first as a defence against a malformed wire value with more than one type
+            /// member set (for example both L and S), which then reads as the scalar. The SDK's Is*Set flags are exact for an unmarshalled value, empty
             /// collections included, and do not depend on AWSConfigs.InitializeCollections, so
             /// each collection type is detected through its flag rather than by a non-null member.
             /// </summary>

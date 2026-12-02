@@ -58,6 +58,11 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
         { "{\"NULL\":true}", "null" },
     };
 
+    private static readonly string[] s_missingRoot = { "missingAttribute" };
+    private static readonly string[] s_missingBody = { "attribute", "expected", "itemAttributes" };
+    private static readonly string[] s_unsupportedRoot = { "unsupportedType" };
+    private static readonly string[] s_unsupportedBody = { "attribute", "expected", "type" };
+
     public static TheoryData<string, string> UnsupportedKinds => new()
     {
         { "{\"B\":\"AQID\"}", "B" },
@@ -91,13 +96,17 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
     {
         // Item { status: S "x", orderId: S } is written out of order so the sorted listing is checked;
         // the author misspells the attribute as "statuz".
-        // Fails on main: expected "null" passed and expected "x" gave a mismatch with actual "null".
+        // The step used to render a missing attribute as "null", so expected "null" passed and
+        // expected "x" gave a mismatch with actual "null".
         var outcome = await RunAsync(
             "{\"status\":{\"S\":\"x\"},\"orderId\":{\"S\":\"1001\"}}", expected, field: "statuz");
 
         Assert.Equal(Verdict.Fail, outcome.Verdict);
         using var doc = JsonDocument.Parse(outcome.Observation!);
+        Assert.Equal(s_missingRoot, doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
         var body = doc.RootElement.GetProperty("missingAttribute");
+        Assert.Equal(s_missingBody,
+            body.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         Assert.Equal("statuz", body.GetProperty("attribute").GetString());
         Assert.Equal(expected, body.GetProperty("expected").GetString());
         Assert.Equal(s_itemAttributeNames,
@@ -129,7 +138,7 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
     public async Task UnsupportedType_FailsForExpectedNullAndForExpectedText_AndReportsExactlyTheTypeCode(
         string attributeJson, string typeCode)
     {
-        // Fails on main: every one of these rendered "null", so expected "null" passed and
+        // The step used to render each of these as "null", so expected "null" passed and
         // expected "x" gave a mismatch with actual "null" and no type.
         foreach (var expected in s_expectedTexts)
         {
@@ -137,7 +146,10 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
 
             Assert.Equal(Verdict.Fail, outcome.Verdict);
             using var doc = JsonDocument.Parse(outcome.Observation!);
+            Assert.Equal(s_unsupportedRoot, doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
             var body = doc.RootElement.GetProperty("unsupportedType");
+            Assert.Equal(s_unsupportedBody,
+                body.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
             Assert.Equal(Field, body.GetProperty("attribute").GetString());
             Assert.Equal(expected, body.GetProperty("expected").GetString());
             Assert.Equal(typeCode, body.GetProperty("type").GetString());
