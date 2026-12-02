@@ -69,7 +69,10 @@ internal static class SqlServerHelperProbe
 
     private static readonly Lazy<CompiledScript> s_compiled = new(Compile);
 
-    private static CompiledScript Compile()
+    private static CompiledScript Compile() => CompileHelperProbe(ProbeBlock);
+
+    /// <summary>Compiles the emitted helper with <paramref name="probeBlock"/> in place of the step block.</summary>
+    public static CompiledScript CompileHelperProbe(string probeBlock)
     {
         const string stepId = "probe";
         var model = new DbAssertSqlServerModel(
@@ -78,7 +81,7 @@ internal static class SqlServerHelperProbe
             Parameters: null,
             Expect: new SqlServerExpectation(RowCount: 1, Row: null));
         var emitted = new DbAssertSqlServerProvider().Emit(model, new ProbeCompileContext());
-        var probe = new CsxFragment(emitted.RequiredUsings, emitted.RequiredHelpers, ProbeBlock);
+        var probe = new CsxFragment(emitted.RequiredUsings, emitted.RequiredHelpers, probeBlock);
         var assembled = CsxAssembler.Assemble(new[] { (stepId, probe) });
         return RoslynScriptCompiler.CompileOnce(assembled.CsxSource, additionalReferencePaths: s_additionalRefs);
     }

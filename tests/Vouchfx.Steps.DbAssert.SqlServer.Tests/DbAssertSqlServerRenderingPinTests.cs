@@ -4,13 +4,15 @@
 // Microsoft.Data.SqlClient returns (SqlServerRenderCases), with no server. The Docker twin
 // (DbAssertSqlServerDockerTests) runs the same queries against a real server.
 //
-//   - REQ canonical text: the date, time and exact-numeric rows compare exactly the listed ISO text
+//   - Canonical text: the date, time and exact-numeric rows compare exactly the listed ISO text
 //     under en-US, en-GB, cs-CZ and the invariant culture.
 //   - No compared text depends on the culture: the same cases under a synthetic culture whose every
 //     separator, negative sign, AM/PM designator and calendar differ give the same text.
 //   - No compared text depends on the process time zone (TZ).
 //   - Types outside the rewritten ones keep the text they compared before.
 using System.Globalization;
+using Vouchfx.Engine.Abstractions;
+using Vouchfx.Engine.Compilation;
 using Xunit;
 
 namespace Vouchfx.Steps.DbAssert.SqlServer.Tests;
@@ -104,6 +106,8 @@ public sealed class DbAssertSqlServerRenderingPinTests
         Assert.Equal("-1.5", evaluations[2].Actual);
         Assert.Equal("-5", evaluations[3].Actual);
         Assert.Equal("2024-01-05 00:00:00", evaluations[4].Actual);
+        Assert.Equal("2024-01-05 13:45:30.5 +02:00", evaluations[5].Actual);
+        Assert.Equal("13:45:30.5", evaluations[6].Actual);
         Assert.All(evaluations.Skip(2).Take(2), e => Assert.Equal('-', e.Actual[0]));
     }
 
@@ -155,6 +159,68 @@ public sealed class DbAssertSqlServerRenderingPinTests
             SqlServerHelperProbe.SyntheticCulture(), () => SqlServerHelperProbe.EvaluateAsync(TimeSpan.FromDays(2), "time"));
 
         Assert.Equal("2.00:00:00", evaluation.Actual);
+    }
+
+    [Fact]
+    public async Task ATimeSpanOfOneDay_IsWrittenInTheInvariantForm()
+    {
+        var evaluation = await SqlServerHelperProbe.UnderCultureAsync(
+            SqlServerHelperProbe.SyntheticCulture(), () => SqlServerHelperProbe.EvaluateAsync(TimeSpan.FromDays(1), "time"));
+
+        Assert.Equal("1.00:00:00", evaluation.Actual);
+    }
+
+    [Fact]
+    public async Task ANegativeTimeSpan_IsWrittenInTheInvariantForm()
+    {
+        var evaluation = await SqlServerHelperProbe.UnderCultureAsync(
+            SqlServerHelperProbe.SyntheticCulture(), () => SqlServerHelperProbe.EvaluateAsync(new TimeSpan(-1, -30, 0), "time"));
+
+        Assert.Equal("-01:30:00", evaluation.Actual);
+    }
+
+    [Fact]
+    public async Task TwoVariantOffsetsThatDifferOnlyInFractionalSeconds_AreWrittenAsDifferentText()
+    {
+        var whole = new DateTimeOffset(2024, 1, 5, 13, 45, 30, TimeSpan.FromHours(2));
+
+        var first = await SqlServerHelperProbe.EvaluateAsync(whole, "sql_variant");
+        var second = await SqlServerHelperProbe.EvaluateAsync(whole.AddTicks(5000000), "sql_variant");
+
+        Assert.Equal("2024-01-05 13:45:30 +02:00", first.Actual);
+        Assert.Equal("2024-01-05 13:45:30.5 +02:00", second.Actual);
+        Assert.NotEqual(first.Actual, second.Actual);
+    }
+
+    [Fact]
+    public async Task RenderingAValueThatIsNotFormattable_RestoresTheCallersCulture_AfterTheSwapToInvariant()
+    {
+        // A bool is not IFormattable, so RenderValue runs its ToString() under the invariant culture
+        // and must put the previous culture back. The probe calls the emitted helper's private
+        // RenderValue synchronously from the script body and records the culture before the call and
+        // after it. Checking CurrentCulture after RunIsolatedAsync returns would pass either way: the
+        // async flow hands its caller the caller's own culture back.
+        const string probe = """
+            {
+                var __render = typeof(DbAssertSqlServer_Helpers).GetMethod(
+                    "RenderValue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                Vars["culture-before"] = System.Globalization.CultureInfo.CurrentCulture.Name;
+                Vars["rendered"] = (string)__render.Invoke(null, new object?[] { true, "bit" })!;
+                Vars["culture-after"] = System.Globalization.CultureInfo.CurrentCulture.Name;
+            }
+            """;
+        var compiled = SqlServerHelperProbe.CompileHelperProbe(probe);
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await SqlServerHelperProbe.UnderCultureAsync(CultureInfo.GetCultureInfo("cs-CZ"), async () =>
+        {
+            await RoslynScriptCompiler.RunIsolatedAsync(compiled, new ScriptGlobalVariables(vars));
+            return 0;
+        });
+
+        Assert.Equal("cs-CZ", vars["culture-before"]);
+        Assert.Equal("True", vars["rendered"]);
+        Assert.Equal("cs-CZ", vars["culture-after"]);
     }
 
     [Fact]
@@ -237,6 +303,10 @@ public sealed class DbAssertSqlServerRenderingPinTests
             var evaluation = await SqlServerHelperProbe.EvaluateAsync(value, "datetimeoffset");
 
             Assert.Equal("2024-01-05 13:45:30 -05:30", evaluation.Actual);
+
+            var variant = await SqlServerHelperProbe.EvaluateAsync(value, "sql_variant");
+
+            Assert.Equal("2024-01-05 13:45:30 -05:30", variant.Actual);
         }
         finally
         {

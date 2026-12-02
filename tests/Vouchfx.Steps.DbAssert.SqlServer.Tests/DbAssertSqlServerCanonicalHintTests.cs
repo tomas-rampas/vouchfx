@@ -156,6 +156,7 @@ public sealed class DbAssertSqlServerCanonicalHintTests
         yield return new object[] { "datetimeoffset", "2024-01-05 13:45:30 -05:30", false };
         yield return new object[] { "datetimeoffset", "2024-01-05 13:45:30 +14:00", false };
         yield return new object[] { "datetimeoffset", "2024-01-05 13:45:30 +14:30", true };
+        yield return new object[] { "datetimeoffset", "2024-01-05 13:45:30 +05:60", true };
         yield return new object[] { "datetimeoffset", "2024-01-05 13:45:30 +15:00", true };
         yield return new object[] { "decimal", "-0.0000", true };
         yield return new object[] { "decimal", "12,3400", true };

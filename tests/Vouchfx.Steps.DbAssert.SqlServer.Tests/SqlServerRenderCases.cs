@@ -63,6 +63,16 @@ internal static class SqlServerRenderCases
         new("CAST(-1.5 AS float)", -1.5d, "float", "-1.5"),
         new("CAST(-5 AS int)", -5, "int", "-5"),
         new("CAST(CAST('2024-01-05' AS date) AS sql_variant)", new DateTime(2024, 1, 5), "sql_variant", "2024-01-05 00:00:00"),
+        new(
+            "CAST(CAST('2024-01-05 13:45:30.5 +02:00' AS datetimeoffset(7)) AS sql_variant)",
+            new DateTimeOffset(s_clock.AddTicks(5000000), TimeSpan.FromHours(2)),
+            "sql_variant",
+            "2024-01-05 13:45:30.5 +02:00"),
+        new(
+            "CAST(CAST('13:45:30.5' AS time(7)) AS sql_variant)",
+            s_timeOfDay + TimeSpan.FromTicks(5000000),
+            "sql_variant",
+            "13:45:30.5"),
     };
 
     /// <summary>The types whose text is not rewritten: the text each compares today, measured on the unmodified provider under the invariant culture.</summary>

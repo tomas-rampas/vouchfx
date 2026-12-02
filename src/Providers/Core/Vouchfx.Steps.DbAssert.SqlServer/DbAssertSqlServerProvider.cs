@@ -500,7 +500,9 @@ public sealed class DbAssertSqlServerProvider
         "    /// datetimeoffset, decimal, numeric, money and smallmoney are written as ISO text built from the\n" +
         "    /// value alone (fractional seconds only when not zero, one to seven digits, no trailing zeros; a\n" +
         "    /// datetimeoffset keeps its own offset as +HH:MM or -HH:MM; a decimal keeps every digit of its\n" +
-        "    /// scale); a date-and-time value held in a sql_variant is written like a datetime2. Every other\n" +
+        "    /// scale); a sql_variant is written from the value the driver returns, by its CLR type, like the\n" +
+        "    /// column type of the same name (a date-and-time value like a datetime2, a DateTimeOffset like a\n" +
+        "    /// datetimeoffset, a TimeSpan within one day like a time). Every other\n" +
         "    /// value, and a value whose CLR type is not the one its type name promises, is formatted with the\n" +
         "    /// invariant culture: through IFormattable when the value has it, and otherwise through\n" +
         "    /// ToString() with the current culture set to the invariant one for that call alone and\n" +
@@ -542,6 +544,8 @@ public sealed class DbAssertSqlServerProvider
         "                }\n" +
         "                break;\n" +
         "            case \"decimal\":\n" +
+        "            // The driver reports numeric columns as decimal today; the numeric arm is kept for a\n" +
+        "            // driver that reports the name itself.\n" +
         "            case \"numeric\":\n" +
         "            case \"money\":\n" +
         "            case \"smallmoney\":\n" +
@@ -554,6 +558,14 @@ public sealed class DbAssertSqlServerProvider
         "                if (rawVal is System.DateTime variantDateTime)\n" +
         "                {\n" +
         "                    return DateTimeText(variantDateTime);\n" +
+        "                }\n" +
+        "                if (rawVal is System.DateTimeOffset variantOffset)\n" +
+        "                {\n" +
+        "                    return DateTimeText(variantOffset.DateTime) + \" \" + OffsetText(variantOffset.Offset);\n" +
+        "                }\n" +
+        "                if (rawVal is System.TimeSpan variantTime && variantTime.Ticks >= 0 && variantTime.Ticks < System.TimeSpan.TicksPerDay)\n" +
+        "                {\n" +
+        "                    return TimeOfDayText(variantTime.Ticks);\n" +
         "                }\n" +
         "                break;\n" +
         "        }\n" +

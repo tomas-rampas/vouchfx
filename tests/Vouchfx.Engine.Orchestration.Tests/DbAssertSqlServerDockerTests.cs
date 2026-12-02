@@ -508,8 +508,8 @@ public sealed class DbAssertSqlServerDockerTests : IClassFixture<DbAssertSqlServ
 
     /// <summary>
     /// Every row of the canonical-text table, and the two datetime rows of the precision edge case.
-    /// The second element is the text the step compared under en-US before the change, where the
-    /// type had one (date, datetime, datetime2, datetimeoffset): it must now fail.
+    /// The second element, where the type has one (date, datetime, datetime2, datetimeoffset), is the
+    /// type's old en-US text described above: it must now fail.
     /// </summary>
     private static readonly (TextRow Row, string? OldText)[] s_isoTable =
     {
@@ -534,9 +534,8 @@ public sealed class DbAssertSqlServerDockerTests : IClassFixture<DbAssertSqlServ
     };
 
     /// <summary>
-    /// The types that keep the text they compared before. The texts are what the unmodified provider
-    /// on origin/main compared for these queries under the invariant culture (the real-server probe
-    /// that measured them is described in the pull-request description).
+    /// The types that keep the text they compared before. The texts are what these queries compared
+    /// under the invariant culture, measured on the unmodified provider against a real server.
     /// </summary>
     private static readonly TextRow[] s_unchangedTypes =
     {
@@ -560,6 +559,8 @@ public sealed class DbAssertSqlServerDockerTests : IClassFixture<DbAssertSqlServ
         new("CAST(-1.5 AS float)", "-1.5", "System.Double", "float"),
         new("CAST(-5 AS int)", "-5", "System.Int32", "int"),
         new("CAST(CAST('2024-01-05' AS date) AS sql_variant)", "2024-01-05 00:00:00", "System.DateTime", "sql_variant"),
+        new("CAST(CAST('2024-01-05 13:45:30.5 +02:00' AS datetimeoffset(7)) AS sql_variant)", "2024-01-05 13:45:30.5 +02:00", "System.DateTimeOffset", "sql_variant"),
+        new("CAST(CAST('13:45:30.5' AS time(7)) AS sql_variant)", "13:45:30.5", "System.TimeSpan", "sql_variant"),
     };
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CompiledScript> s_compiledSteps =
