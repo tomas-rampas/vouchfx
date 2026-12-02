@@ -50,6 +50,22 @@ to published pre-releases on 2026-07-14.
 
   When a comparison of one of the six rewritten types fails and the expected text is not in the new form, the failure carries a hint that names the form and gives the actual value written in it, so an old expectation says how to fix itself.
 
+- **Breaking: `db-assert.sqlserver` compares dates, times, `datetimeoffset` and `decimal`, `numeric`, `money` and `smallmoney` values as culture-independent text. Existing `expect.row` values for these types must be rewritten.** The step compared the text .NET produced for each value under the culture of the machine running the suite, so the same row gave different text on a developer's machine and in CI. The compared text is now built from the value alone, so it is the same on every machine, under every culture and in every time zone. The old text no longer passes; there is no setting that accepts both. What to rewrite, by type (old text shown as written under `en-US`, `cs-CZ` and the invariant culture; on recent systems the `en-US` text has a narrow no-break space, not an ordinary space, before `AM` and `PM`):
+
+  | Type and value | Old text | New text |
+  |---|---|---|
+  | `date` `2024-01-05` | `1/5/2024 12:00:00 AM`, `05.01.2024 0:00:00`, `01/05/2024 00:00:00` | `2024-01-05` |
+  | `datetime` `2024-01-05 13:45:30` | `1/5/2024 1:45:30 PM`, `05.01.2024 13:45:30`, `01/05/2024 13:45:30` | `2024-01-05 13:45:30` |
+  | `datetimeoffset` `2024-01-05 13:45:30 +02:00` | `1/5/2024 1:45:30 PM +02:00`, `05.01.2024 13:45:30 +02:00`, `01/05/2024 13:45:30 +02:00` | `2024-01-05 13:45:30 +02:00` |
+  | `time(7)` `13:45:30.5` | `13:45:30.5000000` under every culture | `13:45:30.5` |
+  | `decimal(10,4)` `12.34` | `12.3400`, `12,3400`, `12.3400` | `12.3400` |
+
+  The old text of `datetime` and `datetime2` values dropped fractional seconds, so two values that differed only in the fraction compared as equal. The new text includes them when they are not zero. Fractional seconds are written with one to seven digits and trailing zeros removed, and the declared precision of a column is not used, so a `datetime2(7)` holding `13:45:30.5` compares as `2024-01-05 13:45:30.5`, not padded. A `datetimeoffset` keeps the offset it stores and is never converted to UTC or to the local zone. Floating-point values and negative integers, which took the culture's decimal separator and minus sign before, use a full stop and an ASCII minus sign under every culture; a date held in a `sql_variant` compares as a date and a time (`2024-01-05 00:00:00`). The `db-assert` section of the [DSL specification](https://vouchfx.io/02_YAML_DSL_Specification_and_VSCode_Extension_Design/) lists the text for each query and the rules behind it. Where the text of a value must be written in another spelling, convert it in the query (for example `CONVERT(varchar(30), created_at, 121) AS created`, or `FORMAT(...)`) and expect that text.
+
+  A column named in `expect.row` whose value the driver returns as a binary value (`binary`, `varbinary`, `image`, `timestamp` or `rowversion`) now fails the step, whatever text is expected. The failure names the column and the driver's type name for it. Such a column used to compare as the text `System.Byte[]`, so its content was never compared. A column of such a type that holds SQL NULL still passes `null`, and a binary column that `expect.row` does not name is unaffected. Convert the column to text in the query and compare that text, for example `CONVERT(varchar(max), my_column, 2) AS my_column` for hexadecimal.
+
+  Rewrite the `expect.row` values for these types in each suite. When a comparison of one of the rewritten types fails and the expected text is not in the new form, the failure carries a hint that names the form and gives the actual value written in it.
+
 ## [1.5.0] — 2026-11-27
 
 1.5.0 is the stable release that follows the pre-release `1.5.0-rc.1`. It contains everything listed in the [1.5.0-rc.1 section of the changelog](https://vouchfx.io/changelog/#150-rc1-2026-11-24), and the changes in this section, which were made after that pre-release.

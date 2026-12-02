@@ -413,6 +413,13 @@ public sealed class DbAssertMysqlProvider
         "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
         "                                    break;\n" +
         "                                }\n" +
+        "                                // A value this provider refuses to compare as text (RefusalObservation) fails here,\n" +
+        "                                // whatever the expected text.\n" +
+        "                                if (RefusalObservation(colName, expectedVal, rawVal, typeName) is string refusal)\n" +
+        "                                {\n" +
+        "                                    failObservation = refusal;\n" +
+        "                                    break;\n" +
+        "                                }\n" +
         "                                if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
         "                                {\n" +
         "                                    failObservation = ColumnMismatchObservation(colName, expectedVal, actualVal, rawVal, typeName);\n" +
@@ -510,6 +517,16 @@ public sealed class DbAssertMysqlProvider
         "        return \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
         "            \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
         "            \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// A column whose value must never be compared is refused here, before the text comparison, with\n" +
+        "    /// the Fail observation it earns; null means there is nothing to refuse. This provider refuses\n" +
+        "    /// nothing. It is called outside the read's try, so it must never throw.\n" +
+        "    /// </summary>\n" +
+        "    private static string? RefusalObservation(string colName, string expectedVal, object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        return null;\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>\n" +
