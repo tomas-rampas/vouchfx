@@ -69,6 +69,10 @@ internal static class MysqlRenderCases
         new("a DOUBLE column holding -1.5", -1.5d, "DOUBLE", "-1.5"),
         new("an INT column holding -5", -5, "INT", "-5"),
         new("CAST(-5 AS SIGNED)", -5L, "BIGINT", "-5"),
+        // A year below 1000 keeps its leading zero: the format is four digits, not "as many as the year has".
+        new("CAST('0999-12-31' AS DATE)", new DateTime(999, 12, 31), "DATE", "0999-12-31"),
+        // Floating point in exponent form compares as .NET's round-trip text: capital E, explicit sign.
+        new("1e20", 1e20d, "DOUBLE", "1E+20"),
     };
 
     /// <summary>The types whose text is not rewritten: the text each compares today, measured on the unmodified provider under the invariant culture.</summary>

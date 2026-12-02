@@ -150,7 +150,9 @@ public sealed class DbAssertMysqlRenderingPinTests
         Assert.Equal("1234.5", evaluations[1].Actual);
         Assert.Equal("-1.5", evaluations[2].Actual);
         Assert.Equal("-5", evaluations[3].Actual);
-        Assert.All(evaluations.Skip(2), e => Assert.Equal('-', e.Actual[0]));
+        Assert.All(evaluations.Skip(2).Take(3), e => Assert.Equal('-', e.Actual[0]));
+        Assert.Equal("0999-12-31", evaluations[5].Actual);
+        Assert.Equal("1E+20", evaluations[6].Actual);
     }
 
     [Theory]

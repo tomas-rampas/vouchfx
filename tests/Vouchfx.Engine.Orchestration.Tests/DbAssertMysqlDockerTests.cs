@@ -623,6 +623,8 @@ public sealed class DbAssertMysqlDockerTests : IClassFixture<DbAssertMysqlDocker
         new("CAST(-1.5 AS DOUBLE)", "-1.5", "System.Double", "DOUBLE"),
         new("neg FROM pin_values WHERE id = 1", "-5", "System.Int32", "INT"),
         new("CAST(-5 AS SIGNED)", "-5", "System.Int64", "BIGINT"),
+        new("CAST('0999-12-31' AS DATE)", "0999-12-31", "System.DateTime", "DATE"),
+        new("1e20", "1E+20", "System.Double", "DOUBLE"),
     };
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CompiledScript> s_compiledSteps =
@@ -723,6 +725,68 @@ public sealed class DbAssertMysqlDockerTests : IClassFixture<DbAssertMysqlDocker
             _output.WriteLine($"{row.Query}: {clrType}, {typeName}");
             Assert.Equal(row.ClrType, clrType);
             Assert.Equal(row.TypeName, typeName);
+        }
+    }
+
+    /// <summary>
+    /// The driver reports BINARY, VARBINARY and BLOB columns alike as <c>System.Byte[]</c> with the type
+    /// name <c>BLOB</c>, and a spatial value as <c>System.Byte[]</c> with <c>GEOMETRY</c>.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Driver_ReportsBinaryVarbinaryAndBlob_AsByteArraysNamedBlob()
+    {
+        var connStr = await _server.ConnectionStringAsync();
+
+        foreach (var query in new[]
+        {
+            "SELECT CAST('abc' AS BINARY) AS v",
+            "SELECT UNHEX('41') AS v",
+            "SELECT bl AS v FROM pin_values WHERE id = 1",
+            "SELECT CAST('abc' AS BINARY(5)) AS v",
+        })
+        {
+            var (clrType, typeName) = await MeasureAsync(connStr, query);
+            _output.WriteLine($"{query}: {clrType}, {typeName}");
+            Assert.Equal("System.Byte[]", clrType);
+            Assert.Equal("BLOB", typeName);
+        }
+    }
+
+    /// <summary>
+    /// Records a known limitation: a <c>VECTOR</c> value is not a byte array, so the step compares it as
+    /// the text of its .NET type and its content is never compared. Convert it in the query with
+    /// <c>VECTOR_TO_STRING</c> to compare the content. Expected text matching the type name would pass
+    /// today, which is why nothing here expects it.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task VectorColumn_ComparesAsTheTypeName_SoItsContentIsConvertedInTheQuery()
+    {
+        var connStr = await _server.ConnectionStringAsync();
+        const string Vector = "SELECT STRING_TO_VECTOR('[1.5,2]') AS v";
+        const string Converted = "SELECT VECTOR_TO_STRING(STRING_TO_VECTOR('[1.5,2]')) AS v";
+
+        var (clrType, typeName) = await MeasureAsync(connStr, Vector);
+        _output.WriteLine($"{Vector}: {clrType}, {typeName}");
+        Assert.StartsWith("System.ReadOnlyMemory`1[[System.Single,", clrType, StringComparison.Ordinal);
+        Assert.Equal("VECTOR", typeName);
+
+        foreach (var culture in s_cultures)
+        {
+            var fail = await RunTextAsync(connStr, Vector, "[1.5,2]", culture);
+            _output.WriteLine($"{Describe(culture)}: {fail.Verdict} {fail.Observation}");
+            Assert.Equal(Verdict.Fail, fail.Verdict);
+            using var observed = JsonDocument.Parse(fail.Observation!);
+            Assert.Equal("System.ReadOnlyMemory<Single>[2]", observed.RootElement.GetProperty("actual").GetString());
+        }
+
+        // The server's own text for the vector: five fractional digits and an exponent per element.
+        foreach (var culture in s_cultures)
+        {
+            var pass = await RunTextAsync(connStr, Converted, "[1.50000e+00,2.00000e+00]", culture);
+            _output.WriteLine($"{Describe(culture)} converted: {pass.Verdict} {pass.Observation}");
+            Assert.Equal(Verdict.Pass, pass.Verdict);
         }
     }
 

@@ -21,9 +21,8 @@ public sealed class DbAssertMysqlBinaryColumnTests
     [InlineData("BLOB", "System.Byte[]")]
     [InlineData("BLOB", "null")]
     [InlineData("BLOB", "0x0102")]
-    [InlineData("BINARY", "System.Byte[]")]
-    [InlineData("VARBINARY", "null")]
-    [InlineData("LONGBLOB", "System.Byte[]")]
+    [InlineData("GEOMETRY", "System.Byte[]")]
+    [InlineData("GEOMETRY", "null")]
     public async Task ABinaryValue_IsRefused_WhateverTheExpectedText(string typeName, string expected)
     {
         var evaluation = await MysqlHelperProbe.EvaluateAsync(s_bytes, typeName, expected);
@@ -56,9 +55,7 @@ public sealed class DbAssertMysqlBinaryColumnTests
 
     [Theory]
     [InlineData("BLOB")]
-    [InlineData("BINARY")]
-    [InlineData("VARBINARY")]
-    [InlineData("LONGBLOB")]
+    [InlineData("GEOMETRY")]
     public async Task ABinaryColumnHoldingSqlNull_IsNotRefused_AndComparesAsNull(string typeName)
     {
         var evaluation = await MysqlHelperProbe.EvaluateAsync(DBNull.Value, typeName, "null");
