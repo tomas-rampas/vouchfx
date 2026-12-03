@@ -1050,7 +1050,9 @@ The example below uses `db-assert.postgres`. It takes a SQL string with a parame
 - **A column named in `expect.row` is not in the result.** The step fails, names the column and lists the columns the result does contain. Whether two names match is decided by the database driver's own lookup.
 - **The driver cannot read the value, or it cannot be rendered as text.** The step fails and names the column and the type of the exception. Known cases: a PostgreSQL `interval` with a months part, which the driver cannot return; a MySQL zero date (`0000-00-00`), which the driver refuses under its default settings; and a SQL Server `geography` column, which the driver cannot read without an assembly the engine does not ship, even when the column holds NULL. In each case convert the column to text in the query (`SELECT my_interval::text AS my_interval` in PostgreSQL, `CAST(… AS CHAR)` in MySQL, `my_column.ToString()` in SQL Server) and compare the text.
 
-Under `verifyMode: RETRY` each of the three is a failed attempt, so a step keeps polling until the row exists and never passes on a misspelt column. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed.
+`db-assert.sqlserver` has a fourth such failure: a column named in `expect.row` whose value the driver returns as a byte array fails the step, whatever text is expected. It is described under the text that provider compares, below.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the row exists and never passes on a misspelt column. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed.
 
 **The text `db-assert.postgres` compares.** The text of a value does not depend on the culture or the time zone of the machine that runs the suite. Dates, times and `numeric` values are written the way PostgreSQL itself writes them in its ISO style, which is what `psql` prints and what `(<expression>)::text` returns in a session with `DateStyle = 'ISO'` and `TimeZone = 'UTC'`:
 
@@ -1085,6 +1087,41 @@ Some values of these types cannot be read by the driver at all, and fail as unre
 Every other type also compares the same text on every machine, though not always the text `psql` prints. `boolean` compares as `True` or `False`; `uuid`, `json`, `jsonb`, text and integer values compare as their own text; floating-point values use a full stop and an ASCII minus sign (`'-1.5'::float8` compares as `-1.5`) and, for very large and very small values, .NET's exponent form (`1E+20`), which starts at different sizes from `psql`'s (`1e15::float8` compares as `1000000000000000`); `money` compares as a plain decimal with no currency symbol and no group separators (`-1234.56`); an `interval` of days and smaller units compares in the form `1.02:03:04.5000000`: a leading minus sign when negative, the number of days and a full stop only when there are whole days, then the time, then seven fractional digits when the fraction is not zero (`'0'::interval` compares as `00:00:00`). A range compares as its brackets around the text of its bounds: an integer or `numeric` range as PostgreSQL writes it (`[-10,-5)`, `[1.5,2.5)`), but a date or timestamp range with its bounds in .NET's invariant form, month first and without fractional seconds (`'[2024-01-05,2024-01-07)'::daterange` compares as `[01/05/2024 00:00:00,01/07/2024 00:00:00)`), a `tstzrange` in UTC and without an offset; cast a date or timestamp range to text in the query to compare PostgreSQL's spelling. `bytea` and array columns do not compare their content: cast them to text in the query. To compare a value in any other spelling, convert it in the query (`to_char(created_at, 'DD Mon YYYY') AS created`) and expect that text.
 
 When a comparison of a `date`, `time`, `timetz`, `timestamp`, `timestamptz` or `numeric` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint.
+
+**The text `db-assert.sqlserver` compares.** The text of a value depends on the value alone, not on the culture or the time zone of the machine that runs the suite. Dates, times, `datetimeoffset` and decimal values are written as follows:
+
+| Query | Compared text |
+|---|---|
+| `CAST('2024-01-05' AS date)` | `2024-01-05` |
+| `CAST('13:45:30' AS time(7))` | `13:45:30` |
+| `CAST('13:45:30.5' AS time(7))` | `13:45:30.5` |
+| `CAST('13:45:30.1234567' AS time(7))` | `13:45:30.1234567` |
+| `CAST('2024-01-05 00:00:00' AS datetime)` | `2024-01-05 00:00:00` |
+| `CAST('2024-01-05 13:45:30.123' AS datetime)` | `2024-01-05 13:45:30.123` |
+| `CAST('2024-01-05 13:45:00' AS smalldatetime)` | `2024-01-05 13:45:00` |
+| `CAST('2024-01-05 13:45:30.5' AS datetime2(7))` | `2024-01-05 13:45:30.5` |
+| `CAST('2024-01-05 13:45:30.1234567' AS datetime2(7))` | `2024-01-05 13:45:30.1234567` |
+| `CAST('2024-01-05 13:45:30.1234567 +02:00' AS datetimeoffset(7))` | `2024-01-05 13:45:30.1234567 +02:00` |
+| `CAST('2024-01-05 13:45:30 -05:30' AS datetimeoffset(7))` | `2024-01-05 13:45:30 -05:30` |
+| `CAST('2024-01-05 13:45:30 +00:00' AS datetimeoffset(7))` | `2024-01-05 13:45:30 +00:00` |
+| `CAST(12.34 AS decimal(10,4))` | `12.3400` |
+| `CAST(-0.5 AS numeric(10,4))` | `-0.5000` |
+| `CAST(12.34 AS money)` | `12.3400` |
+| `CAST(12.34 AS smallmoney)` | `12.3400` |
+
+The rules behind the table:
+
+- **Fractional seconds** are written only when they are not zero, with one to seven digits and trailing zeros removed. Two values that differ only in their fractional seconds compare as different text.
+- **The text is the text of the stored value.** A `datetime` stores about three milliseconds of precision and a `smalldatetime` whole minutes, so `CAST('2024-01-05 13:45:30.127' AS datetime)` compares as `2024-01-05 13:45:30.127`, and `CAST('2024-01-05 13:45:30.120' AS datetime)` as `2024-01-05 13:45:30.12`.
+- **A `datetimeoffset`** keeps the offset it stores and ends with a space and that offset as `+HH:MM` or `-HH:MM`; a zero offset is `+00:00`. It is never converted to UTC or to the local zone. This differs from PostgreSQL `timestamptz`, because SQL Server stores the offset and PostgreSQL does not.
+- **Decimal values** (`decimal`, `numeric`, `money` and `smallmoney`) keep every digit of their scale, with a full stop as the decimal separator, a leading ASCII minus sign when negative and no group separators. A value with more digits than the driver's decimal type holds (28 or 29 in all) is the exception: the driver drops trailing zeros of the scale until the value fits, so fewer places are written. This happens for every column declared with a scale above 28 (`CAST(1.5 AS decimal(38,30))` compares as `1.5000000000000000000000000000`, with 28 places, and `CAST(12.5 AS decimal(38,30))` with 26), and it can happen for a very large value in a column whose precision is above 28. Convert such a column to text in the query to compare its full scale.
+- **The server's padded text is not used.** The declared precision of a column is not used, so a `datetime2(7)` holding `13:45:30.5` compares as `2024-01-05 13:45:30.5`, not as `2024-01-05 13:45:30.5000000`. To compare the padded form, convert the value in the query, for example with `CONVERT(varchar(30), created_at, 121)`, and expect that text.
+
+Every other type also compares the same text on every machine. `float` and `real` use .NET's invariant shortest round-trip text, with a full stop and an ASCII minus sign (`1234567.891`, `1234.5`, `-1.5`); integers use an ASCII minus sign (`-5`); `bit` compares as `True` or `False`; `uniqueidentifier` compares as lower-case hyphenated text (`6f9619ff-8b86-d011-b42d-00c04fc964ff`); and `xml` and character types compare as their own text, so a `char(5)` holding `abc` keeps its padding (`abc  `). A `sql_variant` column is rendered from the value the driver returns, by the rules of that value's own type: a `datetimeoffset` or a `time` held in a `sql_variant` compares as it does in a column of that type (`2024-01-05 13:45:30.5 +02:00`, `13:45:30.5`). The driver returns a `date` held in a `sql_variant` as a date-and-time value, so it compares as `2024-01-05 00:00:00`.
+
+When a comparison of a `date`, `time`, `datetime`, `smalldatetime`, `datetime2`, `datetimeoffset`, `decimal`, `numeric`, `money` or `smallmoney` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint: expected `12.34` against an actual `12.3400` is such a case, because `12.34` is the form of a value with two decimal places. Text with trailing zeros in its fractional seconds is not in the form. There is no hint for a NULL value, nor for `bit`, floating-point or `sql_variant` columns. To compare a value in any other spelling, convert it in the query (for example `FORMAT(...)`) and expect that text.
+
+**Binary columns.** A column named in `expect.row` whose value the driver returns as a byte array (`binary`, `varbinary`, `image`, `timestamp` or `rowversion`, and a `sql_variant` that holds a binary value, whose reported type name is `sql_variant`) fails the step, whatever text is expected. The failure names the column and the driver's type name for it. Such a column used to compare as the text `System.Byte[]`, so its content was never compared. A column of such a type that holds SQL NULL still passes `null`, and a binary column that `expect.row` does not name is unaffected. Convert the column to text in the query and compare that text, for example `CONVERT(varchar(max), my_column, 2) AS my_column` for hexadecimal. Under `verifyMode: RETRY` this is a failed attempt like any other.
 
 #### `db-assert.dynamodb` — step fields
 
