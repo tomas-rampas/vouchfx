@@ -31,7 +31,7 @@ System.Threading.Tasks
 Npgsql
 Vouchfx.Engine.Abstractions
 @@@@ step 1 helpers
-DbAssertPostgres_Helpers sha256=bb1f4a01071b496912bbf6b3195b2c4fc2ab870a2bfb3d199298d14cbd30dbc2
+DbAssertPostgres_Helpers sha256=869116870ab77f102a4c4ae06618368d9b7820502a13234b398d6c3f2750fe16
 Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d
 @@@@ step 1 statement-block
 {
@@ -143,7 +143,7 @@ System.Threading.Tasks
 Npgsql
 Vouchfx.Engine.Abstractions
 @@@@ step 3 helpers
-DbAssertPostgres_Helpers sha256=bb1f4a01071b496912bbf6b3195b2c4fc2ab870a2bfb3d199298d14cbd30dbc2
+DbAssertPostgres_Helpers sha256=869116870ab77f102a4c4ae06618368d9b7820502a13234b398d6c3f2750fe16
 Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d
 @@@@ step 3 statement-block
 {
@@ -168,7 +168,7 @@ using Npgsql;
 using Vouchfx.Engine.Abstractions;
 using System.Net.Http;
 
-// [helper DbAssertPostgres_Helpers sha256=bb1f4a01071b496912bbf6b3195b2c4fc2ab870a2bfb3d199298d14cbd30dbc2: body elided, recorded by name and hash]
+// [helper DbAssertPostgres_Helpers sha256=869116870ab77f102a4c4ae06618368d9b7820502a13234b398d6c3f2750fe16: body elided, recorded by name and hash]
 // [helper Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d: body elided, recorded by name and hash]
 // [helper HttpRest_Helpers sha256=d6d217a396cf7f0c4c2c9d676b927dfa2695a65341a57398b9c5fdc1347621ae: body elided, recorded by name and hash]
 // [helper HttpRest_BodyAssertions sha256=b8e0052f0a55602345e1b981ab24079f1a37115d6864648136c83f5c4e011a62: body elided, recorded by name and hash]
