@@ -1050,7 +1050,7 @@ The example below uses `db-assert.postgres`. It takes a SQL string with a parame
 - **A column named in `expect.row` is not in the result.** The step fails, names the column and lists the columns the result does contain. Whether two names match is decided by the database driver's own lookup.
 - **The driver cannot read the value, or it cannot be rendered as text.** The step fails and names the column and the type of the exception. Known cases: a PostgreSQL `interval` with a months part, which the driver cannot return; a MySQL zero date (`0000-00-00`), which the driver refuses under its default settings; and a SQL Server `geography` column, which the driver cannot read without an assembly the engine does not ship, even when the column holds NULL. In each case convert the column to text in the query (`SELECT my_interval::text AS my_interval` in PostgreSQL, `CAST(… AS CHAR)` in MySQL, `my_column.ToString()` in SQL Server) and compare the text.
 
-`db-assert.sqlserver` has a fourth such failure: a column named in `expect.row` whose value the driver returns as a byte array fails the step, whatever text is expected. It is described under the text that provider compares, below.
+`db-assert.sqlserver` and `db-assert.mysql` have a fourth such failure: a column named in `expect.row` whose value the driver returns as a byte array fails the step, whatever text is expected. It is described under the text each of those providers compares, below.
 
 Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the row exists and never passes on a misspelt column. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed.
 
@@ -1122,6 +1122,38 @@ Every other type also compares the same text on every machine. `float` and `real
 When a comparison of a `date`, `time`, `datetime`, `smalldatetime`, `datetime2`, `datetimeoffset`, `decimal`, `numeric`, `money` or `smallmoney` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint: expected `12.34` against an actual `12.3400` is such a case, because `12.34` is the form of a value with two decimal places. Text with trailing zeros in its fractional seconds is not in the form. There is no hint for a NULL value, nor for `bit`, floating-point or `sql_variant` columns. To compare a value in any other spelling, convert it in the query (for example `FORMAT(...)`) and expect that text.
 
 **Binary columns.** A column named in `expect.row` whose value the driver returns as a byte array (`binary`, `varbinary`, `image`, `timestamp` or `rowversion`, and a `sql_variant` that holds a binary value, whose reported type name is `sql_variant`) fails the step, whatever text is expected. The failure names the column and the driver's type name for it. Such a column used to compare as the text `System.Byte[]`, so its content was never compared. A column of such a type that holds SQL NULL still passes `null`, and a binary column that `expect.row` does not name is unaffected. Convert the column to text in the query and compare that text, for example `CONVERT(varchar(max), my_column, 2) AS my_column` for hexadecimal. Under `verifyMode: RETRY` this is a failed attempt like any other.
+
+**The text `db-assert.mysql` compares.** The text of a value depends on the value alone, not on the culture of the machine that runs the suite. Dates, times and `DECIMAL` values are written as follows:
+
+| Query or column | Compared text |
+|---|---|
+| `CAST('2024-01-05' AS DATE)` | `2024-01-05` |
+| `CAST('2024-01-05 13:45:30' AS DATETIME)` | `2024-01-05 13:45:30` |
+| `CAST('2024-01-05 13:45:30.123456' AS DATETIME(6))` | `2024-01-05 13:45:30.123456` |
+| `CAST('2024-01-05 13:45:30.120000' AS DATETIME(6))` | `2024-01-05 13:45:30.12` |
+| a `TIMESTAMP(6)` column holding `2024-01-05 13:45:30.123456`, on a server whose time zone is UTC | `2024-01-05 13:45:30.123456` |
+| a `TIMESTAMP` column holding `2024-01-05 13:45:30`, on a server whose time zone is UTC | `2024-01-05 13:45:30` |
+| `CAST('13:45:30' AS TIME)` | `13:45:30` |
+| `CAST('13:45:30.120000' AS TIME(6))` | `13:45:30.12` |
+| `CAST('-01:30:00' AS TIME)` | `-01:30:00` |
+| `CAST('25:00:00' AS TIME)` | `25:00:00` |
+| `CAST('-838:59:59' AS TIME)` | `-838:59:59` |
+| `CAST(12.34 AS DECIMAL(10,4))` | `12.3400` |
+| `CAST(-0.5 AS DECIMAL(10,4))` | `-0.5000` |
+
+The rules behind the table:
+
+- **Fractional seconds** are written only when they are not zero, with one to six digits and trailing zeros removed. Two values that differ only in their fractional seconds compare as different text.
+- **A `TIME` value** is written with the sign and hours MySQL writes: an optional minus sign, then hours of at least two digits that are not limited to 23, minutes and seconds. `CAST('-00:00:01.5' AS TIME(6))` compares as `-00:00:01.5`, and `CAST('00:00:00' AS TIME)` as `00:00:00`.
+- **`DECIMAL`** keeps every digit of its scale, with a full stop as the decimal separator, a leading ASCII minus sign when negative and no group separators. A value with more digits than the driver's decimal type holds (28 or 29 in all) is the exception: fewer places are written (`12.30` in a `DECIMAL(65,30)` column compares with 27 decimal places). Convert such a column to text in the query to compare its full scale.
+- **The server's padded text is not used.** The declared precision of a column is not used, so a `DATETIME(6)` holding `2024-01-05 13:45:30.12` compares as `2024-01-05 13:45:30.12`, not `2024-01-05 13:45:30.120000`. To compare the padded form, convert the value in the query with `CAST(created_at AS CHAR)` and expect that text.
+- **A `TIMESTAMP`** is rendered as the driver returns it, which depends on the session time zone that MySQL applies. The rows above are for a server whose time zone is UTC. The process time zone of the machine running the suite does not change the text.
+
+Every other type also compares the same text on every machine: `FLOAT` and `DOUBLE` use .NET's invariant shortest round-trip text with a full stop and an ASCII minus sign (`1234.5`, `1234567.891`, `-1.5`) and, for very large and very small values, .NET's exponent form (`1e20` compares as `1E+20`); integers use an ASCII minus sign (`-5`); `tinyint(1)` compares as `True` or `False`; `BIT` as its number (`1`); `YEAR` as `2024`; `JSON` as the server's text (`{"a": 1}`); a `CHAR(36)` holding a UUID as lower-case hyphenated text (`6f9619ff-8b86-d011-b42d-00c04fc964ff`); and `ENUM` and character types as their own text. A `VECTOR` column does not compare its content: the driver returns it as a value whose text is a .NET type name (`System.ReadOnlyMemory<Single>[2]` for a vector of two elements). Convert it in the query (`VECTOR_TO_STRING(my_column) AS my_column`) and compare that text.
+
+When a comparison of a `DATE`, `TIME`, `DATETIME`, `TIMESTAMP` or `DECIMAL` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint (for example expected `12.34` against an actual `12.3400`). Text with trailing zeros in its fractional seconds is not in the form. There is no hint for a NULL value, nor for the other types. To compare a value in any other spelling, convert it in the query (for example `DATE_FORMAT(created_at, '%d %b %Y') AS created`) and expect that text.
+
+**Binary columns.** A column named in `expect.row` whose value the driver returns as a byte array (`BLOB`, `BINARY`, `VARBINARY` and the other binary types, and spatial types such as `GEOMETRY`) fails the step, whatever text is expected. The failure names the column and the driver's type name for it; the driver reports every byte-string type, `BINARY` and `VARBINARY` included, as `BLOB`. A column of such a type that holds SQL NULL still passes `null`, and a binary column that `expect.row` does not name is unaffected. Convert the column to text in the query and compare that text, for example `HEX(my_column) AS my_column`. A `VECTOR` column is not refused; it compares as a .NET type name (see above), so convert it with `VECTOR_TO_STRING`. Under `verifyMode: RETRY` this is a failed attempt like any other.
 
 #### `db-assert.dynamodb` — step fields
 
