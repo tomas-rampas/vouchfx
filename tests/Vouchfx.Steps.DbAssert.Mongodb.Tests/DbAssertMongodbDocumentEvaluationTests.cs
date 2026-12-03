@@ -253,7 +253,7 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
         var culture = MongodbEvaluationHarness.CultureFor(cultureName);
         if (cultureName is "ar-SA" or "th-TH" or "synthetic")
         {
-            Assert.False(MongodbEvaluationHarness.IsGregorian(culture), $"{cultureName} is Gregorian on this platform.");
+            Assert.False(MongodbEvaluationHarness.IsGregorian(culture), $"{cultureName}, as the tests build it, is Gregorian; the test would prove nothing.");
         }
 
         var expected = s_dateText[caseName];

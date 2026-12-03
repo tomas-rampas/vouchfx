@@ -405,7 +405,7 @@ public sealed class DbAssertMongodbDockerTests
 
         Assert.False(
             culture.DateTimeFormat.Calendar is GregorianCalendar,
-            $"{cultureName} is Gregorian on this platform; the test would prove nothing.");
+            $"{cultureName}, as the test builds it, is Gregorian; the test would prove nothing.");
         var (suite, vars) = await StartSeededAsync(new MongoDB.Bson.BsonDocument
         {
             { "orderId", 1 },
