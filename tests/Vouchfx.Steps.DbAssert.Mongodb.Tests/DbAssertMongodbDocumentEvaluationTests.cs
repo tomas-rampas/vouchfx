@@ -158,8 +158,20 @@ internal static class MongodbEvaluationHarness
     {
         "invariant" => CultureInfo.InvariantCulture,
         "synthetic" => SyntheticCulture(),
+        "ar-SA" => ArabicSaudiArabiaUmmAlQuraCulture(),
         _ => CultureInfo.GetCultureInfo(name),
     };
+
+    /// <summary>
+    /// <c>ar-SA</c> with the Umm al-Qura calendar set explicitly: the default calendar of <c>ar-SA</c>
+    /// depends on the platform's ICU data (Gregorian with ICU 78, Umm al-Qura with ICU 74, macOS and Windows).
+    /// </summary>
+    internal static CultureInfo ArabicSaudiArabiaUmmAlQuraCulture()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("ar-SA").Clone();
+        culture.DateTimeFormat.Calendar = new UmAlQuraCalendar();
+        return culture;
+    }
 
     internal static bool IsGregorian(CultureInfo culture) =>
         culture.DateTimeFormat.Calendar is GregorianCalendar;
@@ -212,12 +224,17 @@ public sealed class DbAssertMongodbDocumentEvaluationTests
     [Theory]
     [InlineData("ar-SA")]
     [InlineData("th-TH")]
-    public void NonGregorianCultures_AreNonGregorianOnThisPlatform(string name)
+    public void NonGregorianCultures_AreNonGregorianAsTheTestsBuildThem(string name)
     {
         // Without a non-Gregorian calendar the date tests would pass without testing anything.
+        var culture = MongodbEvaluationHarness.CultureFor(name);
         Assert.False(
-            MongodbEvaluationHarness.IsGregorian(CultureInfo.GetCultureInfo(name)),
-            $"{name} does not have a non-Gregorian default calendar on this platform.");
+            MongodbEvaluationHarness.IsGregorian(culture),
+            $"{name}, as the tests build it, does not have a non-Gregorian calendar.");
+        if (name == "ar-SA")
+        {
+            Assert.IsType<UmAlQuraCalendar>(culture.DateTimeFormat.Calendar);
+        }
     }
 
     [Fact]

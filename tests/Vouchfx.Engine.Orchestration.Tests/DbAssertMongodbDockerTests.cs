@@ -221,7 +221,7 @@ public sealed class DbAssertMongodbDockerTests
 
     /// <summary>Runs the step with <see cref="CultureInfo.CurrentCulture"/> set, then restores it.</summary>
     private static async Task<StepOutcome> RunUnderCultureAsync(
-        string cultureName,
+        CultureInfo culture,
         DbAssertMongodbModel model,
         string stepId,
         Dictionary<string, object?> vars)
@@ -229,7 +229,7 @@ public sealed class DbAssertMongodbDockerTests
         var original = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+            CultureInfo.CurrentCulture = culture;
             return await RunStepAsync(model, stepId, vars);
         }
         finally
@@ -386,7 +386,9 @@ public sealed class DbAssertMongodbDockerTests
 
     /// <summary>
     /// A BSON Date compares as <c>2024-01-05T13:45:30.123Z</c> whatever the calendar of the
-    /// process culture: the same text passes under <c>ar-SA</c> (Um al-Qura) and <c>th-TH</c> (Thai Buddhist).
+    /// process culture: the same text passes under <c>ar-SA</c> (Umm al-Qura, a culture built with that
+    /// calendar explicitly because the default calendar of <c>ar-SA</c> depends on the platform's ICU data)
+    /// and <c>th-TH</c> (Thai Buddhist).
     /// </summary>
     [Theory]
     [InlineData("ar-SA")]
@@ -394,8 +396,15 @@ public sealed class DbAssertMongodbDockerTests
     [Trait("requires", "docker")]
     public async Task Execute_BsonDate_PassesTheIsoTextUnderNonGregorianCultures(string cultureName)
     {
+        // Built as MongodbEvaluationHarness.ArabicSaudiArabiaUmmAlQuraCulture builds it in the provider's unit tests.
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo(cultureName).Clone();
+        if (cultureName == "ar-SA")
+        {
+            culture.DateTimeFormat.Calendar = new UmAlQuraCalendar();
+        }
+
         Assert.False(
-            CultureInfo.GetCultureInfo(cultureName).DateTimeFormat.Calendar is GregorianCalendar,
+            culture.DateTimeFormat.Calendar is GregorianCalendar,
             $"{cultureName} is Gregorian on this platform; the test would prove nothing.");
         var (suite, vars) = await StartSeededAsync(new MongoDB.Bson.BsonDocument
         {
@@ -405,7 +414,7 @@ public sealed class DbAssertMongodbDockerTests
         await using var _ = suite;
 
         var outcome = await RunUnderCultureAsync(
-            cultureName,
+            culture,
             ModelFor("{\"orderId\": 1}", 1L, ("placedAt", "2024-01-05T13:45:30.123Z")),
             "assert-mongo-date",
             vars);
