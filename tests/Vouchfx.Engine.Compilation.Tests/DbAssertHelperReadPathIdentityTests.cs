@@ -232,6 +232,65 @@ public sealed class DbAssertHelperReadPathIdentityTests
     }
 
     [Fact]
+    public void ReadToComparisonStatements_RefuseThroughOneRefusalCall_AfterTheReadsTry_AndBeforeTheComparison()
+    {
+        // One statement refuses a column whose value must never be compared as text (today: a byte
+        // array in db-assert.sqlserver and db-assert.mysql). It sits after the read's try/catch and before the text
+        // comparison, so it needs no change to the statements around it, and its answer is made
+        // outside the read's try. The method behind it has the same name and signature in every
+        // helper; only the db-assert.sqlserver and db-assert.mysql bodies refuse anything.
+        const string Statement =
+            "if (RefusalObservation(colName, expectedVal, rawVal, typeName) is string refusal)\n" +
+            "{\n" +
+            "failObservation = refusal;\n" +
+            "break;\n" +
+            "}";
+        const string UnreadableCall = "failObservation = UnreadableValueObservation(colName, expectedVal, ex);";
+        const string Comparison = "if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))";
+        foreach (var (provider, helper, _) in s_providers)
+        {
+            var stretch = ReadStretch(helper, provider);
+
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(stretch, @"\bRefusalObservation\("));
+            var squeezed = System.Text.RegularExpressions.Regex.Replace(stretch, @"[ \t]+", " ").Replace("\n ", "\n");
+            Assert.Contains(Statement, squeezed, StringComparison.Ordinal);
+
+            var readCatchCall = stretch.LastIndexOf(UnreadableCall, StringComparison.Ordinal);
+            var refusal = stretch.IndexOf("RefusalObservation(", StringComparison.Ordinal);
+            var comparison = stretch.IndexOf(Comparison, StringComparison.Ordinal);
+            var mismatch = stretch.IndexOf("ColumnMismatchObservation(", StringComparison.Ordinal);
+            Assert.True(readCatchCall >= 0 && refusal > readCatchCall, $"{provider}: the refusal must follow the read's catch.");
+            Assert.True(comparison > refusal, $"{provider}: the refusal must come before the text comparison.");
+            Assert.True(mismatch > refusal, $"{provider}: the refusal must come before the mismatch observation.");
+
+            Assert.Contains(
+                "private static string? RefusalObservation(string colName, string expectedVal, object? rawVal, string typeName)",
+                helper,
+                StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void OnlyTheSqlServerAndMysqlHelpers_RefuseAnything()
+    {
+        const string Declaration = "private static string? RefusalObservation(string colName, string expectedVal, object? rawVal, string typeName)";
+        foreach (var (provider, helper, _) in s_providers)
+        {
+            var body = Slice(helper, Declaration, "\n    }\n", provider);
+            var squeezed = System.Text.RegularExpressions.Regex.Replace(body, @"\s+", " ");
+            if (provider == "sqlserver" || provider == "mysql")
+            {
+                Assert.Contains("rawVal is byte[]", squeezed, StringComparison.Ordinal);
+                Assert.Contains("binaryColumn", squeezed, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(Declaration + " { return null; }", squeezed.Replace("{ return null; } ", "{ return null; }").TrimEnd());
+            }
+        }
+    }
+
+    [Fact]
     public void NoHelper_TurnsAReadExceptionIntoTheTextNull()
     {
         foreach (var (provider, helper, _) in s_providers)

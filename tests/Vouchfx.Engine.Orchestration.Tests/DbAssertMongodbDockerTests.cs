@@ -8,6 +8,8 @@
 //   Pass          — filter matches the seeded document and count/field expectations are met.
 //   Fail          — filter matches documents but count expectation is wrong.
 //   EnvironmentError — connection key absent from Vars.
+// Further scenarios pin the compared text of a BSON Date under non-Gregorian cultures, a field the
+// document does not contain, an explicit BSON null, and a filter that matches no document.
 //
 // Run with:  dotnet test --filter "requires=docker&FullyQualifiedName~DbAssertMongodbDocker"
 // Excluded from non-Docker CI: dotnet test --filter "requires!=docker"
@@ -24,6 +26,8 @@
 //     never collectible ALC — §5 memory-model invariant).
 //   • Do NOT run this test locally or in CI unless Docker is available and
 //     mongo:7 is pre-pulled (or Docker Hub is reachable).
+using System.Globalization;
+using System.Text.Json;
 using Vouchfx.Engine.Abstractions;
 using Vouchfx.Engine.Authoring.Model;
 using Vouchfx.Engine.Compilation;
@@ -151,6 +155,86 @@ public sealed class DbAssertMongodbDockerTests
         finally
         {
             client?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Replaces the contents of the orders collection with the given documents.
+    /// Explicit Dispose() in finally (§13.3.1 — no using var).
+    /// </summary>
+    private static async Task SeedDocumentsAsync(string connStr, params MongoDB.Bson.BsonDocument[] documents)
+    {
+        MongoDB.Driver.MongoClient? client = null;
+        try
+        {
+            client = new MongoDB.Driver.MongoClient(connStr);
+            var coll = client.GetDatabase(DbName).GetCollection<MongoDB.Bson.BsonDocument>(CollectionName);
+            await coll.DeleteManyAsync(MongoDB.Bson.BsonDocument.Parse("{}")).ConfigureAwait(false);
+            if (documents.Length > 0)
+            {
+                await coll.InsertManyAsync(documents).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            client?.Dispose();
+        }
+    }
+
+    private static DbAssertMongodbModel ModelFor(string filter, long? count, params (string Field, string Value)[] expected) =>
+        new(
+            Target: DepName,
+            Collection: CollectionName,
+            Filter: filter,
+            Expect: new MongoExpectation(
+                Count: count,
+                Document: expected.Length == 0
+                    ? null
+                    : expected.ToDictionary(e => e.Field, e => e.Value, StringComparer.Ordinal)));
+
+    /// <summary>Starts a MongoDB topology and seeds it; returns the topology and the staged Vars.</summary>
+    private static async Task<(SuiteTopology Suite, Dictionary<string, object?> Vars)> StartSeededAsync(
+        params MongoDB.Bson.BsonDocument[] documents)
+    {
+        var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+        try
+        {
+            var connStr = suite.DiscoveredServices[DepName] as string;
+            Assert.False(string.IsNullOrWhiteSpace(connStr),
+                $"DiscoveredServices['{DepName}'] must be a non-empty connection string.");
+            await SeedDocumentsAsync(connStr!, documents);
+            var vars = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                [VarKeys.Connection(DepName)] = connStr,
+            };
+            return (suite, vars);
+        }
+        catch
+        {
+            await suite.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>Runs the step with <see cref="CultureInfo.CurrentCulture"/> set, then restores it.</summary>
+    private static async Task<StepOutcome> RunUnderCultureAsync(
+        CultureInfo culture,
+        DbAssertMongodbModel model,
+        string stepId,
+        Dictionary<string, object?> vars)
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = culture;
+            return await RunStepAsync(model, stepId, vars);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
         }
     }
 
@@ -296,5 +380,167 @@ public sealed class DbAssertMongodbDockerTests
         Assert.Equal(Verdict.EnvironmentError, outcome.Verdict);
         Assert.NotNull(outcome.Observation);
         Assert.Contains("error", outcome.Observation, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ── BSON Date text ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A BSON Date compares as <c>2024-01-05T13:45:30.123Z</c> whatever the calendar of the
+    /// process culture: the same text passes under <c>ar-SA</c> (Umm al-Qura, a culture built with that
+    /// calendar explicitly because the default calendar of <c>ar-SA</c> depends on the platform's ICU data)
+    /// and <c>th-TH</c> (Thai Buddhist).
+    /// </summary>
+    [Theory]
+    [InlineData("ar-SA")]
+    [InlineData("th-TH")]
+    [Trait("requires", "docker")]
+    public async Task Execute_BsonDate_PassesTheIsoTextUnderNonGregorianCultures(string cultureName)
+    {
+        // Built as MongodbEvaluationHarness.ArabicSaudiArabiaUmmAlQuraCulture builds it in the provider's unit tests.
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo(cultureName).Clone();
+        if (cultureName == "ar-SA")
+        {
+            culture.DateTimeFormat.Calendar = new UmAlQuraCalendar();
+        }
+
+        Assert.False(
+            culture.DateTimeFormat.Calendar is GregorianCalendar,
+            $"{cultureName}, as the test builds it, is Gregorian; the test would prove nothing.");
+        var (suite, vars) = await StartSeededAsync(new MongoDB.Bson.BsonDocument
+        {
+            { "orderId", 1 },
+            { "placedAt", new MongoDB.Bson.BsonDateTime(new DateTime(2024, 1, 5, 13, 45, 30, 123, DateTimeKind.Utc)) },
+        });
+        await using var _ = suite;
+
+        var outcome = await RunUnderCultureAsync(
+            culture,
+            ModelFor("{\"orderId\": 1}", 1L, ("placedAt", "2024-01-05T13:45:30.123Z")),
+            "assert-mongo-date",
+            vars);
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        Assert.Equal(Verdict.Pass, outcome.Verdict);
+    }
+
+    // ── A field the document does not contain ─────────────────────────────────
+
+    /// <summary>
+    /// A field the document does not contain fails whatever the expected text (including
+    /// <c>null</c>), naming the field and listing the field names present, never their values.
+    /// </summary>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("SHIPPED")]
+    [Trait("requires", "docker")]
+    public async Task Execute_MissingField_FailsWhateverTheExpectedText(string expected)
+    {
+        var (suite, vars) = await StartSeededAsync(
+            MongoDB.Bson.BsonDocument.Parse("{\"orderId\": 1, \"status\": \"SHIPPED\"}"));
+        await using var _ = suite;
+
+        var outcome = await RunStepAsync(
+            ModelFor("{\"orderId\": 1}", null, ("statuz", expected)),
+            "assert-mongo-missing-field",
+            vars);
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        Assert.Equal(Verdict.Fail, outcome.Verdict);
+        using var json = JsonDocument.Parse(outcome.Observation!);
+        var body = json.RootElement.GetProperty("missingField");
+        Assert.Equal("statuz", body.GetProperty("field").GetString());
+        Assert.Equal(expected, body.GetProperty("expected").GetString());
+        var names = body.GetProperty("documentFields").EnumerateArray().Select(e => e.GetString()).ToList();
+        Assert.Contains("status", names);
+        Assert.Contains("orderId", names);
+        Assert.Contains("_id", names);
+        Assert.DoesNotContain("SHIPPED", names);
+        var withoutExpected = outcome.Observation!.Replace(
+            "\"expected\":" + JsonSerializer.Serialize(expected), string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("SHIPPED", withoutExpected, StringComparison.Ordinal);
+    }
+
+    // ── An explicit BSON null ─────────────────────────────────────────────────
+
+    /// <summary>A field that is present and holds BSON null passes <c>null</c> and fails other text with actual <c>null</c>.</summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_ExplicitBsonNull_PassesNullAndFailsOtherTextWithActualNull()
+    {
+        var (suite, vars) = await StartSeededAsync(MongoDB.Bson.BsonDocument.Parse("{\"orderId\": 1, \"f\": null}"));
+        await using var _ = suite;
+
+        var pass = await RunStepAsync(
+            ModelFor("{\"orderId\": 1}", null, ("f", "null")), "assert-mongo-null-pass", vars);
+        Assert.Equal(Verdict.Pass, pass.Verdict);
+
+        var fail = await RunStepAsync(
+            ModelFor("{\"orderId\": 1}", null, ("f", "x")), "assert-mongo-null-fail", vars);
+        _output.WriteLine($"Verdict: {fail.Verdict}, Observation: {fail.Observation}");
+        Assert.Equal(Verdict.Fail, fail.Verdict);
+        using var json = JsonDocument.Parse(fail.Observation!);
+        Assert.Equal("f", json.RootElement.GetProperty("field").GetString());
+        Assert.Equal("x", json.RootElement.GetProperty("expected").GetString());
+        Assert.Equal("null", json.RootElement.GetProperty("actual").GetString());
+    }
+
+    // ── No document matched ───────────────────────────────────────────────────
+
+    private static void AssertNoDocumentObservation(StepOutcome outcome)
+    {
+        Assert.Equal(Verdict.Fail, outcome.Verdict);
+        using var json = JsonDocument.Parse(outcome.Observation!);
+        var body = json.RootElement.GetProperty("noDocument");
+        Assert.Equal(0, body.GetProperty("matched").GetInt32());
+        Assert.Equal(
+            "status",
+            Assert.Single(body.GetProperty("expectedFields").EnumerateArray()).GetString());
+        Assert.False(json.RootElement.TryGetProperty("count", out _));
+        Assert.DoesNotContain("\"actual\"", outcome.Observation!, StringComparison.Ordinal);
+    }
+
+    /// <summary><c>expect.document</c> over a filter that matches nothing fails as "no document matched", with no actual.</summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_DocumentExpectationOverNoMatch_FailsAsNoDocument()
+    {
+        var (suite, vars) = await StartSeededAsync(MongoDB.Bson.BsonDocument.Parse("{\"orderId\": 1, \"status\": \"SHIPPED\"}"));
+        await using var _ = suite;
+
+        var outcome = await RunStepAsync(
+            ModelFor("{\"orderId\": 99}", null, ("status", "null")), "assert-mongo-no-document", vars);
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        AssertNoDocumentObservation(outcome);
+    }
+
+    /// <summary>With <c>count: 1</c> added, the no-document observation still takes precedence over the count mismatch.</summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_DocumentExpectationOverNoMatchWithCount_StillFailsAsNoDocument()
+    {
+        var (suite, vars) = await StartSeededAsync(MongoDB.Bson.BsonDocument.Parse("{\"orderId\": 1, \"status\": \"SHIPPED\"}"));
+        await using var _ = suite;
+
+        var outcome = await RunStepAsync(
+            ModelFor("{\"orderId\": 99}", 1L, ("status", "null")), "assert-mongo-no-document-count", vars);
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        AssertNoDocumentObservation(outcome);
+    }
+
+    /// <summary><c>count: 0</c> with no <c>document</c> over a filter that matches nothing still passes.</summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_CountZeroWithoutDocumentOverNoMatch_Passes()
+    {
+        var (suite, vars) = await StartSeededAsync(MongoDB.Bson.BsonDocument.Parse("{\"orderId\": 1, \"status\": \"SHIPPED\"}"));
+        await using var _ = suite;
+
+        var outcome = await RunStepAsync(
+            ModelFor("{\"orderId\": 99}", 0L), "assert-mongo-count-zero", vars);
+
+        _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
+        Assert.Equal(Verdict.Pass, outcome.Verdict);
     }
 }
