@@ -1187,6 +1187,17 @@ Use `verifyMode: RETRY` when the item may lag the transaction that writes it (th
       status: "SHIPPED"
 ```
 
+#### `db-assert.mongodb` — what `expect.document` checks
+
+`expect.document` compares the named top-level fields of the first document the filter matches, one field at a time, as text. A string field compares as its own text, and a field that holds BSON null compares as the text `null`. Any other value compares as the driver's text for it, which does not depend on the culture of the machine that runs the suite. A BSON Date compares as `2024-01-05T13:45:30.123Z` for that instant under every culture, including cultures whose default calendar is not Gregorian. The milliseconds are written with trailing zeros removed (`2024-01-05T13:45:30.1Z` for 100 milliseconds) and are omitted when zero (`2024-01-05T13:45:30Z`); a Date inside an array field follows the same rules (`[2024-01-05T13:45:30.123Z]`). A field that holds an embedded document compares as the driver's JSON text for it: a field holding `{ d: <that Date> }` compares as `{ "d" : { "$date" : "2024-01-05T13:45:30.123Z" } }`, and a Date before 1970 is written there as `{ "$date" : { "$numberLong" : "<milliseconds>" } }`.
+
+Two situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **The filter matches no document.** The step fails and reports that no document matched, naming the expected fields. This holds whether or not `count` is declared, and `count: 0` together with `document` fails too. To assert that a filter matches nothing, declare `count: 0` and no `document`.
+- **A field named in `expect.document` is not in the document.** The step fails, names the field and lists the names of the document's top-level fields, never their values. Field names are case-sensitive: `Status` is not `status`. Such a field fails whatever text is expected, `null` included.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the document and field exist. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7).
+
 ### 5.5 The webhook-listen family
 
 A `webhook-listen` step opens an ephemeral local HTTP listener and asserts that the system under test calls it. This is how the platform validates outbound, asynchronous notifications. In the planned cloud topology (future design, blueprint §6.2.2), the engine and this listener run beside the cloud-hosted services, which are designed to reach the listener through the same host-gateway address they use locally. The step is inherently asynchronous and is therefore always combined with `verifyMode: RETRY`.
