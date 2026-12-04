@@ -1165,9 +1165,16 @@ Asserts against a DynamoDB item via a single `GetItem` call. The engine provisio
 | `table` | Yes | The DynamoDB table name. Supports `{placeholder}` substitution. |
 | `key` | Yes | A flat JSON object template naming the primary key (partition key, optionally plus a sort key), e.g. `{"orderId":"{orderId}"}`. May contain `{placeholder}` tokens inside JSON string values; a JSON-escape guard prevents a resolved value from breaking out of its enclosing string (the same hardening `db-assert.mongodb`'s filter resolution applies). |
 | `expect.exists` | No | Whether the item is expected to exist. Defaults to `true` when omitted. |
-| `expect.item` | No | Map of flat (top-level) attribute name to expected string value, compared against the `GetItem` result (`S` as-is, `N` as the raw stored number string, `BOOL` as `"true"`/`"false"`). Nested attributes are not supported in v1. Mutually exclusive with `expect.exists: false` — an absent item has no fields to assert on. |
+| `expect.item` | No | Map of flat (top-level) attribute name to expected string value, compared against the `GetItem` result (`S` as-is, `N` as the number text the service returns, in its normalised form, `BOOL` as `"true"`/`"false"`, `NULL` as `"null"`). Nested attributes are not supported in v1. Mutually exclusive with `expect.exists: false` — an absent item has no fields to assert on. |
 
-> **Number canonicalisation caveat.** DynamoDB canonicalises `N` values — it trims trailing zeros, so an item written as `1.0` is stored (and compared) as `1`. Declare the canonical form in `expect.item` (`"1"`, not `"1.0"`), or the comparison fails on a value that looks identical.
+> **Number canonicalisation caveat.** DynamoDB normalises the `N` values it stores, so a number is compared as the text the service returns, not as the text it was written in. `12.3400` compares as `12.34`, `1E+3` as `1000` and `42.50` as `42.5`; expecting `12.3400` fails. Declare the normalised form in `expect.item` (`"12.34"`, not `"12.3400"`), or the comparison fails on a value that looks identical.
+
+**What `expect.item` checks.** Each named attribute compares as its own text: an `S` attribute as the string it holds (an empty string compares as `""`), an `N` attribute as the normalised number text in the caveat above, a `BOOL` attribute as `true` or `false`, and a `NULL` attribute as `null`. An `S` attribute holding the four characters `null` also compares as `null`; the two are not told apart. Two situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **an attribute named in `expect.item` is not in the item**: the step fails, names the attribute and lists the names of the item's attributes, never their values. A misspelt attribute name therefore fails, where it used to compare as `null`, and so passed expected `null`. An item that does not exist is still reported as absent under `expect.exists`.
+- **the attribute is of a type the step does not compare**: the type is `B` (binary), `SS`, `NS` or `BS` (sets), `L` (list) or `M` (map), empty or not. The step fails and names the attribute and the type code. The content of these types is not compared in any form.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling; a step still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed. `db-assert.dynamodb` cannot assert that an attribute is absent from an item that exists, nor check a binary, set, list or map attribute; do such checks in a `script.csharp` step with the AWS SDK.
 
 > **Substitution scope.** `db-assert.dynamodb` fields resolve `{placeholder}` tokens only; `${secret:…}` references are not resolved by this provider and pass through literally. This differs from `storage-assert.s3`, which resolves both.
 
@@ -1186,6 +1193,17 @@ Use `verifyMode: RETRY` when the item may lag the transaction that writes it (th
     item:
       status: "SHIPPED"
 ```
+
+#### `db-assert.mongodb` — what `expect.document` checks
+
+`expect.document` compares the named top-level fields of the first document the filter matches, one field at a time, as text. A string field compares as its own text, and a field that holds BSON null compares as the text `null`. Any other value compares as the driver's text for it, which does not depend on the culture of the machine that runs the suite. A BSON Date compares as `2024-01-05T13:45:30.123Z` for that instant under every culture, including cultures whose default calendar is not Gregorian. The milliseconds are written with trailing zeros removed (`2024-01-05T13:45:30.1Z` for 100 milliseconds) and are omitted when zero (`2024-01-05T13:45:30Z`); a Date inside an array field follows the same rules (`[2024-01-05T13:45:30.123Z]`). A field that holds an embedded document compares as the driver's JSON text for it: a field holding `{ d: <that Date> }` compares as `{ "d" : { "$date" : "2024-01-05T13:45:30.123Z" } }`, and a Date before 1970 is written there as `{ "$date" : { "$numberLong" : "<milliseconds>" } }`.
+
+Two situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **The filter matches no document.** The step fails and reports that no document matched, naming the expected fields. This holds whether or not `count` is declared, and `count: 0` together with `document` fails too. To assert that a filter matches nothing, declare `count: 0` and no `document`.
+- **A field named in `expect.document` is not in the document.** The step fails, names the field and lists the names of the document's top-level fields, never their values. Field names are case-sensitive: `Status` is not `status`. Such a field fails whatever text is expected, `null` included.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the document and field exist. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7).
 
 ### 5.5 The webhook-listen family
 

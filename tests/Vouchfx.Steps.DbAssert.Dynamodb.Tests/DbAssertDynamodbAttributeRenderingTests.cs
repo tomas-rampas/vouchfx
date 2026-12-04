@@ -1,11 +1,12 @@
-// Pins how the emitted db-assert.dynamodb helper renders each DynamoDB attribute kind for an
+// Pins how the emitted db-assert.dynamodb helper treats each DynamoDB attribute kind for an
 // expect.item comparison. Each case compiles and runs the real emitted script against a loopback
-// fake that answers GetItem with a hand-written wire response, so the text asserted here is what
-// an author sees in the mismatch diff (the `actual` cell) whichever AWSSDK major is referenced.
+// fake that answers GetItem with a hand-written wire response.
 //
-// Rendering contract (unchanged since the provider was written): S as-is; N as the raw stored
-// number string; BOOL as "true"/"false"; every other kind (B, NULL, SS, NS, BS, L, M, empty L,
-// empty M) and a missing attribute as the literal "null".
+// Contract: S as-is; N as the number string the service returns (its normalised form, measured
+// against dynamodb-local in the Docker tests); BOOL as "true"/"false"; NULL as the literal "null".
+// An attribute of type B, SS, NS, BS, L or M (empty or not) and an attribute the item does not
+// contain fail whatever the expected text is, with observations that carry names and a type code
+// but never a value.
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -43,23 +44,39 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
             new Dictionary<string, CaptureExpr>(StringComparer.Ordinal);
     }
 
+    private static readonly string[] s_expectedTexts = { "null", "x" };
+    private static readonly string[] s_itemAttributeNames = { "orderId", "status" };
+
     public static TheoryData<string, string> Kinds => new()
     {
         { "{\"S\":\"abc\"}", "abc" },
         { "{\"S\":\"\"}", "" },
         { "{\"N\":\"42\"}", "42" },
-        { "{\"N\":\"42.50\"}", "42.50" },
-        { "{\"B\":\"AQID\"}", "null" },
+        { "{\"N\":\"42.5\"}", "42.5" },
         { "{\"BOOL\":true}", "true" },
         { "{\"BOOL\":false}", "false" },
         { "{\"NULL\":true}", "null" },
-        { "{\"SS\":[\"a\",\"b\"]}", "null" },
-        { "{\"NS\":[\"1\",\"2\"]}", "null" },
-        { "{\"BS\":[\"AQID\"]}", "null" },
-        { "{\"L\":[{\"S\":\"a\"},{\"N\":\"1\"}]}", "null" },
-        { "{\"M\":{\"k\":{\"S\":\"v\"}}}", "null" },
-        { "{\"L\":[]}", "null" },
-        { "{\"M\":{}}", "null" },
+    };
+
+    private static readonly string[] s_missingRoot = { "missingAttribute" };
+    private static readonly string[] s_missingBody = { "attribute", "expected", "itemAttributes" };
+    private static readonly string[] s_unsupportedRoot = { "unsupportedType" };
+    private static readonly string[] s_unsupportedBody = { "attribute", "expected", "type" };
+
+    public static TheoryData<string, string> UnsupportedKinds => new()
+    {
+        { "{\"B\":\"AQID\"}", "B" },
+        { "{\"SS\":[\"a\",\"b\"]}", "SS" },
+        { "{\"NS\":[\"1\",\"2\"]}", "NS" },
+        { "{\"BS\":[\"AQID\"]}", "BS" },
+        { "{\"L\":[{\"S\":\"secret\"},{\"N\":\"1\"}]}", "L" },
+        { "{\"M\":{\"k\":{\"S\":\"secret\"}}}", "M" },
+        { "{\"SS\":[]}", "SS" },
+        { "{\"NS\":[]}", "NS" },
+        { "{\"BS\":[]}", "BS" },
+        { "{\"L\":[]}", "L" },
+        { "{\"M\":{}}", "M" },
+        { "{\"B\":\"\"}", "B" },
     };
 
     [Theory]
@@ -72,13 +89,104 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
         Assert.Equal(expectedActual, ActualCell(outcome));
     }
 
-    [Fact]
-    public async Task MissingAttribute_RendersAsNull()
+    [Theory]
+    [InlineData("null")]
+    [InlineData("x")]
+    public async Task MissingAttribute_Fails_NamesTheItemsAttributesAndNoValue(string expected)
     {
-        var outcome = await RunAsync("{\"pk\":{\"S\":\"1\"}}");
+        // Item { status: S "x", orderId: S } is written out of order so the sorted listing is checked;
+        // the author misspells the attribute as "statuz".
+        // The step used to render a missing attribute as "null", so expected "null" passed and
+        // expected "x" gave a mismatch with actual "null".
+        var outcome = await RunAsync(
+            "{\"status\":{\"S\":\"x\"},\"orderId\":{\"S\":\"1001\"}}", expected, field: "statuz");
 
         Assert.Equal(Verdict.Fail, outcome.Verdict);
-        Assert.Equal("null", ActualCell(outcome));
+        using var doc = JsonDocument.Parse(outcome.Observation!);
+        Assert.Equal(s_missingRoot, doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
+        var body = doc.RootElement.GetProperty("missingAttribute");
+        Assert.Equal(s_missingBody,
+            body.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+        Assert.Equal("statuz", body.GetProperty("attribute").GetString());
+        Assert.Equal(expected, body.GetProperty("expected").GetString());
+        Assert.Equal(s_itemAttributeNames,
+            body.GetProperty("itemAttributes").EnumerateArray().Select(e => e.GetString()).ToArray());
+        // Names only: neither attribute's value (the "x" of status, the "1001" of orderId) appears
+        // anywhere but in the expected text the author wrote.
+        Assert.DoesNotContain("1001", outcome.Observation, StringComparison.Ordinal);
+        var withoutExpected = outcome.Observation!.Replace(
+            "\"expected\":" + JsonSerializer.Serialize(expected), string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"x\"", withoutExpected, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MissingAttribute_IsCheckedBeforeLaterExpectations()
+    {
+        // The first expectation fails, so the second (which would pass) never hides it, and the
+        // reported attribute is the first missing one in declaration order.
+        var outcome = await RunAsync(
+            "{\"pk\":{\"S\":\"1\"},\"f\":{\"S\":\"abc\"}}",
+            new[] { ("absent", "null"), ("f", "abc") });
+
+        Assert.Equal(Verdict.Fail, outcome.Verdict);
+        using var doc = JsonDocument.Parse(outcome.Observation!);
+        Assert.Equal("absent", doc.RootElement.GetProperty("missingAttribute").GetProperty("attribute").GetString());
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsupportedKinds))]
+    public async Task UnsupportedType_FailsForExpectedNullAndForExpectedText_AndReportsExactlyTheTypeCode(
+        string attributeJson, string typeCode)
+    {
+        // The step used to render each of these as "null", so expected "null" passed and
+        // expected "x" gave a mismatch with actual "null" and no type.
+        foreach (var expected in s_expectedTexts)
+        {
+            var outcome = await RunAsync("{\"pk\":{\"S\":\"1\"},\"" + Field + "\":" + attributeJson + "}", expected);
+
+            Assert.Equal(Verdict.Fail, outcome.Verdict);
+            using var doc = JsonDocument.Parse(outcome.Observation!);
+            Assert.Equal(s_unsupportedRoot, doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
+            var body = doc.RootElement.GetProperty("unsupportedType");
+            Assert.Equal(s_unsupportedBody,
+                body.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+            Assert.Equal(Field, body.GetProperty("attribute").GetString());
+            Assert.Equal(expected, body.GetProperty("expected").GetString());
+            Assert.Equal(typeCode, body.GetProperty("type").GetString());
+            Assert.False(doc.RootElement.TryGetProperty("actual", out _));
+            Assert.DoesNotContain("secret", outcome.Observation, StringComparison.Ordinal);
+            Assert.DoesNotContain("AQID", outcome.Observation, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task NullAttribute_PassesExpectedNull_AndFailsExpectedText_WithActualNull()
+    {
+        var item = "{\"pk\":{\"S\":\"1\"},\"" + Field + "\":{\"NULL\":true}}";
+
+        var pass = await RunAsync(item, "null");
+        Assert.Equal(Verdict.Pass, pass.Verdict);
+
+        var fail = await RunAsync(item, "x");
+        Assert.Equal(Verdict.Fail, fail.Verdict);
+        Assert.Equal("null", ActualCell(fail));
+    }
+
+    [Fact]
+    public async Task StringAttributeHoldingTheFourCharactersNull_PassesExpectedNull()
+    {
+        // The ambiguity with a NULL attribute is known and not resolved.
+        var outcome = await RunAsync("{\"pk\":{\"S\":\"1\"},\"" + Field + "\":{\"S\":\"null\"}}", "null");
+
+        Assert.Equal(Verdict.Pass, outcome.Verdict);
+    }
+
+    [Fact]
+    public async Task EmptyStringAttribute_PassesExpectedEmptyString()
+    {
+        var outcome = await RunAsync("{\"pk\":{\"S\":\"1\"},\"" + Field + "\":{\"S\":\"\"}}", "");
+
+        Assert.Equal(Verdict.Pass, outcome.Verdict);
     }
 
     [Theory]
@@ -151,10 +259,18 @@ public sealed class DbAssertDynamodbAttributeRenderingTests
         return doc.RootElement.GetProperty("actual").GetString()!;
     }
 
-    private static async Task<StepOutcome> RunAsync(string? itemJson, string expected = "never-matches")
+    private static Task<StepOutcome> RunAsync(string? itemJson, string expected = "never-matches", string field = Field) =>
+        RunAsync(itemJson, new[] { (field, expected) });
+
+    private static async Task<StepOutcome> RunAsync(string? itemJson, (string Field, string Expected)[] expectations)
     {
         await using var peer = new GetItemPeer(itemJson is null ? "{}" : "{\"Item\":" + itemJson + "}");
-        var item = new Dictionary<string, string>(StringComparer.Ordinal) { [Field] = expected };
+        var item = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in expectations)
+        {
+            item[name] = value;
+        }
+
         var model = new DbAssertDynamodbModel("orders", "Orders", "{\"pk\":\"1\"}", new DynamoExpectation(true, item));
         var fragment = new DbAssertDynamodbProvider().Emit(model, new StubCompileContext());
         var assembled = CsxAssembler.Assemble(new[] { (StepId, fragment) });

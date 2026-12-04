@@ -313,7 +313,8 @@ public sealed class DbAssertMongodbProvider
         "    /// Executes a JSON-filter query via MongoDB.Driver, evaluates the count\n" +
         "    /// and/or document-field expectations, and writes a typed StepOutcome into Vars.\n" +
         "    /// Missing connection string = EnvironmentError (§12.1).\n" +
-        "    /// Count or field mismatch = Fail.\n" +
+        "    /// Count or field mismatch = Fail; so is a field the document does not contain,\n" +
+        "    /// and so is no matching document while expect.document is declared.\n" +
         "    /// Successful assertion = Pass.\n" +
         "    /// </summary>\n" +
         "    public static async System.Threading.Tasks.Task ExecuteAsync(\n" +
@@ -407,57 +408,10 @@ public sealed class DbAssertMongodbProvider
         "            MongoDB.Bson.BsonDocument? firstDoc = expectFields.Length > 0\n" +
         "                ? await coll.Find(filterDoc).Limit(1).FirstOrDefaultAsync(ct).ConfigureAwait(false)\n" +
         "                : null;\n" +
-        "            string? failObservation = null;\n" +
-        "            // Evaluate document-field expectations against the first matched document.\n" +
-        "            if (expectFields.Length > 0)\n" +
-        "            {\n" +
-        "                if (firstDoc is not null)\n" +
-        "                {\n" +
-        "                    for (int i = 0; i < expectFields.Length && failObservation is null; i++)\n" +
-        "                    {\n" +
-        "                        var fieldPath = expectFields[i];\n" +
-        "                        var expectedVal = expectValues[i];\n" +
-        "                        string actualVal;\n" +
-        "                        if (firstDoc.Contains(fieldPath))\n" +
-        "                        {\n" +
-        "                            var bsonVal = firstDoc[fieldPath];\n" +
-        "                            actualVal = bsonVal.IsBsonNull\n" +
-        "                                ? \"null\"\n" +
-        "                                : (bsonVal.BsonType == MongoDB.Bson.BsonType.String\n" +
-        "                                    ? bsonVal.AsString\n" +
-        "                                    : bsonVal.ToString() ?? \"null\");\n" +
-        "                        }\n" +
-        "                        else\n" +
-        "                        {\n" +
-        "                            actualVal = \"null\";\n" +
-        "                        }\n" +
-        "                        if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
-        "                        {\n" +
-        "                            failObservation =\n" +
-        "                                \"{\\\"field\\\":\" + System.Text.Json.JsonSerializer.Serialize(fieldPath) +\n" +
-        "                                \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
-        "                                \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
-        "                        }\n" +
-        "                    }\n" +
-        "                }\n" +
-        "                else\n" +
-        "                {\n" +
-        "                    // No document matched at all; report the first field expectation as a mismatch.\n" +
-        "                    failObservation =\n" +
-        "                        \"{\\\"field\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectFields[0]) +\n" +
-        "                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectValues[0]) +\n" +
-        "                        \",\\\"actual\\\":\\\"null\\\"}\";\n" +
-        "                }\n" +
-        "            }\n" +
-        "            // Evaluate count expectation (only if no field mismatch already).\n" +
-        "            if (failObservation is null && expectedCount.HasValue && actualCount != expectedCount.Value)\n" +
-        "            {\n" +
-        "                failObservation =\n" +
-        "                    \"{\\\"count\\\":{\\\"expected\\\":\" +\n" +
-        "                    expectedCount.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) +\n" +
-        "                    \",\\\"actual\\\":\" +\n" +
-        "                    actualCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"}}\";\n" +
-        "            }\n" +
+        "            // The document and count expectations are evaluated by EvaluateExpectations,\n" +
+        "            // which takes the matched document and returns the Fail observation (or null).\n" +
+        "            string? failObservation = EvaluateExpectations(\n" +
+        "                firstDoc, actualCount, expectedCount, expectFields, expectValues);\n" +
         "            if (failObservation is not null)\n" +
         "            {\n" +
         "                verdict = Vouchfx.Engine.Abstractions.Verdict.Fail;\n" +
@@ -495,6 +449,90 @@ public sealed class DbAssertMongodbProvider
         "        }\n" +
         "        vars[outcomeKey] = new Vouchfx.Engine.Abstractions.StepOutcome(\n" +
         "            verdict, sw.ElapsedMilliseconds, observation);\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// Evaluates the document-field and count expectations against the first matched\n" +
+        "    /// document (null when nothing matched) and returns the Fail observation, or null\n" +
+        "    /// when every expectation holds.  ExecuteAsync calls exactly this method.\n" +
+        "    /// A declared document expectation over a filter that matched nothing is reported as\n" +
+        "    /// such, ahead of any count mismatch.  The count is checked only when no field failed.\n" +
+        "    /// </summary>\n" +
+        "    internal static string? EvaluateExpectations(\n" +
+        "        MongoDB.Bson.BsonDocument? firstDoc,\n" +
+        "        long actualCount,\n" +
+        "        long? expectedCount,\n" +
+        "        string[] expectFields,\n" +
+        "        string[] expectValues)\n" +
+        "    {\n" +
+        "        if (expectFields.Length > 0)\n" +
+        "        {\n" +
+        "            if (firstDoc is null)\n" +
+        "            {\n" +
+        "                // No document matched: a field of a document that does not exist is not\n" +
+        "                // a value, so no field is reported with an actual text.\n" +
+        "                return\n" +
+        "                    \"{\\\"noDocument\\\":{\\\"matched\\\":0,\\\"expectedFields\\\":\" +\n" +
+        "                    System.Text.Json.JsonSerializer.Serialize(expectFields) + \"}}\";\n" +
+        "            }\n" +
+        "            for (int i = 0; i < expectFields.Length; i++)\n" +
+        "            {\n" +
+        "                var fieldPath = expectFields[i];\n" +
+        "                var expectedVal = expectValues[i];\n" +
+        "                if (!firstDoc.Contains(fieldPath))\n" +
+        "                {\n" +
+        "                    // A field the document does not contain is never a match, whatever the\n" +
+        "                    // expected text.  Only the field NAMES are listed, never their values.\n" +
+        "                    return\n" +
+        "                        \"{\\\"missingField\\\":{\\\"field\\\":\" + System.Text.Json.JsonSerializer.Serialize(fieldPath) +\n" +
+        "                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "                        \",\\\"documentFields\\\":\" +\n" +
+        "                        System.Text.Json.JsonSerializer.Serialize(new System.Collections.Generic.List<string>(firstDoc.Names)) + \"}}\";\n" +
+        "                }\n" +
+        "                var actualVal = RenderBsonValue(firstDoc[fieldPath]);\n" +
+        "                if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
+        "                {\n" +
+        "                    return\n" +
+        "                        \"{\\\"field\\\":\" + System.Text.Json.JsonSerializer.Serialize(fieldPath) +\n" +
+        "                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "                        \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
+        "                }\n" +
+        "            }\n" +
+        "        }\n" +
+        "        if (expectedCount.HasValue && actualCount != expectedCount.Value)\n" +
+        "        {\n" +
+        "            return\n" +
+        "                \"{\\\"count\\\":{\\\"expected\\\":\" +\n" +
+        "                expectedCount.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) +\n" +
+        "                \",\\\"actual\\\":\" +\n" +
+        "                actualCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"}}\";\n" +
+        "        }\n" +
+        "        return null;\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The compared text of one BSON value: an explicit BSON null is the text null, a string\n" +
+        "    /// is itself, and every other value is the driver's own ToString() taken with the\n" +
+        "    /// invariant culture in force.  The driver writes a BSON Date with the current culture's\n" +
+        "    /// calendar, so the swap keeps the text the Gregorian cultures give on every machine.\n" +
+        "    /// There is no await between the swap and the restore.\n" +
+        "    /// </summary>\n" +
+        "    private static string RenderBsonValue(MongoDB.Bson.BsonValue bsonVal)\n" +
+        "    {\n" +
+        "        if (bsonVal.IsBsonNull)\n" +
+        "            return \"null\";\n" +
+        "        if (bsonVal.BsonType == MongoDB.Bson.BsonType.String)\n" +
+        "            return bsonVal.AsString;\n" +
+        "        var previous = System.Globalization.CultureInfo.CurrentCulture;\n" +
+        "        try\n" +
+        "        {\n" +
+        "            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;\n" +
+        "            return bsonVal.ToString() ?? \"null\";\n" +
+        "        }\n" +
+        "        finally\n" +
+        "        {\n" +
+        "            System.Globalization.CultureInfo.CurrentCulture = previous;\n" +
+        "        }\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>\n" +
@@ -699,11 +737,18 @@ public sealed class DbAssertMongodbProvider
     /// <list type="bullet">
     ///   <item><description><c>{"field":…,"expected":…,"actual":…}</c> — a document-field mismatch.</description></item>
     ///   <item><description><c>{"count":{"expected":…,"actual":…}}</c> — a count mismatch.</description></item>
+    ///   <item><description><c>{"missingField":{"field":…,"expected":…,"documentFields":[…]}}</c> — an
+    ///   expected field the matched document does not contain; the document's field names are listed,
+    ///   never their values.</description></item>
+    ///   <item><description><c>{"noDocument":{"matched":0,"expectedFields":[…]}}</c> —
+    ///   <c>expect.document</c> was declared and the filter matched no document.</description></item>
     /// </list>
     /// </remarks>
     public bool CanRender(JsonElement observation) =>
         TryReadFieldDiff(observation, out _, out _, out _)
-        || TryReadCountDiff(observation, out _, out _);
+        || TryReadCountDiff(observation, out _, out _)
+        || TryReadMissingField(observation, out _, out _, out _)
+        || TryReadNoDocument(observation, out _);
 
     /// <inheritdoc />
     public string? RenderDiff(JsonElement observation)
@@ -716,6 +761,20 @@ public sealed class DbAssertMongodbProvider
         if (TryReadCountDiff(observation, out var expectedCount, out var actualCount))
         {
             return RenderCountTable(expectedCount, actualCount);
+        }
+
+        if (TryReadMissingField(observation, out var missing, out var missingExpected, out var documentFields))
+        {
+            return RenderTable(
+                s_missingFieldHeaders,
+                new[] { missing, missingExpected, "(missing)", documentFields });
+        }
+
+        if (TryReadNoDocument(observation, out var expectedFields))
+        {
+            return RenderTable(
+                s_noDocumentHeaders,
+                new[] { "(no document matched)", expectedFields });
         }
 
         return null;
@@ -748,6 +807,66 @@ public sealed class DbAssertMongodbProvider
         expected = ScalarText(expectedEl);
         actual = ScalarText(actualEl);
         return true;
+    }
+
+    private static readonly string[] s_missingFieldHeaders = { "field", "expected", "actual", "documentFields" };
+
+    private static readonly string[] s_noDocumentHeaders = { "document", "expectedFields" };
+
+    private static bool TryReadMissingField(
+        JsonElement observation,
+        out string field,
+        out string expected,
+        out string documentFields)
+    {
+        field = string.Empty;
+        expected = string.Empty;
+        documentFields = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("missingField", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("field", out var fieldEl)
+            || fieldEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("documentFields", out var namesEl)
+            || namesEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        field = fieldEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        documentFields = JoinNames(namesEl);
+        return true;
+    }
+
+    private static bool TryReadNoDocument(JsonElement observation, out string expectedFields)
+    {
+        expectedFields = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("noDocument", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("expectedFields", out var namesEl)
+            || namesEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        expectedFields = JoinNames(namesEl);
+        return true;
+    }
+
+    private static string JoinNames(JsonElement names)
+    {
+        var parts = new List<string>();
+        foreach (var name in names.EnumerateArray())
+        {
+            parts.Add(ScalarText(name));
+        }
+
+        return string.Join(", ", parts);
     }
 
     private static bool TryReadCountDiff(

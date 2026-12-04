@@ -39,6 +39,7 @@ public sealed class DbAssertDynamodbDockerTests
 
     private const string AppHostAssemblyName = "Vouchfx.Engine.Orchestration.Tests";
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(120);
+    private static readonly string[] s_seededAttributeNames = { "orderId", "quantity", "status" };
     private const string DepName = "testdynamo";
     private const string TableName = "Orders";
 
@@ -160,6 +161,52 @@ public sealed class DbAssertDynamodbDockerTests
             client?.Dispose();
         }
     }
+
+    /// <summary>
+    /// Writes one item whose three <c>N</c> attributes carry the number text an author might
+    /// write (trailing zeros, an exponent), through the real service API, so the tests below
+    /// compare what the service hands back rather than hand-written wire text.
+    /// </summary>
+    private static async Task PutNumbersAsync(string connStr)
+    {
+        var (serviceUrl, accessKey, secretKey) = ParseConnectionString(connStr);
+        using var client = new AmazonDynamoDBClient(
+            new BasicAWSCredentials(accessKey, secretKey),
+            new AmazonDynamoDBConfig { ServiceURL = serviceUrl });
+        await client.PutItemAsync(new PutItemRequest
+        {
+            TableName = TableName,
+            Item = new Dictionary<string, AttributeValue>(StringComparer.Ordinal)
+            {
+                ["orderId"] = new AttributeValue { S = "numbers" },
+                ["fixed"] = new AttributeValue { N = "12.3400" },
+                ["exponent"] = new AttributeValue { N = "1E+3" },
+                ["trailing"] = new AttributeValue { N = "42.50" },
+            },
+        }).ConfigureAwait(false);
+    }
+
+    private static DbAssertDynamodbModel ItemModel(string orderId, params (string Attribute, string Expected)[] expectations)
+    {
+        var item = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (attribute, expected) in expectations)
+        {
+            item[attribute] = expected;
+        }
+
+        return new DbAssertDynamodbModel(
+            Target: DepName,
+            Table: TableName,
+            Key: "{\"orderId\":\"" + orderId + "\"}",
+            Expect: new DynamoExpectation(Exists: true, Item: item));
+    }
+
+    private static async Task<StepOutcome> RunItemStepAsync(
+        string connStr, string stepId, DbAssertDynamodbModel model) =>
+        await RunStepAsync(model, stepId, new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            [VarKeys.Connection(DepName)] = connStr,
+        });
 
     private static async Task<StepOutcome> RunStepAsync(
         DbAssertDynamodbModel model,
@@ -371,5 +418,70 @@ public sealed class DbAssertDynamodbDockerTests
 
         _output.WriteLine($"Verdict: {outcome.Verdict}, Observation: {outcome.Observation}");
         Assert.Equal(Verdict.Pass, outcome.Verdict);
+    }
+
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_MissingAttribute_FailsForExpectedNullAndForExpectedText()
+    {
+        await using var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+
+        var connStr = suite.DiscoveredServices[DepName] as string;
+        Assert.False(string.IsNullOrWhiteSpace(connStr));
+        await SeedAsync(connStr!);
+
+        foreach (var expected in new[] { "null", "SHIPPED" })
+        {
+            // "statuz" is a misspelling of the seeded "status" attribute.
+            var outcome = await RunItemStepAsync(
+                connStr!, "assert-dynamo-missing-attr", ItemModel("1", ("statuz", expected)));
+
+            _output.WriteLine($"expected '{expected}': {outcome.Verdict}, {outcome.Observation}");
+            Assert.Equal(Verdict.Fail, outcome.Verdict);
+            Assert.Contains("\"missingAttribute\"", outcome.Observation, StringComparison.Ordinal);
+            Assert.Contains("statuz", outcome.Observation, StringComparison.Ordinal);
+            using var doc = System.Text.Json.JsonDocument.Parse(outcome.Observation!);
+            var names = doc.RootElement.GetProperty("missingAttribute").GetProperty("itemAttributes")
+                .EnumerateArray().Select(e => e.GetString()).ToArray();
+            Assert.Equal(s_seededAttributeNames, names);
+            if (expected == "null")
+            {
+                // The seeded value never appears; with another expected text that text is echoed.
+                Assert.DoesNotContain("SHIPPED", outcome.Observation, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Execute_NumberAttributes_CompareInTheServicesNormalisedForm()
+    {
+        await using var suite = await SuiteTopology.StartAsync(
+            environment: BuildEnv(),
+            appHostAssemblyName: AppHostAssemblyName,
+            startupTimeout: StartupTimeout);
+
+        var connStr = suite.DiscoveredServices[DepName] as string;
+        Assert.False(string.IsNullOrWhiteSpace(connStr));
+        await SeedAsync(connStr!);
+        await PutNumbersAsync(connStr!);
+
+        // 12.3400 -> 12.34, 1E+3 -> 1000, 42.50 -> 42.5: the service stores the normalised form.
+        var normalised = await RunItemStepAsync(
+            connStr!, "assert-dynamo-number-normalised",
+            ItemModel("numbers", ("fixed", "12.34"), ("exponent", "1000"), ("trailing", "42.5")));
+        _output.WriteLine($"normalised: {normalised.Verdict}, {normalised.Observation}");
+        Assert.Equal(Verdict.Pass, normalised.Verdict);
+
+        // The text that was written is not what the service returns, so it does not match.
+        var written = await RunItemStepAsync(
+            connStr!, "assert-dynamo-number-written", ItemModel("numbers", ("fixed", "12.3400")));
+        _output.WriteLine($"written: {written.Verdict}, {written.Observation}");
+        Assert.Equal(Verdict.Fail, written.Verdict);
+        using var writtenDoc = System.Text.Json.JsonDocument.Parse(written.Observation!);
+        Assert.Equal("12.34", writtenDoc.RootElement.GetProperty("actual").GetString());
     }
 }

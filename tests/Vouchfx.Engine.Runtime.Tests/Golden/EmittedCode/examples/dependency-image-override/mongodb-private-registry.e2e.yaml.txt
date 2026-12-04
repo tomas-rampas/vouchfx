@@ -172,7 +172,7 @@ MongoDB.Driver
 MongoDB.Bson
 Vouchfx.Engine.Abstractions
 @@@@ step 3 helpers
-DbAssertMongodb_Helpers sha256=e7c6963caa4e348da77aaa792c476e04ded3a2f756957989f4ceb2a1a3606264
+DbAssertMongodb_Helpers sha256=9ae788d9f7fa9545890d029566cc0c752d04a9b8a9626e332bb1ae489e87292c
 Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d
 @@@@ step 3 statement-block
 {
@@ -203,7 +203,7 @@ using MongoDB.Bson;
 // [helper Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d: body elided, recorded by name and hash]
 // [helper Secret_Helpers sha256=ae0097688f9bbcc829b0d3f6c38b03361f017fd187b1aaf9e6509fc16ab9d7c1: body elided, recorded by name and hash]
 // [helper HttpTls_Helpers sha256=00b1396228dc9f9f2422fc5f1b20bf41ff666b54258cfc5c6d750d01ce6e1d5c: body elided, recorded by name and hash]
-// [helper DbAssertMongodb_Helpers sha256=e7c6963caa4e348da77aaa792c476e04ded3a2f756957989f4ceb2a1a3606264: body elided, recorded by name and hash]
+// [helper DbAssertMongodb_Helpers sha256=9ae788d9f7fa9545890d029566cc0c752d04a9b8a9626e332bb1ae489e87292c: body elided, recorded by name and hash]
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
