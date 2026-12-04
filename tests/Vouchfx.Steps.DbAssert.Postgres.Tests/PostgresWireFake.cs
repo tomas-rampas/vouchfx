@@ -3,7 +3,8 @@
 //
 // What it is: enough of the protocol for Npgsql 8 to open a connection with
 // "Server Compatibility Mode=NoTypeLoading" (which skips the pg_type catalogue query), send one
-// unprepared query (Parse/Bind/Describe/Execute/Sync) and read ONE row of binary-format values
+// unprepared query (Parse/Bind/Describe/Execute/Sync) and read ONE row (or, when the test asks for
+// it, a chosen number of copies of that row, zero included) of binary-format values
 // that the test supplies, encoded exactly as PostgreSQL's binary send functions do. It performs
 // no authentication, speaks no TLS (an SSLRequest is refused with 'N') and does not parse SQL:
 // the query text is the key into the canned result.
@@ -18,8 +19,13 @@ using System.Text;
 
 namespace Vouchfx.Steps.DbAssert.Postgres.Tests;
 
-/// <summary>One result column: name, type OID, and the binary value (<see langword="null"/> is SQL NULL).</summary>
-internal sealed record FakeColumn(string Name, uint TypeOid, byte[]? Value);
+/// <summary>
+/// One result column: name, type OID, the binary value (<see langword="null"/> is SQL NULL) and the
+/// type modifier sent in RowDescription (-1, none, unless the column is declared with a precision;
+/// timestamp, timestamptz, time and timetz carry the precision itself, numeric carries
+/// <c>((precision &lt;&lt; 16) | scale) + 4</c>).
+/// </summary>
+internal sealed record FakeColumn(string Name, uint TypeOid, byte[]? Value, int TypeModifier = -1);
 
 /// <summary>Loopback PostgreSQL wire-protocol server returning canned single-row results.</summary>
 internal sealed class PostgresWireFake : IDisposable
@@ -29,10 +35,22 @@ internal sealed class PostgresWireFake : IDisposable
     private readonly Task _acceptLoop;
     private readonly ConcurrentQueue<Task> _connections = new();
     private readonly Func<string, IReadOnlyList<FakeColumn>?> _results;
+    private readonly Func<string, int> _rowCount;
 
+    /// <summary>Starts the fake; every known query returns exactly one row.</summary>
     public PostgresWireFake(Func<string, IReadOnlyList<FakeColumn>?> results)
+        : this(results, _ => 1)
+    {
+    }
+
+    /// <summary>
+    /// Starts the fake; <paramref name="rowCount"/> says how many copies of the canned row a known
+    /// query returns (0 gives a result with its columns described and no row).
+    /// </summary>
+    public PostgresWireFake(Func<string, IReadOnlyList<FakeColumn>?> results, Func<string, int> rowCount)
     {
         _results = results;
+        _rowCount = rowCount;
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -185,8 +203,15 @@ internal sealed class PostgresWireFake : IDisposable
                         await stream.WriteAsync(RowDescription(columns!), ct).ConfigureAwait(false);
                         break;
                     case 'E' when !failed:
-                        await stream.WriteAsync(DataRow(columns!), ct).ConfigureAwait(false);
-                        await stream.WriteAsync(Message('C', CString("SELECT 1")), ct).ConfigureAwait(false);
+                        var rows = _rowCount(query!);
+                        for (var r = 0; r < rows; r++)
+                        {
+                            await stream.WriteAsync(DataRow(columns!), ct).ConfigureAwait(false);
+                        }
+
+                        await stream.WriteAsync(
+                            Message('C', CString("SELECT " + rows.ToString(System.Globalization.CultureInfo.InvariantCulture))), ct)
+                            .ConfigureAwait(false);
                         break;
                     case 'C' when !failed:
                         await stream.WriteAsync(Message('3'), ct).ConfigureAwait(false);
@@ -266,7 +291,7 @@ internal sealed class PostgresWireFake : IDisposable
             parts.Add(Int16(0)); // column attribute number
             parts.Add(Int32((int)column.TypeOid));
             parts.Add(Int16(-1)); // type size
-            parts.Add(Int32(-1)); // type modifier
+            parts.Add(Int32(column.TypeModifier)); // type modifier
             parts.Add(Int16(1)); // binary
         }
 
@@ -385,6 +410,9 @@ internal static class PgBinary
     public const uint OidBytea = 17;
     public const uint OidInt4 = 23;
     public const uint OidJson = 114;
+    public const uint OidFloat4 = 700;
+    public const uint OidFloat8 = 701;
+    public const uint OidMoney = 790;
     public const uint OidInt4Array = 1007;
     public const uint OidDate = 1082;
     public const uint OidTime = 1083;
@@ -395,6 +423,15 @@ internal static class PgBinary
     public const uint OidNumeric = 1700;
     public const uint OidUuid = 2950;
     public const uint OidJsonb = 3802;
+    public const uint OidInt4Range = 3904;
+    public const uint OidNumRange = 3906;
+    public const uint OidTsRange = 3908;
+    public const uint OidTsTzRange = 3910;
+    public const uint OidDateRange = 3912;
+    public const uint OidInt8Range = 3926;
+
+    /// <summary>The range flag the binary format uses for a lower bound that is inclusive (the only flag a row here sets).</summary>
+    public const byte RangeLowerInclusive = 2;
 
     private static readonly DateTime s_epoch = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
@@ -413,6 +450,25 @@ internal static class PgBinary
         Int64(microseconds).Concat(Int32(days)).Concat(Int32(months)).ToArray();
 
     public static byte[] Boolean(bool value) => new[] { value ? (byte)1 : (byte)0 };
+
+    public static byte[] Int4(int value) => Int32(value);
+
+    public static byte[] Float4(float value)
+    {
+        var buffer = new byte[4];
+        BinaryPrimitives.WriteSingleBigEndian(buffer, value);
+        return buffer;
+    }
+
+    public static byte[] Float8(double value)
+    {
+        var buffer = new byte[8];
+        BinaryPrimitives.WriteDoubleBigEndian(buffer, value);
+        return buffer;
+    }
+
+    /// <summary>money: a 64-bit count of the currency's smallest unit (cents with the default two fractional digits).</summary>
+    public static byte[] Money(long cents) => Int64(cents);
 
     public static byte[] Uuid(Guid value)
     {
@@ -475,6 +531,29 @@ internal static class PgBinary
         parts.AddRange(digits.Select(Int16));
         return parts.SelectMany(p => p).ToArray();
     }
+
+    /// <summary>
+    /// A range: the flags byte, then each bound that is given as a 4-byte length and the element's
+    /// binary value. Both bounds are written when given and a null bound writes nothing, so pass
+    /// both bounds: an infinite or empty range would also need its flag, which is not supported.
+    /// </summary>
+    public static byte[] Range(byte flags, byte[]? lower, byte[]? upper)
+    {
+        var parts = new List<byte[]> { new[] { flags } };
+        foreach (var bound in new[] { lower, upper })
+        {
+            if (bound != null)
+            {
+                parts.Add(Int32(bound.Length));
+                parts.Add(bound);
+            }
+        }
+
+        return parts.SelectMany(p => p).ToArray();
+    }
+
+    /// <summary>int8 as the server sends it.</summary>
+    public static byte[] Int8(long value) => Int64(value);
 
     /// <summary>A one-dimensional int4[] with no NULL elements and lower bound 1.</summary>
     public static byte[] Int4Array(params int[] values)

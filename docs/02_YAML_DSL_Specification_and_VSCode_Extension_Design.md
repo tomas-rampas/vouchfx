@@ -139,6 +139,22 @@ would otherwise load: for example, `a: &k [1]` followed by `{ ? *k : v }`, an al
 mapping used as a key, or an alias to an anchored sequence nested in a key written out inline
 (`{ ? [ *k ] : v }`).
 
+**A document that nests more than 64 collections is refused before it is loaded.** Sequences and
+mappings, written in block or flow style, count alike, and the count starts again at each document
+of a stream. The collection that would be the 65th open at once is refused at parse time, whether
+or not it has content, with a YAML parse error that states the limit and names the line and column
+of that collection. This applies to suite files, Compose configuration files and the Compose
+manifests they reference. The loader and the schema validator recurse once for each nested
+collection, so a document nested tens of thousands of levels deep (a file of nothing but `[` is
+enough, and fits well under the 1 MiB document limit) would end the process with a stack overflow,
+which cannot be caught. The check runs before either of them and stops at the first collection past
+the limit, so the time a refusal takes depends on the text before that collection and not on what
+follows it. Aliases are not followed when counting: the limit is on the nesting as written. For a
+suite file, 64 is the ceiling at which the text is read, not a depth a suite can use: schema
+validation separately refuses a suite in which any value, a collection or a scalar, sits inside 50
+or more nested collections, with its own message and no line or column. For a Compose file, 64 is
+the limit.
+
 ### 3.1 The metadata section
 
 The metadata section carries information about the test rather than instructions to the engine. Its fields feed reporting dashboards and let the runner select a subset of tests — for example, only those tagged as a smoke test, or only those owned by a particular team. None of it affects execution.
@@ -689,7 +705,7 @@ A merge key whose value is not a mapping or a sequence of mappings, a tag a body
 
 #### `http.rest` — references in a structured body
 
-In a `body` written as a YAML mapping or sequence, `{placeholder}` and `${secret:…}` references are found and resolved in each JSON string on its own: every member name and every string value. A reference is read exactly as written, so `${secret:vault/kv/a+b#f}` requests the Vault path `kv/a+b` and the field `f`, the same reference a header or a scalar body would request, and it is recorded under the same hash in the reproducibility envelope. Each resolved value is written into its string as JSON text, so a value holding a quote, a backslash or a line break is escaped and the body keeps the structure written in the suite. Resolved values are written with the same escaping as the rest of the converted body, so a non-ASCII character and `+`, `<`, `>`, `&` and `'` arrive as `\u` escapes; the JSON means the same, but a service that signs, hashes or compares the body's bytes sees them escaped. A string that holds only a reference is still sent as a JSON string, even when the value reads as a number, and numbers, booleans and null beside it are sent unchanged. A structured body with no reference is sent exactly as before.
+In a `body` written as a YAML mapping or sequence, `{placeholder}` and `${secret:…}` references are found and resolved in each JSON string on its own: every member name and every string value. A reference is read exactly as written, so `${secret:vault/kv/a+b#f}` requests the Vault path `kv/a+b` and the field `f`, the same reference a header or a scalar body would request, and it is recorded under the same hash in the reproducibility envelope. Each resolved value is written into its string as JSON text, so a value holding a quote, a backslash or a line break is escaped and the body keeps the structure written in the suite. Resolved values are written with the same escaping as the rest of the converted body, so a non-ASCII character, DEL (U+007F), and `+`, `<`, `>`, `&`, `'`, `"` and the backtick arrive as `\u` escapes, a backslash arrives as `\\`, and a control character below U+0020 arrives as `\n`, `\r`, `\t`, `\b`, `\f` or a `\u` escape; the JSON means the same, but a service that signs, hashes or compares the body's bytes sees them escaped. A string that holds only a reference is still sent as a JSON string, even when the value reads as a number, and numbers, booleans and null beside it are sent unchanged. A structured body with no reference is sent exactly as before.
 
 A reference never spans two strings. Each string is checked on its own before anything runs, with the rule a header value gets: a `${secret:` that is not closed by `}` before the end of its string is a malformed reference, and the suite is refused, exactly as the same text in a header is. That holds wherever the string stands (the only member, the last, nested, or followed by others) and when another string would have completed it: `'a${secret:env/': 'X}'` is refused, because its member name holds an unclosed reference, even though the two strings joined would read as one. A closed reference that is malformed or names an unknown source is refused in the same way.
 
@@ -1028,33 +1044,116 @@ The example below uses `db-assert.postgres`. It takes a SQL string with a parame
       billing_account_id: "{billingAccountId}"
 ```
 
-#### `db-assert.postgres` — how a row is compared
+**What `expect.row` checks in the relational providers.** In `db-assert.postgres`, `db-assert.mysql` and `db-assert.sqlserver`, `expect.row` compares the first row the query returns, column by column, as text; a column that holds SQL NULL compares as the text `null`. Three situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
 
-`expect.row` is compared against the **first row only**. `expect.rowCount` still counts every row. Each expected column is read with Npgsql's non-generic indexer and compared, ordinally, with the text of that value: `ToString()` under the **process culture** of the `vouchfx` process. SQL `NULL`, a null result and any exception from the read — a column name that is not in the result included — all become the four characters `null`. The spelling `NULL` does not match. A misspelt column therefore passes `column: "null"` and, when a real value was expected, fails with `actual` `null`, which looks the same as SQL `NULL`.
+- **The query returns no row.** The step fails and reports that no row was returned. This holds whether or not `rowCount` is declared, `rowCount: 0` included: a step that expects a row's values cannot be satisfied by an empty result. To assert that a query returns nothing, declare `rowCount: 0` and no `row`.
+- **A column named in `expect.row` is not in the result.** The step fails, names the column and lists the columns the result does contain. Whether two names match is decided by the database driver's own lookup.
+- **The driver cannot read the value, or it cannot be rendered as text.** The step fails and names the column and the type of the exception. Known cases: a PostgreSQL `interval` with a months part, which the driver cannot return; a MySQL zero date (`0000-00-00`), which the driver refuses under its default settings; and a SQL Server `geography` column, which the driver cannot read without an assembly the engine does not ship, even when the column holds NULL. In each case convert the column to text in the query (`SELECT my_interval::text AS my_interval` in PostgreSQL, `CAST(… AS CHAR)` in MySQL, `my_column.ToString()` in SQL Server) and compare the text.
 
-The driver is Npgsql 8.0.9. The text below is what that driver returns for a value read this way, measured under the invariant culture. Invariant-culture dates are month/day/year, so 5 January 2024 is `01/05/2024`, not `05/01/2024`. It is today's behaviour. A later driver major is not expected to keep it: Npgsql 10 reads `date` and `time` as `DateOnly` and `TimeOnly`, which changes the text. These are the spellings an `expect.row` must use; PostgreSQL's own text (`2024-01-05`, `true`, `\xdeadbeef`) does not match.
+`db-assert.sqlserver` and `db-assert.mysql` have a fourth such failure: a column named in `expect.row` whose value the driver returns as a byte array fails the step, whatever text is expected. It is described under the text each of those providers compares, below.
 
-| Value in the column | Text compared |
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the row exists and never passes on a misspelt column. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed.
+
+**The text `db-assert.postgres` compares.** The text of a value does not depend on the culture or the time zone of the machine that runs the suite. Dates, times and `numeric` values are written the way PostgreSQL itself writes them in its ISO style, which is what `psql` prints and what `(<expression>)::text` returns in a session with `DateStyle = 'ISO'` and `TimeZone = 'UTC'`:
+
+| Query | Compared text |
 |---|---|
-| `date` `2024-01-05` | `01/05/2024 00:00:00` |
-| `time` `13:45:30.123456` | `13:45:30.1234560` |
-| `timetz` `13:45:30.123456+02` | `01/02/0001 13:45:30 +02:00` |
-| `timestamp` `2024-01-05 13:45:30.123456` | `01/05/2024 13:45:30` |
-| `timestamptz` `2024-01-05 13:45:30.123456+02` | `01/05/2024 11:45:30` |
-| `interval` `1 day 02:03:04.5` | `1.02:03:04.5000000` |
-| `interval` `1 mon 2 days 03:04:05` | `null` (the read throws; indistinguishable from SQL `NULL`) |
-| `numeric` `12.3400` | `12.3400` |
-| `boolean` `true` | `True` |
-| `uuid` | the lowercase guid |
-| `bytea`, `integer[]` | `System.Byte[]`, `System.Int32[]` (the contents are never compared) |
-| `json` | the text as stored, spacing included |
-| `jsonb` | PostgreSQL's canonical JSON text |
+| `'2024-01-05'::date` | `2024-01-05` |
+| `'1969-12-31'::date` | `1969-12-31` |
+| `'00:00:00'::time` | `00:00:00` |
+| `'13:45:30.123456'::time` | `13:45:30.123456` |
+| `'00:00:00+00'::timetz` | `00:00:00+00` |
+| `'13:45:30.123456+02'::timetz` | `13:45:30.123456+02` |
+| `'2024-01-05 00:00:00'::timestamp` | `2024-01-05 00:00:00` |
+| `'2024-01-05 13:45:30.123456'::timestamp` | `2024-01-05 13:45:30.123456` |
+| `'1969-12-31 23:59:59'::timestamp` | `1969-12-31 23:59:59` |
+| `'2024-01-05 00:00:00+00'::timestamptz` | `2024-01-05 00:00:00+00` |
+| `'2024-01-05 13:45:30.123456+02'::timestamptz` | `2024-01-05 11:45:30.123456+00` |
+| `12.3400::numeric` | `12.3400` |
+| `'-0.5000'::numeric` | `-0.5000` |
 
-`date`, `timestamp`, `timestamptz`, `timetz` and `numeric` follow the process culture, so the same suite can pass on one machine and fail on another. Under `en-US`, the date above is `1/5/2024 12:00:00 AM`; under `en-GB`, `05/01/2024 00:00:00`; under `cs-CZ`, `05.01.2024 0:00:00`, and `12.3400` becomes `12,3400`. Fractional seconds on `timestamp`, `timestamptz` and `timetz` are dropped, so two timestamps that differ only after the whole second compare equal. `timetz` is a `DateTimeOffset` on 1 January of year 1, so the date in the text is not the date you stored. The process time zone does not change any of this text.
+The rules behind the table:
 
-The provider sets no session time zone. On the `postgres:18.3` image the managed dependency uses, a connection with no `Timezone` keyword reports `Etc/UTC`. An offset-less `timestamptz` literal is interpreted in the session zone and then compared as the UTC instant; a `timestamp` is not. A `timetz` literal written with a date and no offset takes that zone's offset for that date, including daylight-saving time.
+- **Fractional seconds** are written only when they are not zero, with one to six digits and trailing zeros removed: `'13:45:30.500000'::time` compares as `13:45:30.5`, and `'2024-01-05 13:45:30.000000'::timestamp` as `2024-01-05 13:45:30`. Two values that differ only in microseconds compare as different text.
+- **A zone offset** is written `+HH`, or `+HH:MM` when its minutes are not zero, always with its sign: `'13:45:30+05:30'::timetz` compares as `13:45:30+05:30` and `'13:45:30-03'::timetz` as `13:45:30-03`. A `time with time zone` value has no date part.
+- **`timestamp with time zone` is always expressed in UTC** and ends `+00`: `'2024-01-05 13:45:30+05:30'::timestamptz` compares as `2024-01-05 08:15:30+00`.
+- **`numeric`** keeps every decimal place of its scale, with a full stop as the decimal separator and no group separators.
+- **A column declared with a precision or scale** (`timestamp(3)`, `time(2)`, `numeric(10,2)`) follows the same rules; its text carries the digits the column stores (`'2024-01-05 13:45:30.123'::timestamp(3)` compares as `2024-01-05 13:45:30.123`, `12.5::numeric(10,2)` as `12.50`).
 
-To compare a spelling you choose, project the column to text in the query (`to_char`, `encode(col, 'hex')`) so Npgsql reads a string. The [troubleshooting guide](troubleshooting.md#postgresql-a-row-assertion-fails-or-passes-for-the-wrong-value) walks the failures this produces. Transport security is a separate question: a `postgres` dependency still cannot carry a `security:` block, and the connection string Aspire 13.4.6 builds has no `SSL Mode`. See the [security matrix](security-matrix.md#postgresql-and-the-driver-default).
+Three values do not compare as the text the server writes, because the driver hands them over as ordinary values: `infinity` in a `date`, `timestamp` or `timestamptz` column compares as the last representable moment (`9999-12-31`, `9999-12-31 23:59:59.999999`, and `9999-12-31 23:59:59.999999+00` with a time zone) and `-infinity` as the first (`0001-01-01`, `0001-01-01 00:00:00`, and `0001-01-01 00:00:00+00` with a time zone); and `24:00:00` in a `time with time zone` column compares as `00:00:00` with its offset (`'24:00:00+05'::timetz` compares as `00:00:00+05`). Cast such a column to text in the query to compare the server's own spelling.
+
+Some values of these types cannot be read by the driver at all, and fail as unreadable values in the way described above: a `numeric` with more than 28 decimal places or more than about 29 significant digits, and the `numeric` values `NaN`, `Infinity` and `-Infinity`; a date or timestamp before the year 1 (`BC`); and a `time with time zone` whose offset has seconds or lies beyond 14 hours. Cast these to text in the query as well.
+
+Every other type also compares the same text on every machine, though not always the text `psql` prints. `boolean` compares as `True` or `False`; `uuid`, `json`, `jsonb`, text and integer values compare as their own text; floating-point values use a full stop and an ASCII minus sign (`'-1.5'::float8` compares as `-1.5`) and, for very large and very small values, .NET's exponent form (`1E+20`), which starts at different sizes from `psql`'s (`1e15::float8` compares as `1000000000000000`); `money` compares as a plain decimal with no currency symbol and no group separators (`-1234.56`); an `interval` of days and smaller units compares in the form `1.02:03:04.5000000`: a leading minus sign when negative, the number of days and a full stop only when there are whole days, then the time, then seven fractional digits when the fraction is not zero (`'0'::interval` compares as `00:00:00`). A range compares as its brackets around the text of its bounds: an integer or `numeric` range as PostgreSQL writes it (`[-10,-5)`, `[1.5,2.5)`), but a date or timestamp range with its bounds in .NET's invariant form, month first and without fractional seconds (`'[2024-01-05,2024-01-07)'::daterange` compares as `[01/05/2024 00:00:00,01/07/2024 00:00:00)`), a `tstzrange` in UTC and without an offset; cast a date or timestamp range to text in the query to compare PostgreSQL's spelling. `bytea` and array columns do not compare their content: cast them to text in the query. To compare a value in any other spelling, convert it in the query (`to_char(created_at, 'DD Mon YYYY') AS created`) and expect that text.
+
+When a comparison of a `date`, `time`, `timetz`, `timestamp`, `timestamptz` or `numeric` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint.
+
+**The text `db-assert.sqlserver` compares.** The text of a value depends on the value alone, not on the culture or the time zone of the machine that runs the suite. Dates, times, `datetimeoffset` and decimal values are written as follows:
+
+| Query | Compared text |
+|---|---|
+| `CAST('2024-01-05' AS date)` | `2024-01-05` |
+| `CAST('13:45:30' AS time(7))` | `13:45:30` |
+| `CAST('13:45:30.5' AS time(7))` | `13:45:30.5` |
+| `CAST('13:45:30.1234567' AS time(7))` | `13:45:30.1234567` |
+| `CAST('2024-01-05 00:00:00' AS datetime)` | `2024-01-05 00:00:00` |
+| `CAST('2024-01-05 13:45:30.123' AS datetime)` | `2024-01-05 13:45:30.123` |
+| `CAST('2024-01-05 13:45:00' AS smalldatetime)` | `2024-01-05 13:45:00` |
+| `CAST('2024-01-05 13:45:30.5' AS datetime2(7))` | `2024-01-05 13:45:30.5` |
+| `CAST('2024-01-05 13:45:30.1234567' AS datetime2(7))` | `2024-01-05 13:45:30.1234567` |
+| `CAST('2024-01-05 13:45:30.1234567 +02:00' AS datetimeoffset(7))` | `2024-01-05 13:45:30.1234567 +02:00` |
+| `CAST('2024-01-05 13:45:30 -05:30' AS datetimeoffset(7))` | `2024-01-05 13:45:30 -05:30` |
+| `CAST('2024-01-05 13:45:30 +00:00' AS datetimeoffset(7))` | `2024-01-05 13:45:30 +00:00` |
+| `CAST(12.34 AS decimal(10,4))` | `12.3400` |
+| `CAST(-0.5 AS numeric(10,4))` | `-0.5000` |
+| `CAST(12.34 AS money)` | `12.3400` |
+| `CAST(12.34 AS smallmoney)` | `12.3400` |
+
+The rules behind the table:
+
+- **Fractional seconds** are written only when they are not zero, with one to seven digits and trailing zeros removed. Two values that differ only in their fractional seconds compare as different text.
+- **The text is the text of the stored value.** A `datetime` stores about three milliseconds of precision and a `smalldatetime` whole minutes, so `CAST('2024-01-05 13:45:30.127' AS datetime)` compares as `2024-01-05 13:45:30.127`, and `CAST('2024-01-05 13:45:30.120' AS datetime)` as `2024-01-05 13:45:30.12`.
+- **A `datetimeoffset`** keeps the offset it stores and ends with a space and that offset as `+HH:MM` or `-HH:MM`; a zero offset is `+00:00`. It is never converted to UTC or to the local zone. This differs from PostgreSQL `timestamptz`, because SQL Server stores the offset and PostgreSQL does not.
+- **Decimal values** (`decimal`, `numeric`, `money` and `smallmoney`) keep every digit of their scale, with a full stop as the decimal separator, a leading ASCII minus sign when negative and no group separators. A value with more digits than the driver's decimal type holds (28 or 29 in all) is the exception: the driver drops trailing zeros of the scale until the value fits, so fewer places are written. This happens for every column declared with a scale above 28 (`CAST(1.5 AS decimal(38,30))` compares as `1.5000000000000000000000000000`, with 28 places, and `CAST(12.5 AS decimal(38,30))` with 26), and it can happen for a very large value in a column whose precision is above 28. Convert such a column to text in the query to compare its full scale.
+- **The server's padded text is not used.** The declared precision of a column is not used, so a `datetime2(7)` holding `13:45:30.5` compares as `2024-01-05 13:45:30.5`, not as `2024-01-05 13:45:30.5000000`. To compare the padded form, convert the value in the query, for example with `CONVERT(varchar(30), created_at, 121)`, and expect that text.
+
+Every other type also compares the same text on every machine. `float` and `real` use .NET's invariant shortest round-trip text, with a full stop and an ASCII minus sign (`1234567.891`, `1234.5`, `-1.5`); integers use an ASCII minus sign (`-5`); `bit` compares as `True` or `False`; `uniqueidentifier` compares as lower-case hyphenated text (`6f9619ff-8b86-d011-b42d-00c04fc964ff`); and `xml` and character types compare as their own text, so a `char(5)` holding `abc` keeps its padding (`abc  `). A `sql_variant` column is rendered from the value the driver returns, by the rules of that value's own type: a `datetimeoffset` or a `time` held in a `sql_variant` compares as it does in a column of that type (`2024-01-05 13:45:30.5 +02:00`, `13:45:30.5`). The driver returns a `date` held in a `sql_variant` as a date-and-time value, so it compares as `2024-01-05 00:00:00`.
+
+When a comparison of a `date`, `time`, `datetime`, `smalldatetime`, `datetime2`, `datetimeoffset`, `decimal`, `numeric`, `money` or `smallmoney` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint: expected `12.34` against an actual `12.3400` is such a case, because `12.34` is the form of a value with two decimal places. Text with trailing zeros in its fractional seconds is not in the form. There is no hint for a NULL value, nor for `bit`, floating-point or `sql_variant` columns. To compare a value in any other spelling, convert it in the query (for example `FORMAT(...)`) and expect that text.
+
+**Binary columns.** A column named in `expect.row` whose value the driver returns as a byte array (`binary`, `varbinary`, `image`, `timestamp` or `rowversion`, and a `sql_variant` that holds a binary value, whose reported type name is `sql_variant`) fails the step, whatever text is expected. The failure names the column and the driver's type name for it. Such a column used to compare as the text `System.Byte[]`, so its content was never compared. A column of such a type that holds SQL NULL still passes `null`, and a binary column that `expect.row` does not name is unaffected. Convert the column to text in the query and compare that text, for example `CONVERT(varchar(max), my_column, 2) AS my_column` for hexadecimal. Under `verifyMode: RETRY` this is a failed attempt like any other.
+
+**The text `db-assert.mysql` compares.** The text of a value depends on the value alone, not on the culture of the machine that runs the suite. Dates, times and `DECIMAL` values are written as follows:
+
+| Query or column | Compared text |
+|---|---|
+| `CAST('2024-01-05' AS DATE)` | `2024-01-05` |
+| `CAST('2024-01-05 13:45:30' AS DATETIME)` | `2024-01-05 13:45:30` |
+| `CAST('2024-01-05 13:45:30.123456' AS DATETIME(6))` | `2024-01-05 13:45:30.123456` |
+| `CAST('2024-01-05 13:45:30.120000' AS DATETIME(6))` | `2024-01-05 13:45:30.12` |
+| a `TIMESTAMP(6)` column holding `2024-01-05 13:45:30.123456`, on a server whose time zone is UTC | `2024-01-05 13:45:30.123456` |
+| a `TIMESTAMP` column holding `2024-01-05 13:45:30`, on a server whose time zone is UTC | `2024-01-05 13:45:30` |
+| `CAST('13:45:30' AS TIME)` | `13:45:30` |
+| `CAST('13:45:30.120000' AS TIME(6))` | `13:45:30.12` |
+| `CAST('-01:30:00' AS TIME)` | `-01:30:00` |
+| `CAST('25:00:00' AS TIME)` | `25:00:00` |
+| `CAST('-838:59:59' AS TIME)` | `-838:59:59` |
+| `CAST(12.34 AS DECIMAL(10,4))` | `12.3400` |
+| `CAST(-0.5 AS DECIMAL(10,4))` | `-0.5000` |
+
+The rules behind the table:
+
+- **Fractional seconds** are written only when they are not zero, with one to six digits and trailing zeros removed. Two values that differ only in their fractional seconds compare as different text.
+- **A `TIME` value** is written with the sign and hours MySQL writes: an optional minus sign, then hours of at least two digits that are not limited to 23, minutes and seconds. `CAST('-00:00:01.5' AS TIME(6))` compares as `-00:00:01.5`, and `CAST('00:00:00' AS TIME)` as `00:00:00`.
+- **`DECIMAL`** keeps every digit of its scale, with a full stop as the decimal separator, a leading ASCII minus sign when negative and no group separators. A value with more digits than the driver's decimal type holds (28 or 29 in all) is the exception: fewer places are written (`12.30` in a `DECIMAL(65,30)` column compares with 27 decimal places). Convert such a column to text in the query to compare its full scale.
+- **The server's padded text is not used.** The declared precision of a column is not used, so a `DATETIME(6)` holding `2024-01-05 13:45:30.12` compares as `2024-01-05 13:45:30.12`, not `2024-01-05 13:45:30.120000`. To compare the padded form, convert the value in the query with `CAST(created_at AS CHAR)` and expect that text.
+- **A `TIMESTAMP`** is rendered as the driver returns it, which depends on the session time zone that MySQL applies. The rows above are for a server whose time zone is UTC. The process time zone of the machine running the suite does not change the text.
+
+Every other type also compares the same text on every machine: `FLOAT` and `DOUBLE` use .NET's invariant shortest round-trip text with a full stop and an ASCII minus sign (`1234.5`, `1234567.891`, `-1.5`) and, for very large and very small values, .NET's exponent form (`1e20` compares as `1E+20`); integers use an ASCII minus sign (`-5`); `tinyint(1)` compares as `True` or `False`; `BIT` as its number (`1`); `YEAR` as `2024`; `JSON` as the server's text (`{"a": 1}`); a `CHAR(36)` holding a UUID as lower-case hyphenated text (`6f9619ff-8b86-d011-b42d-00c04fc964ff`); and `ENUM` and character types as their own text. A `VECTOR` column does not compare its content: the driver returns it as a value whose text is a .NET type name (`System.ReadOnlyMemory<Single>[2]` for a vector of two elements). Convert it in the query (`VECTOR_TO_STRING(my_column) AS my_column`) and compare that text.
+
+When a comparison of a `DATE`, `TIME`, `DATETIME`, `TIMESTAMP` or `DECIMAL` column fails and the expected text is not written in the form above, the failure carries a hint that names the form and gives the actual value written in it. A mismatch whose expected text is in that form but is a different value carries no hint (for example expected `12.34` against an actual `12.3400`). Text with trailing zeros in its fractional seconds is not in the form. There is no hint for a NULL value, nor for the other types. To compare a value in any other spelling, convert it in the query (for example `DATE_FORMAT(created_at, '%d %b %Y') AS created`) and expect that text.
+
+**Binary columns.** A column named in `expect.row` whose value the driver returns as a byte array (`BLOB`, `BINARY`, `VARBINARY` and the other binary types, and spatial types such as `GEOMETRY`) fails the step, whatever text is expected. The failure names the column and the driver's type name for it; the driver reports every byte-string type, `BINARY` and `VARBINARY` included, as `BLOB`. A column of such a type that holds SQL NULL still passes `null`, and a binary column that `expect.row` does not name is unaffected. Convert the column to text in the query and compare that text, for example `HEX(my_column) AS my_column`. A `VECTOR` column is not refused; it compares as a .NET type name (see above), so convert it with `VECTOR_TO_STRING`. Under `verifyMode: RETRY` this is a failed attempt like any other.
 
 #### `db-assert.dynamodb` — step fields
 
@@ -1066,9 +1165,16 @@ Asserts against a DynamoDB item via a single `GetItem` call. The engine provisio
 | `table` | Yes | The DynamoDB table name. Supports `{placeholder}` substitution. |
 | `key` | Yes | A flat JSON object template naming the primary key (partition key, optionally plus a sort key), e.g. `{"orderId":"{orderId}"}`. May contain `{placeholder}` tokens inside JSON string values; a JSON-escape guard prevents a resolved value from breaking out of its enclosing string (the same hardening `db-assert.mongodb`'s filter resolution applies). |
 | `expect.exists` | No | Whether the item is expected to exist. Defaults to `true` when omitted. |
-| `expect.item` | No | Map of flat (top-level) attribute name to expected string value, compared against the `GetItem` result (`S` as-is, `N` as the raw stored number string, `BOOL` as `"true"`/`"false"`). Nested attributes are not supported in v1. Mutually exclusive with `expect.exists: false` — an absent item has no fields to assert on. |
+| `expect.item` | No | Map of flat (top-level) attribute name to expected string value, compared against the `GetItem` result (`S` as-is, `N` as the number text the service returns, in its normalised form, `BOOL` as `"true"`/`"false"`, `NULL` as `"null"`). Nested attributes are not supported in v1. Mutually exclusive with `expect.exists: false` — an absent item has no fields to assert on. |
 
-> **Number canonicalisation caveat.** DynamoDB canonicalises `N` values — it trims trailing zeros, so an item written as `1.0` is stored (and compared) as `1`. Declare the canonical form in `expect.item` (`"1"`, not `"1.0"`), or the comparison fails on a value that looks identical.
+> **Number canonicalisation caveat.** DynamoDB normalises the `N` values it stores, so a number is compared as the text the service returns, not as the text it was written in. `12.3400` compares as `12.34`, `1E+3` as `1000` and `42.50` as `42.5`; expecting `12.3400` fails. Declare the normalised form in `expect.item` (`"12.34"`, not `"12.3400"`), or the comparison fails on a value that looks identical.
+
+**What `expect.item` checks.** Each named attribute compares as its own text: an `S` attribute as the string it holds (an empty string compares as `""`), an `N` attribute as the normalised number text in the caveat above, a `BOOL` attribute as `true` or `false`, and a `NULL` attribute as `null`. An `S` attribute holding the four characters `null` also compares as `null`; the two are not told apart. Two situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **an attribute named in `expect.item` is not in the item**: the step fails, names the attribute and lists the names of the item's attributes, never their values. A misspelt attribute name therefore fails, where it used to compare as `null`, and so passed expected `null`. An item that does not exist is still reported as absent under `expect.exists`.
+- **the attribute is of a type the step does not compare**: the type is `B` (binary), `SS`, `NS` or `BS` (sets), `L` (list) or `M` (map), empty or not. The step fails and names the attribute and the type code. The content of these types is not compared in any form.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling; a step still failing when its budget ends is Inconclusive, as for any other retried failure (§7), so the process exits 0 unless `--fail-on-inconclusive` is passed. `db-assert.dynamodb` cannot assert that an attribute is absent from an item that exists, nor check a binary, set, list or map attribute; do such checks in a `script.csharp` step with the AWS SDK.
 
 > **Substitution scope.** `db-assert.dynamodb` fields resolve `{placeholder}` tokens only; `${secret:…}` references are not resolved by this provider and pass through literally. This differs from `storage-assert.s3`, which resolves both.
 
@@ -1087,6 +1193,17 @@ Use `verifyMode: RETRY` when the item may lag the transaction that writes it (th
     item:
       status: "SHIPPED"
 ```
+
+#### `db-assert.mongodb` — what `expect.document` checks
+
+`expect.document` compares the named top-level fields of the first document the filter matches, one field at a time, as text. A string field compares as its own text, and a field that holds BSON null compares as the text `null`. Any other value compares as the driver's text for it, which does not depend on the culture of the machine that runs the suite. A BSON Date compares as `2024-01-05T13:45:30.123Z` for that instant under every culture, including cultures whose default calendar is not Gregorian. The milliseconds are written with trailing zeros removed (`2024-01-05T13:45:30.1Z` for 100 milliseconds) and are omitted when zero (`2024-01-05T13:45:30Z`); a Date inside an array field follows the same rules (`[2024-01-05T13:45:30.123Z]`). A field that holds an embedded document compares as the driver's JSON text for it: a field holding `{ d: <that Date> }` compares as `{ "d" : { "$date" : "2024-01-05T13:45:30.123Z" } }`, and a Date before 1970 is written there as `{ "$date" : { "$numberLong" : "<milliseconds>" } }`.
+
+Two situations in which nothing can be compared are failures of the step, never passes, whatever text is expected:
+
+- **The filter matches no document.** The step fails and reports that no document matched, naming the expected fields. This holds whether or not `count` is declared, and `count: 0` together with `document` fails too. To assert that a filter matches nothing, declare `count: 0` and no `document`.
+- **A field named in `expect.document` is not in the document.** The step fails, names the field and lists the names of the document's top-level fields, never their values. Field names are case-sensitive: `Status` is not `status`. Such a field fails whatever text is expected, `null` included.
+
+Under `verifyMode: RETRY` each of these is a failed attempt, so a step keeps polling until the document and field exist. A step that is still failing when its budget ends is Inconclusive, as for any other retried failure (§7).
 
 ### 5.5 The webhook-listen family
 

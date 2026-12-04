@@ -114,7 +114,7 @@ System.Threading.Tasks
 MySqlConnector
 Vouchfx.Engine.Abstractions
 @@@@ step 2 helpers
-DbAssertMysql_Helpers sha256=2f0f626990d6064dbef0d12ca1f3a0a290dbd09546b6a0c03b79f23fe0c40a3e
+DbAssertMysql_Helpers sha256=cb7c6dbe826ccae46d98e66f031e5398def5157b72690bcc366d7b1f27a5ed0d
 Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d
 @@@@ step 2 statement-block
 {
@@ -138,7 +138,7 @@ using Vouchfx.Engine.Abstractions;
 using System.Collections.Generic;
 using MySqlConnector;
 
-// [helper DbAssertMysql_Helpers sha256=2f0f626990d6064dbef0d12ca1f3a0a290dbd09546b6a0c03b79f23fe0c40a3e: body elided, recorded by name and hash]
+// [helper DbAssertMysql_Helpers sha256=cb7c6dbe826ccae46d98e66f031e5398def5157b72690bcc366d7b1f27a5ed0d: body elided, recorded by name and hash]
 // [helper Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d: body elided, recorded by name and hash]
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken

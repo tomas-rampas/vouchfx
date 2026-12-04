@@ -33,7 +33,7 @@ System.Threading.Tasks
 Npgsql
 Vouchfx.Engine.Abstractions
 @@@@ step 1 helpers
-DbAssertPostgres_Helpers sha256=c0df084c7cfdb76f73ba2cc3741b35b20289a3831b4340487cd39307752063fe
+DbAssertPostgres_Helpers sha256=869116870ab77f102a4c4ae06618368d9b7820502a13234b398d6c3f2750fe16
 Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d
 @@@@ step 1 statement-block
 {
@@ -57,7 +57,7 @@ using System.Threading.Tasks;
 using Npgsql;
 using Vouchfx.Engine.Abstractions;
 
-// [helper DbAssertPostgres_Helpers sha256=c0df084c7cfdb76f73ba2cc3741b35b20289a3831b4340487cd39307752063fe: body elided, recorded by name and hash]
+// [helper DbAssertPostgres_Helpers sha256=869116870ab77f102a4c4ae06618368d9b7820502a13234b398d6c3f2750fe16: body elided, recorded by name and hash]
 // [helper Substitute_Helpers sha256=84fe3893f80e3873684ad1ce98f6dfd218307841dc051f484946ef6fe163180d: body elided, recorded by name and hash]
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken

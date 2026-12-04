@@ -15,7 +15,7 @@
          ledger sample's custom runner, never consult this stamp, so it does not affect
          them. -->
     <VouchfxEngineVersion Condition="'$(Version)' != ''">$(Version)</VouchfxEngineVersion>
-    <VouchfxEngineVersion Condition="'$(VouchfxEngineVersion)' == ''">1.4.0</VouchfxEngineVersion>
+    <VouchfxEngineVersion Condition="'$(VouchfxEngineVersion)' == ''">1.5.0</VouchfxEngineVersion>
     <!-- The engine, providers, CLI, tests and examples target .NET 10 (LTS). The
          published library closure that external providers compile against
          (Vouchfx.Sdk, Vouchfx.Sdk.Testing, Vouchfx.Engine.Abstractions, .Authoring and
@@ -140,7 +140,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- NuGet audit suppression for ONE advisory (ZEB-33): GHSA-f7vh-h5g3-7jrh,
+    <!-- NuGet audit suppression for ONE advisory: GHSA-f7vh-h5g3-7jrh,
          high severity, a macOS Aspire dashboard cookie leak via a YARP link. It affects
          Aspire.Hosting and Aspire.Hosting.AppHost below 13.6.5, and 13.6.5 is the only patched
          release; the pin is 13.4.6 (Directory.Packages.props). Without this item NuGet audit

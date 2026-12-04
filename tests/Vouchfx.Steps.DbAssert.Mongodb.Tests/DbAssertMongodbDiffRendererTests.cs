@@ -160,4 +160,61 @@ public sealed class DbAssertMongodbDiffRendererTests
 
         Assert.Null(ex);
     }
+
+    // ── Missing-field and no-document observations ─────────────────────────────────
+
+    [Fact]
+    public void RenderDiff_MissingFieldObservation_NamesTheFieldAndTheDocumentFields()
+    {
+        var obs = Parse("""{"missingField":{"field":"statuz","expected":"null","documentFields":["_id","status"]}}""");
+
+        Assert.True(_provider.CanRender(obs));
+        var diff = _provider.RenderDiff(obs);
+
+        Assert.False(string.IsNullOrWhiteSpace(diff));
+        Assert.Contains("statuz", diff!, StringComparison.Ordinal);
+        Assert.Contains("_id, status", diff, StringComparison.Ordinal);
+        Assert.Contains("(missing)", diff, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RenderDiff_NoDocumentObservation_StatesThatNoDocumentMatchedAndNamesTheFields()
+    {
+        var obs = Parse("""{"noDocument":{"matched":0,"expectedFields":["status","orderId"]}}""");
+
+        Assert.True(_provider.CanRender(obs));
+        var diff = _provider.RenderDiff(obs);
+
+        Assert.False(string.IsNullOrWhiteSpace(diff));
+        Assert.Contains("no document matched", diff!, StringComparison.Ordinal);
+        Assert.Contains("status, orderId", diff, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"missingField":"statuz"}""")]
+    [InlineData("""{"missingField":{"field":"statuz","expected":"x"}}""")]
+    [InlineData("""{"missingField":{"field":1,"expected":"x","documentFields":[]}}""")]
+    [InlineData("""{"missingField":{"field":"a","expected":"x","documentFields":"b"}}""")]
+    [InlineData("""{"noDocument":0}""")]
+    [InlineData("""{"noDocument":{"matched":0}}""")]
+    [InlineData("""{"noDocument":{"expectedFields":"status"}}""")]
+    public void MalformedNewObservations_AreRefusedWithoutThrowing(string json)
+    {
+        var obs = Parse(json);
+
+        Assert.False(_provider.CanRender(obs));
+        Assert.Null(_provider.RenderDiff(obs));
+    }
+
+    [Fact]
+    public void RenderDiff_MissingFieldWithPipeInName_EscapesThePipe()
+    {
+        var obs = Parse("""{"missingField":{"field":"a|b","expected":"x","documentFields":["c|d"]}}""");
+
+        var diff = _provider.RenderDiff(obs);
+
+        Assert.NotNull(diff);
+        Assert.Contains("a\\u007cb", diff!, StringComparison.Ordinal);
+        Assert.Contains("c\\u007cd", diff, StringComparison.Ordinal);
+    }
 }

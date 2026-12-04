@@ -27,7 +27,7 @@ different events and must run the same steps for each.
 
 The release workflow is the lane's second caller. `test_release_workflow.py` pins
 the `docker-integration` job in `release.yml` (the same `uses`, `reviewed_sha`
-and `contents: read`, no `if`, no `needs`), requires `sign-and-attest` and
+and `contents: read`, `needs: prepare` and no `if`), requires `sign-and-attest` and
 `publish-release` to need it, and derives from the parsed workflow which jobs
 have a side effect (a secret, any `secrets` reference inside an expression, a
 `HAS_*` condition, any `write` permission, or an attest, cosign or publish step or
@@ -47,10 +47,89 @@ in its job-level `if`. Every `actions/checkout` step in `release.yml` must omit 
 set it to `${{ github.sha }}`, because the gate tests the run's commit and every build
 must ship that same commit.
 
-The release contract also requires exactly one public publishing trigger
-(`release: published`) and preserves the non-publishing manual dispatch. It runs
-the actual version-step shell for stable, pre-release, dispatch and refused push
-events without invoking signing or publication.
+The release contract also requires that manual dispatch (`workflow_dispatch`) is the
+only trigger of `release.yml`, with the inputs `mode` (`validate`, `rehearse`,
+`publish`; `validate` by default), `version` and `commit`. It pins the first job,
+`prepare`, as the read-only root that every other job needs, and the source of the
+version and tag for the later jobs. It pins the exact `if` of `publish-release`,
+`publish-marketplace` and `move-floating-tag`, and requires that none of them uses a
+status-check function. The `release` environment must be on `publish-release` and on
+no other job. Attestation and cosign signing steps must run in `publish` mode only.
+`sign-and-attest` and `publish-marketplace` each have an exact `needs` list, and no
+job may join the `release-publish` concurrency group. The steps of `publish-release`
+must keep their order (classify the state, create the draft and upload the assets,
+NuGet login, delete the rehearsal draft, push, publish the draft, verify the tag,
+last). The exact set of `gh` command forms in `prepare` and in `publish-release` is
+pinned. A `gh api` call with a method flag in either spelling, a field or input
+flag, or `graphql` counts as a write. A `curl` or other HTTP client that uses the
+token is not seen. The shape of that job is fixed: its keys, its permissions, its
+`env`, and each step's keys and own `env`, so a step cannot gain an `if`, a
+`continue-on-error` or an `env` without failing a test. Only the clean-up step of the
+rehearsal draft may use a status-check function. No step may make a tag with `git`.
+
+The tests also run the actual step scripts of `prepare` and `publish-release` under
+Bash, with fixture `git`, `gh`, `python3` and `dotnet` commands, for each mode. They
+cover the refusal of a malformed version, a rehearsal version that is not of the
+form `X.Y.Z-rehearsal.N`, a reserved version in `publish` mode (a pre-release whose
+first identifier is `rehearsal` or `validate`), a `0.0.0-` version in every mode, a wrong ref, a commit that is not the run's
+commit, another repository, an existing tag or published Release, a version already
+on NuGet and an unprepared changelog, and the order and result of the draft, the
+upload, the NuGet push, the publication and the check of the tag. They also cover
+the recovery states: an existing draft at the run's commit, which is deleted and
+replaced by a new one; a published Release that holds other assets than the run
+would upload; a higher stable version that is already published; a package on
+NuGet with no draft; a tag or draft at another commit; and a failed push that
+leaves only the draft. They cover the read-back of a new draft (another target, a
+second draft, an unreadable list), release files that are missing or share a
+name, and the clean-up of a rehearsal draft, also after a
+failed step, including its second list of the releases. They cover the starting
+tag of the generated notes: the classification chooses the highest published
+stable Release below the version's `X.Y.Z` for a stable version, a pre-release and
+a rehearsal version, in `sort -V` order, and never a draft, a pre-release or a
+stable Release of the same or a higher number. With no such Release the option is
+left out. A starting tag that is not of the form `vX.Y.Z` stops the step before
+anything is deleted or created, and a draft whose `Full Changelog` line does not
+link the starting tag, or whose notes cannot be read, gives a warning and the run
+goes on. A `Full Changelog` line of another form, such as a forged line with a
+workflow command, is not shown and gives a warning. The fixture `gh` makes that
+line as GitHub is expected to, and joins the notes file and the generated notes
+as `gh` does when it passes the option, and as GitHub did without it; how GitHub treats the request that `gh` makes for
+`--notes-start-tag` is not tested. The test image has no `gh`
+or `jq` here either: the fixture `gh` emulates nine `--jq` filters (three list
+filters, three reads of one release by its id, one of them for its notes, the tag
+endpoint's `.draft` and `.assets[].name`, and the release tool's view of the
+draft). A call that the
+fixtures do not know is recorded and fails the test. The real `gh` and the jq
+expressions are not run.
+
+The same file pins the floating-tag move (`MoveFloatingTagStructureTests` and
+`MoveFloatingTagScriptTests`). `move-floating-tag.yml` has only the
+`workflow_call` and `workflow_dispatch` triggers and the inputs of each.
+No workflow triggers on `release` or on a tag push, and `release.yml` is the only
+caller of `move-floating-tag.yml`. The calling job's `needs` includes `prepare`,
+`publish-release` and `publish-marketplace`; it takes the tag from `prepare`'s
+output and the commit from `github.sha`. Its `if`, `permissions` and `with` are
+fixed. In
+`release.yml` only that job and `publish-release` hold `contents: write`; in
+`move-floating-tag.yml` only the called job does (the `write-all` shorthand
+counts as write). The called workflow has exactly one job, with its repository
+condition and a job-level concurrency group that `release.yml` does not use at
+workflow level. Its keys, its three steps in order and the keys of each step are
+fixed, so a step cannot gain an `if`, a `continue-on-error` or an `env` of its own
+without failing a test. The checkout uses the full tag ref, and the step that
+moves the tag does not call `gh`. These tests pin the called workflow's
+current shape and the calling job's wiring. They are not a proof that no other edit
+could move a tag: for example, a new step in a job that already holds
+`contents: write`, or a job that starts the manual run, is not detected. The tests also run the actual step scripts under
+Bash with fixture `git` and `gh` commands. They cover the format check on
+`expected_sha`, the commit check, the no-downgrade check (it compares with the
+release the floating tag is on, read with `git ls-remote`: numeric version order,
+per release line, annotated tags, failing closed when the tags cannot be read or
+the floating tag is on no release of its line), the refusal of a missing or draft
+release on both paths, the manual move to an older release and the routing of each
+release to its tag. The test image has no `gh` or `jq`, so the fixture `gh` stands
+in for the draft check's `--jq` filter and the jq expression itself is not run.
+Nothing here runs on GitHub: how a real release run behaves is not tested.
 
 Run from the repository root with Python 3.12, Bash, yq 4.53.2 and ShellCheck 0.11.0:
 

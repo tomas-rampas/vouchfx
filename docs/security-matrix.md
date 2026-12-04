@@ -208,7 +208,7 @@ Every Core provider, and what it can reach.
 
 ### PostgreSQL and the driver default
 
-A `postgres` dependency still cannot carry a `security:` block, and `db-assert.postgres` adds nothing to the connection string it is given. For a managed dependency that string is the one Aspire 13.4.6 builds: `Host`, `Port`, `Username`, `Password` and `Database`, with no `SSL Mode` and no `Timezone`. Npgsql 8.0.9 treats a missing `SSL Mode` as `Prefer`.
+A `postgres` dependency still cannot carry a `security:` block, and `db-assert.postgres` adds nothing to the connection string it is given. For a managed dependency that string is the one Aspire builds: `Host`, `Port`, `Username`, `Password` and `Database`, with no `SSL Mode` and no `Timezone`. The driver the engine ships, Npgsql 8, treats a missing `SSL Mode` as `Prefer`.
 
 What that does, pinned against servers whose certificates come from a private authority:
 

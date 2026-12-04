@@ -3,8 +3,10 @@
 // zone's effect on a real server is pinned by DbAssertPostgresRenderingPinDockerTests.
 //
 // Finding: the provider sets no session time zone (the startup message carries only user, database
-// and client_encoding); timestamptz is delivered as UTC and rendered from a DateTime of Kind Utc,
-// timestamp and timetz as unconverted values, so none of the renderings consults the process zone.
+// and client_encoding); timestamptz is delivered as UTC and written from a DateTime of Kind Utc in
+// UTC ending "+00", timestamp and timetz from unconverted values, so none of the compared texts
+// consults the process zone: each case below compares the same ISO text under UTC, Asia/Tokyo and
+// America/New_York.
 using System.Globalization;
 using Xunit;
 
@@ -49,11 +51,13 @@ public sealed class DbAssertPostgresTimeZonePinTests : IClassFixture<PostgresWir
     }
 
     [Theory]
-    [InlineData("timestamp with time zone / zero time of day, UTC")]
-    [InlineData("timestamp with time zone / fractional seconds, +02")]
-    [InlineData("timestamp / fractional seconds")]
-    [InlineData("time with time zone / fractional seconds, +02")]
-    public async Task RenderedText_DoesNotDependOnTheProcessTimeZone(string caseName)
+    [InlineData("timestamp with time zone / zero time of day, UTC", "2024-01-05 00:00:00+00")]
+    [InlineData("timestamp with time zone / fractional seconds, +02", "2024-01-05 11:45:30.123456+00")]
+    [InlineData("timestamp with time zone / offset with minutes, +05:30", "2024-01-05 08:15:30+00")]
+    [InlineData("timestamp / fractional seconds", "2024-01-05 13:45:30.123456")]
+    [InlineData("time with time zone / fractional seconds, +02", "13:45:30.123456+02")]
+    [InlineData("date / single-digit day and month", "2024-01-05")]
+    public async Task RenderedText_DoesNotDependOnTheProcessTimeZone(string caseName, string canonical)
     {
         var renderCase = PostgresRenderCases.Find(caseName);
         var connection = _fixture.ConnectionString();
@@ -79,6 +83,7 @@ public sealed class DbAssertPostgresTimeZonePinTests : IClassFixture<PostgresWir
             }
 
             Assert.Single(rendered.Distinct(StringComparer.Ordinal));
+            Assert.Equal(canonical, rendered[0]);
             Assert.Equal(renderCase.RenderedUnder(string.Empty), rendered[0]);
         }
         finally

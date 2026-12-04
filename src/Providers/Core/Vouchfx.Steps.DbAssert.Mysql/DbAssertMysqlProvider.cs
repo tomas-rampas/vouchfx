@@ -286,6 +286,9 @@ public sealed class DbAssertMysqlProvider
         "    /// StepOutcome into Vars.\n" +
         "    /// Missing connection string = EnvironmentError (§12.1).\n" +
         "    /// Row-count or column mismatch = Fail.\n" +
+        "    /// An expect.row column the result does not have, a value the driver\n" +
+        "    /// cannot read, or no row returned while expect.row is declared = Fail;\n" +
+        "    /// none of these is ever compared as text.\n" +
         "    /// Successful assertion = Pass.\n" +
         "    /// </summary>\n" +
         "    public static async System.Threading.Tasks.Task ExecuteAsync(\n" +
@@ -368,29 +371,70 @@ public sealed class DbAssertMysqlProvider
         "                            {\n" +
         "                                var colName = expectColumns[ci];\n" +
         "                                var expectedVal = expectValues[ci];\n" +
-        "                                object? rawVal = null;\n" +
+        "                                // The driver's own lookup decides whether the column exists\n" +
+        "                                // (reader[name] is GetValue(GetOrdinal(name))); only the name it\n" +
+        "                                // reports absent is a missing column.\n" +
+        "                                int ordinal;\n" +
         "                                try\n" +
         "                                {\n" +
-        "                                    rawVal = reader[colName];\n" +
+        "                                    ordinal = reader.GetOrdinal(colName);\n" +
         "                                }\n" +
-        "                                catch (System.Exception)\n" +
+        "                                catch (System.IndexOutOfRangeException)\n" +
         "                                {\n" +
-        "                                    rawVal = null;\n" +
+        "                                    var resultColumns = new string[reader.FieldCount];\n" +
+        "                                    for (int fi = 0; fi < resultColumns.Length; fi++)\n" +
+        "                                    {\n" +
+        "                                        resultColumns[fi] = reader.GetName(fi);\n" +
+        "                                    }\n" +
+        "                                    failObservation =\n" +
+        "                                        \"{\\\"missingColumn\\\":{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "                                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "                                        \",\\\"resultColumns\\\":\" + System.Text.Json.JsonSerializer.Serialize(resultColumns) + \"}}\";\n" +
+        "                                    break;\n" +
         "                                }\n" +
-        "                                var actualVal = rawVal is System.DBNull || rawVal is null\n" +
-        "                                    ? \"null\"\n" +
-        "                                    : rawVal.ToString() ?? \"null\";\n" +
+        "                                catch (System.Exception ex) when (!(ex is System.OperationCanceledException))\n" +
+        "                                {\n" +
+        "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
+        "                                    break;\n" +
+        "                                }\n" +
+        "                                // A value that cannot be read or rendered as text is a Fail; it is\n" +
+        "                                // never compared as text.\n" +
+        "                                object? rawVal;\n" +
+        "                                string typeName;\n" +
+        "                                string actualVal;\n" +
+        "                                try\n" +
+        "                                {\n" +
+        "                                    rawVal = reader.GetValue(ordinal);\n" +
+        "                                    typeName = reader.GetDataTypeName(ordinal);\n" +
+        "                                    actualVal = RenderValue(rawVal, typeName);\n" +
+        "                                }\n" +
+        "                                catch (System.Exception ex) when (!(ex is System.OperationCanceledException))\n" +
+        "                                {\n" +
+        "                                    failObservation = UnreadableValueObservation(colName, expectedVal, ex);\n" +
+        "                                    break;\n" +
+        "                                }\n" +
+        "                                // A value this provider refuses to compare as text (RefusalObservation) fails here,\n" +
+        "                                // whatever the expected text.\n" +
+        "                                if (RefusalObservation(colName, expectedVal, rawVal, typeName) is string refusal)\n" +
+        "                                {\n" +
+        "                                    failObservation = refusal;\n" +
+        "                                    break;\n" +
+        "                                }\n" +
         "                                if (!string.Equals(actualVal, expectedVal, System.StringComparison.Ordinal))\n" +
         "                                {\n" +
-        "                                    failObservation =\n" +
-        "                                        \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
-        "                                        \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
-        "                                        \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal) + \"}\";\n" +
+        "                                    failObservation = ColumnMismatchObservation(colName, expectedVal, actualVal, rawVal, typeName);\n" +
         "                                    break;\n" +
         "                                }\n" +
         "                            }\n" +
         "                        }\n" +
         "                        firstRow = false;\n" +
+        "                    }\n" +
+        "                    // expect.row with no row returned is a Fail whether or not a row count is\n" +
+        "                    // expected (rowCount 0 included); it takes precedence over a row-count mismatch.\n" +
+        "                    if (failObservation is null && expectColumns.Length > 0 && actualRowCount == 0)\n" +
+        "                    {\n" +
+        "                        failObservation =\n" +
+        "                            \"{\\\"noRow\\\":{\\\"rowCount\\\":0,\\\"expectedColumns\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectColumns) + \"}}\";\n" +
         "                    }\n" +
         "                    // Evaluate row-count expectation.\n" +
         "                    if (failObservation is null && expectedRowCount.HasValue && actualRowCount != expectedRowCount.Value)\n" +
@@ -448,6 +492,343 @@ public sealed class DbAssertMysqlProvider
         "        }\n" +
         "        vars[outcomeKey] = new Vouchfx.Engine.Abstractions.StepOutcome(\n" +
         "            verdict, sw.ElapsedMilliseconds, observation);\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The text a value read from the result is compared as: SQL NULL is \"null\". It never depends on the\n" +
+        "    /// process culture or time zone. DATE, DATETIME, TIMESTAMP, TIME and DECIMAL are written as ISO text\n" +
+        "    /// built from the value alone (fractional seconds only when not zero, one to six digits, no trailing\n" +
+        "    /// zeros; a TIME is an optional minus sign, hours of at least two digits that are not limited to 23,\n" +
+        "    /// minutes and seconds; a DECIMAL keeps every digit of its scale; a TIMESTAMP is written as the\n" +
+        "    /// driver returns it, with no time zone applied here). Every other value, and a value whose CLR type\n" +
+        "    /// is not the one its type name promises, is formatted with the invariant culture: through\n" +
+        "    /// IFormattable when the value has it, and otherwise through ToString() with the current culture set\n" +
+        "    /// to the invariant one for that call alone and restored afterwards.\n" +
+        "    /// </summary>\n" +
+        "    private static string RenderValue(object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        if (rawVal is System.DBNull || rawVal is null)\n" +
+        "        {\n" +
+        "            return \"null\";\n" +
+        "        }\n" +
+        "        // With AllowZeroDateTime the driver hands back a MySqlDateTime for DATE, DATETIME and TIMESTAMP.\n" +
+        "        // A valid one is written as the DateTime it holds (microseconds kept); a zero date is not valid\n" +
+        "        // and keeps the text its own ToString() gives.\n" +
+        "        if (rawVal is MySqlConnector.MySqlDateTime mysqlDateTime && mysqlDateTime.IsValidDateTime)\n" +
+        "        {\n" +
+        "            rawVal = mysqlDateTime.GetDateTime();\n" +
+        "        }\n" +
+        "        var invariant = System.Globalization.CultureInfo.InvariantCulture;\n" +
+        "        switch (typeName)\n" +
+        "        {\n" +
+        "            case \"DATE\":\n" +
+        "                if (rawVal is System.DateTime date)\n" +
+        "                {\n" +
+        "                    return date.ToString(\"yyyy'-'MM'-'dd\", invariant);\n" +
+        "                }\n" +
+        "                break;\n" +
+        "            case \"DATETIME\":\n" +
+        "            case \"TIMESTAMP\":\n" +
+        "                if (rawVal is System.DateTime dateTime)\n" +
+        "                {\n" +
+        "                    return DateTimeText(dateTime);\n" +
+        "                }\n" +
+        "                break;\n" +
+        "            case \"TIME\":\n" +
+        "                if (rawVal is System.TimeSpan time)\n" +
+        "                {\n" +
+        "                    return TimeText(time.Ticks);\n" +
+        "                }\n" +
+        "                break;\n" +
+        "            case \"DECIMAL\":\n" +
+        "                if (rawVal is decimal number)\n" +
+        "                {\n" +
+        "                    return number.ToString(invariant);\n" +
+        "                }\n" +
+        "                break;\n" +
+        "        }\n" +
+        "        var formattable = rawVal as System.IFormattable;\n" +
+        "        if (formattable != null)\n" +
+        "        {\n" +
+        "            return formattable.ToString(null, invariant);\n" +
+        "        }\n" +
+        "        // A value that is not IFormattable formats its parts with the current culture inside its own\n" +
+        "        // ToString(), so the culture is set to the invariant one for this call alone. No await sits\n" +
+        "        // between the swap and the restore, and the current culture is scoped to the async flow.\n" +
+        "        var previousCulture = System.Globalization.CultureInfo.CurrentCulture;\n" +
+        "        try\n" +
+        "        {\n" +
+        "            System.Globalization.CultureInfo.CurrentCulture = invariant;\n" +
+        "            return rawVal.ToString() ?? \"null\";\n" +
+        "        }\n" +
+        "        finally\n" +
+        "        {\n" +
+        "            System.Globalization.CultureInfo.CurrentCulture = previousCulture;\n" +
+        "        }\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>yyyy-MM-dd HH:mm:ss and the fractional seconds (to the microsecond) of <paramref name=\"value\"/>.</summary>\n" +
+        "    private static string DateTimeText(System.DateTime value)\n" +
+        "    {\n" +
+        "        return value.ToString(\"yyyy'-'MM'-'dd' 'HH':'mm':'ss\", System.Globalization.CultureInfo.InvariantCulture) +\n" +
+        "            FractionText((value.Ticks % System.TimeSpan.TicksPerSecond) / 10);\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The text of a time of day or a signed interval given in ticks: an optional minus sign, hours of at\n" +
+        "    /// least two digits, minutes, seconds, and the fractional seconds (to the microsecond). A value that\n" +
+        "    /// is zero to the microsecond is written without a sign.\n" +
+        "    /// </summary>\n" +
+        "    private static string TimeText(long ticks)\n" +
+        "    {\n" +
+        "        var invariant = System.Globalization.CultureInfo.InvariantCulture;\n" +
+        "        // The magnitude is unsigned so that the most negative tick count does not overflow on negation.\n" +
+        "        var magnitude = ticks < 0 ? (ulong)(-(ticks + 1)) + 1UL : (ulong)ticks;\n" +
+        "        var micros = magnitude / 10UL;\n" +
+        "        var hours = micros / 3600000000UL;\n" +
+        "        var minutes = (micros / 60000000UL) % 60UL;\n" +
+        "        var seconds = (micros / 1000000UL) % 60UL;\n" +
+        "        return (ticks < 0 && micros != 0UL ? \"-\" : string.Empty) + hours.ToString(\"00\", invariant) + \":\" +\n" +
+        "            minutes.ToString(\"00\", invariant) + \":\" + seconds.ToString(\"00\", invariant) +\n" +
+        "            FractionText((long)(micros % 1000000UL));\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The fractional seconds of a microsecond count below one second: empty when zero, else a full\n" +
+        "    /// stop and the digits with trailing zeros removed (one to six digits).\n" +
+        "    /// </summary>\n" +
+        "    private static string FractionText(long microseconds)\n" +
+        "    {\n" +
+        "        if (microseconds == 0)\n" +
+        "        {\n" +
+        "            return string.Empty;\n" +
+        "        }\n" +
+        "        return \".\" + microseconds.ToString(\"000000\", System.Globalization.CultureInfo.InvariantCulture).TrimEnd('0');\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// Builds the Fail observation for an expect.row column whose value does not match the\n" +
+        "    /// expected text. For a non-null DATE, TIME, DATETIME, TIMESTAMP or DECIMAL value whose expected\n" +
+        "    /// text is not in the canonical form of its type, it adds a \"hint\" that states the form and the\n" +
+        "    /// actual value in it. It is called outside the read's try, so it must never throw: a hint that\n" +
+        "    /// cannot be worked out is left out.\n" +
+        "    /// </summary>\n" +
+        "    private static string ColumnMismatchObservation(string colName, string expectedVal, string actualVal, object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        var observation = \"{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "            \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "            \",\\\"actual\\\":\" + System.Text.Json.JsonSerializer.Serialize(actualVal);\n" +
+        "        string? hint;\n" +
+        "        try\n" +
+        "        {\n" +
+        "            hint = CanonicalFormHint(expectedVal, actualVal, rawVal, typeName);\n" +
+        "        }\n" +
+        "        catch (System.Exception)\n" +
+        "        {\n" +
+        "            hint = null;\n" +
+        "        }\n" +
+        "        if (hint != null)\n" +
+        "        {\n" +
+        "            observation += \",\\\"hint\\\":\" + System.Text.Json.JsonSerializer.Serialize(hint);\n" +
+        "        }\n" +
+        "        return observation + \"}\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The hint for a mismatch whose expected text is not in the canonical form of the column's\n" +
+        "    /// type, or null: for SQL NULL, for a type outside the five, when the actual text is itself\n" +
+        "    /// not canonical, and when the expected text is canonical (then it is simply another value).\n" +
+        "    /// </summary>\n" +
+        "    private static string? CanonicalFormHint(string expectedVal, string actualVal, object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        if (rawVal is System.DBNull || rawVal is null)\n" +
+        "        {\n" +
+        "            return null;\n" +
+        "        }\n" +
+        "        string form;\n" +
+        "        switch (typeName)\n" +
+        "        {\n" +
+        "            case \"DATE\":\n" +
+        "                form = \"YYYY-MM-DD\";\n" +
+        "                break;\n" +
+        "            case \"TIME\":\n" +
+        "                form = \"an optional minus sign, then HH:MM:SS with hours of at least two digits that are not limited to 23, and fractional seconds only when they are not zero (one to six digits, no trailing zeros)\";\n" +
+        "                break;\n" +
+        "            case \"DATETIME\":\n" +
+        "            case \"TIMESTAMP\":\n" +
+        "                form = \"YYYY-MM-DD HH:MM:SS on a 24-hour clock, with fractional seconds only when they are not zero (one to six digits, no trailing zeros)\";\n" +
+        "                break;\n" +
+        "            case \"DECIMAL\":\n" +
+        "                form = \"digits with a full stop as the decimal separator, a leading minus sign when negative, no group separators, and every decimal place of the column's scale\";\n" +
+        "                break;\n" +
+        "            default:\n" +
+        "                return null;\n" +
+        "        }\n" +
+        "        if (!IsCanonicalText(typeName, actualVal) || IsCanonicalText(typeName, expectedVal))\n" +
+        "        {\n" +
+        "            return null;\n" +
+        "        }\n" +
+        "        return \"The expected text is not written the way db-assert.mysql compares a \" + typeName +\n" +
+        "            \" value: \" + form + \", whatever the machine's culture. Written that way, the actual value is \" +\n" +
+        "            actualVal + \".\";\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// Whether <paramref name=\"text\"/> is exactly in the canonical form RenderValue writes for\n" +
+        "    /// <paramref name=\"typeName\"/>. Decided from the text alone, so it does not depend on the\n" +
+        "    /// culture the text was written under.\n" +
+        "    /// </summary>\n" +
+        "    private static bool IsCanonicalText(string typeName, string text)\n" +
+        "    {\n" +
+        "        switch (typeName)\n" +
+        "        {\n" +
+        "            case \"DATE\":\n" +
+        "                return IsCanonicalDate(text);\n" +
+        "            case \"TIME\":\n" +
+        "                return IsCanonicalTime(text);\n" +
+        "            case \"DATETIME\":\n" +
+        "            case \"TIMESTAMP\":\n" +
+        "                return IsCanonicalDateTime(text);\n" +
+        "            case \"DECIMAL\":\n" +
+        "                {\n" +
+        "                    var i = text.Length > 0 && text[0] == '-' ? 1 : 0;\n" +
+        "                    var digitsStart = i;\n" +
+        "                    while (i < text.Length && text[i] >= '0' && text[i] <= '9') i++;\n" +
+        "                    if (i == digitsStart || (i - digitsStart > 1 && text[digitsStart] == '0'))\n" +
+        "                    {\n" +
+        "                        return false;\n" +
+        "                    }\n" +
+        "                    var fractionStart = i + 1;\n" +
+        "                    if (i < text.Length && (text[i] != '.' || fractionStart == text.Length || !IsDigits(text, fractionStart, text.Length - fractionStart)))\n" +
+        "                    {\n" +
+        "                        return false;\n" +
+        "                    }\n" +
+        "                    // The server never prints a negative zero, whatever the scale.\n" +
+        "                    return !(digitsStart == 1 && text.Substring(1).Trim('0', '.').Length == 0);\n" +
+        "                }\n" +
+        "            default:\n" +
+        "                return false;\n" +
+        "        }\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>A real calendar date written exactly as yyyy-MM-dd.</summary>\n" +
+        "    private static bool IsCanonicalDate(string text)\n" +
+        "    {\n" +
+        "        return text.Length == 10 && IsDigits(text, 0, 4) && text[4] == '-' && IsDigits(text, 5, 2) && text[7] == '-' &&\n" +
+        "            IsDigits(text, 8, 2) && System.DateTime.TryParseExact(text, \"yyyy'-'MM'-'dd\",\n" +
+        "                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>Whether the text is exactly a canonical yyyy-MM-dd HH:mm:ss[.ffffff] with an hour of 00 to 23.</summary>\n" +
+        "    private static bool IsCanonicalDateTime(string text)\n" +
+        "    {\n" +
+        "        return text.Length > 13 && IsCanonicalDate(text.Substring(0, 10)) && text[10] == ' ' && IsDigits(text, 11, 2) &&\n" +
+        "            ((text[11] - '0') * 10 + (text[12] - '0')) <= 23 && CanonicalMinutesAndSecondsEnd(text, 13) == text.Length;\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// Whether the text is exactly a canonical TIME: an optional minus sign, hours of two or three digits\n" +
+        "    /// with no leading zero beyond the second and no more than 838 (the largest hour the server holds),\n" +
+        "    /// minutes, seconds and the fraction. A zero value has no sign.\n" +
+        "    /// </summary>\n" +
+        "    private static bool IsCanonicalTime(string text)\n" +
+        "    {\n" +
+        "        var start = text.Length > 0 && text[0] == '-' ? 1 : 0;\n" +
+        "        var hourDigits = 0;\n" +
+        "        while (start + hourDigits < text.Length && text[start + hourDigits] >= '0' && text[start + hourDigits] <= '9') hourDigits++;\n" +
+        "        if (hourDigits < 2 || hourDigits > 3 || (hourDigits == 3 && text[start] == '0'))\n" +
+        "        {\n" +
+        "            return false;\n" +
+        "        }\n" +
+        "        var hours = 0;\n" +
+        "        for (var i = 0; i < hourDigits; i++)\n" +
+        "        {\n" +
+        "            hours = hours * 10 + (text[start + i] - '0');\n" +
+        "        }\n" +
+        "        if (hours > 838 || CanonicalMinutesAndSecondsEnd(text, start + hourDigits) != text.Length)\n" +
+        "        {\n" +
+        "            return false;\n" +
+        "        }\n" +
+        "        return !(start == 1 && text.Substring(1).Trim('0', ':').Length == 0);\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The index just past a canonical :mm:ss[.ffffff] whose colon is at <paramref name=\"colon\"/>, or -1.\n" +
+        "    /// The fraction has one to six digits and no trailing zero.\n" +
+        "    /// </summary>\n" +
+        "    private static int CanonicalMinutesAndSecondsEnd(string text, int colon)\n" +
+        "    {\n" +
+        "        if (colon < 0 || colon + 6 > text.Length || text[colon] != ':' || !IsDigits(text, colon + 1, 2) ||\n" +
+        "            text[colon + 3] != ':' || !IsDigits(text, colon + 4, 2))\n" +
+        "        {\n" +
+        "            return -1;\n" +
+        "        }\n" +
+        "        var minutes = (text[colon + 1] - '0') * 10 + (text[colon + 2] - '0');\n" +
+        "        var seconds = (text[colon + 4] - '0') * 10 + (text[colon + 5] - '0');\n" +
+        "        if (minutes > 59 || seconds > 59)\n" +
+        "        {\n" +
+        "            return -1;\n" +
+        "        }\n" +
+        "        var end = colon + 6;\n" +
+        "        if (end < text.Length && text[end] == '.')\n" +
+        "        {\n" +
+        "            var digits = 0;\n" +
+        "            while (end + 1 + digits < text.Length && text[end + 1 + digits] >= '0' && text[end + 1 + digits] <= '9') digits++;\n" +
+        "            if (digits < 1 || digits > 6 || text[end + digits] == '0')\n" +
+        "            {\n" +
+        "                return -1;\n" +
+        "            }\n" +
+        "            end += 1 + digits;\n" +
+        "        }\n" +
+        "        return end;\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>Whether <paramref name=\"count\"/> characters from <paramref name=\"start\"/> are all ASCII digits.</summary>\n" +
+        "    private static bool IsDigits(string text, int start, int count)\n" +
+        "    {\n" +
+        "        if (start < 0 || count < 0 || start + count > text.Length)\n" +
+        "        {\n" +
+        "            return false;\n" +
+        "        }\n" +
+        "        for (var i = start; i < start + count; i++)\n" +
+        "        {\n" +
+        "            if (text[i] < '0' || text[i] > '9')\n" +
+        "            {\n" +
+        "                return false;\n" +
+        "            }\n" +
+        "        }\n" +
+        "        return true;\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// A column whose value must never be compared is refused here, before the text comparison, with\n" +
+        "    /// the Fail observation it earns; null means there is nothing to refuse. In this provider that is\n" +
+        "    /// a value the driver returns as a byte array (a BLOB, BINARY or VARBINARY column): its text would\n" +
+        "    /// be the CLR type name, which any expected text could be written to match. SQL NULL is not a byte\n" +
+        "    /// array, so a NULL binary column still compares as \"null\". It is called outside the read's try,\n" +
+        "    /// so it must never throw.\n" +
+        "    /// </summary>\n" +
+        "    private static string? RefusalObservation(string colName, string expectedVal, object? rawVal, string typeName)\n" +
+        "    {\n" +
+        "        if (rawVal is byte[])\n" +
+        "        {\n" +
+        "            return \"{\\\"binaryColumn\\\":{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "                \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "                \",\\\"typeName\\\":\" + System.Text.Json.JsonSerializer.Serialize(typeName) + \"}}\";\n" +
+        "        }\n" +
+        "        return null;\n" +
+        "    }\n" +
+        "\n" +
+        "    /// <summary>\n" +
+        "    /// The Fail observation for an expect.row column whose value the driver could not read.\n" +
+        "    /// Carries the exception's type name only: its message can carry data.\n" +
+        "    /// </summary>\n" +
+        "    private static string UnreadableValueObservation(string colName, string expectedVal, System.Exception ex)\n" +
+        "    {\n" +
+        "        var exceptionType = ex.GetType().FullName ?? ex.GetType().Name;\n" +
+        "        return \"{\\\"unreadableValue\\\":{\\\"column\\\":\" + System.Text.Json.JsonSerializer.Serialize(colName) +\n" +
+        "            \",\\\"expected\\\":\" + System.Text.Json.JsonSerializer.Serialize(expectedVal) +\n" +
+        "            \",\\\"exceptionType\\\":\" + System.Text.Json.JsonSerializer.Serialize(exceptionType) + \"}}\";\n" +
         "    }\n" +
         "\n" +
         "    /// <summary>\n" +
@@ -634,21 +1015,40 @@ public sealed class DbAssertMysqlProvider
     /// <remarks>
     /// Recognised shapes (emitted by <c>DbAssertMysql_Helpers</c> on a Fail verdict):
     /// <list type="bullet">
-    ///   <item><description><c>{"column":…,"expected":…,"actual":…}</c> — a column-value mismatch.</description></item>
+    ///   <item><description><c>{"column":…,"expected":…,"actual":…}</c> — a column-value mismatch, optionally with a
+    ///   <c>"hint"</c> string when the expected text is not in the canonical form of the column's type; the hint
+    ///   is rendered on its own line after the table.</description></item>
     ///   <item><description><c>{"rowCount":{"expected":…,"actual":…}}</c> — a row-count mismatch.</description></item>
+    ///   <item><description><c>{"missingColumn":{"column":…,"expected":…,"resultColumns":[…]}}</c> — an
+    ///   <c>expect.row</c> column the result does not have (as the driver's own lookup reports it),
+    ///   with the column names the result does have.</description></item>
+    ///   <item><description><c>{"unreadableValue":{"column":…,"expected":…,"exceptionType":…}}</c> — a
+    ///   column whose value the driver could not read; only the exception's type name is carried.</description></item>
+    ///   <item><description><c>{"noRow":{"rowCount":0,"expectedColumns":[…]}}</c> — <c>expect.row</c> was
+    ///   declared and the query returned no row.</description></item>
+    ///   <item><description><c>{"binaryColumn":{"column":…,"expected":…,"typeName":…}}</c> — a column whose
+    ///   value the driver returns as a byte array; its content is never compared, and only the driver's
+    ///   type name for the column is carried.</description></item>
     /// </list>
     /// </remarks>
     /// <inheritdoc cref="IStepDiffRenderer.CanRender" />
     public bool CanRender(JsonElement observation) =>
         TryReadColumnDiff(observation, out _, out _, out _)
-        || TryReadRowCountDiff(observation, out _, out _);
+        || TryReadRowCountDiff(observation, out _, out _)
+        || TryReadMissingColumn(observation, out _, out _, out _)
+        || TryReadUnreadableValue(observation, out _, out _, out _)
+        || TryReadNoRow(observation, out _)
+        || TryReadBinaryColumn(observation, out _, out _, out _);
 
     /// <inheritdoc cref="IStepDiffRenderer.RenderDiff" />
     public string? RenderDiff(JsonElement observation)
     {
         if (TryReadColumnDiff(observation, out var column, out var expected, out var actual))
         {
-            return RenderColumnTable(column, expected, actual);
+            var table = RenderColumnTable(column, expected, actual);
+            return observation.TryGetProperty("hint", out var hintEl) && hintEl.ValueKind == JsonValueKind.String
+                ? table + "hint: " + Cell(hintEl.GetString() ?? string.Empty) + "\n"
+                : table;
         }
 
         if (TryReadRowCountDiff(observation, out var expectedCount, out var actualCount))
@@ -656,7 +1056,72 @@ public sealed class DbAssertMysqlProvider
             return RenderRowCountTable(expectedCount, actualCount);
         }
 
+        if (TryReadMissingColumn(observation, out var missing, out var missingExpected, out var resultColumns))
+        {
+            return RenderMissingColumnTable(missing, missingExpected, resultColumns);
+        }
+
+        if (TryReadUnreadableValue(observation, out var unreadable, out var unreadableExpected, out var exceptionType))
+        {
+            return RenderUnreadableValueTable(unreadable, unreadableExpected, exceptionType);
+        }
+
+        if (TryReadNoRow(observation, out var expectedColumns))
+        {
+            return RenderNoRowTable(expectedColumns);
+        }
+
+        if (TryReadBinaryColumn(observation, out var binary, out var binaryExpected, out var binaryTypeName))
+        {
+            return RenderBinaryColumnTable(binary, binaryExpected, binaryTypeName);
+        }
+
         return null;
+    }
+
+    /// <summary>
+    /// Renders a single-row table for an <c>expect.row</c> column the result does not have.
+    /// </summary>
+    private static string RenderMissingColumnTable(string column, string expected, string resultColumns)
+    {
+        var headers = new[] { "missing column", "expected", "result columns" };
+        var values = new[] { column, expected, resultColumns };
+        return RenderTable(headers, values);
+    }
+
+    /// <summary>
+    /// Renders a single-row table for a column whose value the driver could not read.
+    /// </summary>
+    private static string RenderUnreadableValueTable(string column, string expected, string exceptionType)
+    {
+        var headers = new[] { "column", "expected", "unreadable value" };
+        var values = new[] { column, expected, "read failed: " + exceptionType };
+        return RenderTable(headers, values);
+    }
+
+    /// <summary>
+    /// Renders a single-row table for <c>expect.row</c> over a result with no row.
+    /// </summary>
+    private static string RenderNoRowTable(string expectedColumns)
+    {
+        var headers = new[] { "row", "expected columns", "actual" };
+        var values = new[] { "(first row)", expectedColumns, "no row returned" };
+        return RenderTable(headers, values);
+    }
+
+    /// <summary>
+    /// Renders a single-row table for a column whose value the driver returns as a byte array.
+    /// </summary>
+    private static string RenderBinaryColumnTable(string column, string expected, string typeName)
+    {
+        var headers = new[] { "column", "expected", "actual" };
+        var values = new[]
+        {
+            column,
+            expected,
+            "binary value (" + typeName + ") is never compared; convert it to text in the query",
+        };
+        return RenderTable(headers, values);
     }
 
     // ── IStepDiffRenderer helpers ─────────────────────────────────────────────
@@ -710,6 +1175,134 @@ public sealed class DbAssertMysqlProvider
         expected = ScalarText(expectedEl);
         actual = ScalarText(actualEl);
         return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the missing-column shape
+    /// <c>{"missingColumn":{"column":…,"expected":…,"resultColumns":[…]}}</c>; the result's
+    /// column names are returned joined with <c>", "</c>.
+    /// </summary>
+    private static bool TryReadMissingColumn(
+        JsonElement observation,
+        out string column,
+        out string expected,
+        out string resultColumns)
+    {
+        column = string.Empty;
+        expected = string.Empty;
+        resultColumns = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("missingColumn", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("column", out var columnEl)
+            || columnEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("resultColumns", out var resultColumnsEl)
+            || resultColumnsEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        column = columnEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        resultColumns = JoinNames(resultColumnsEl);
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the unreadable-value shape
+    /// <c>{"unreadableValue":{"column":…,"expected":…,"exceptionType":…}}</c>.
+    /// </summary>
+    private static bool TryReadUnreadableValue(
+        JsonElement observation,
+        out string column,
+        out string expected,
+        out string exceptionType)
+    {
+        column = string.Empty;
+        expected = string.Empty;
+        exceptionType = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("unreadableValue", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("column", out var columnEl)
+            || columnEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("exceptionType", out var exceptionTypeEl))
+        {
+            return false;
+        }
+
+        column = columnEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        exceptionType = ScalarText(exceptionTypeEl);
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the binary-column shape
+    /// <c>{"binaryColumn":{"column":…,"expected":…,"typeName":…}}</c>.
+    /// </summary>
+    private static bool TryReadBinaryColumn(
+        JsonElement observation,
+        out string column,
+        out string expected,
+        out string typeName)
+    {
+        column = string.Empty;
+        expected = string.Empty;
+        typeName = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("binaryColumn", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("column", out var columnEl)
+            || columnEl.ValueKind != JsonValueKind.String
+            || !body.TryGetProperty("expected", out var expectedEl)
+            || !body.TryGetProperty("typeName", out var typeNameEl))
+        {
+            return false;
+        }
+
+        column = columnEl.GetString() ?? string.Empty;
+        expected = ScalarText(expectedEl);
+        typeName = ScalarText(typeNameEl);
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to read the no-row shape <c>{"noRow":{"rowCount":0,"expectedColumns":[…]}}</c>;
+    /// the expected column names are returned joined with <c>", "</c>.
+    /// </summary>
+    private static bool TryReadNoRow(JsonElement observation, out string expectedColumns)
+    {
+        expectedColumns = string.Empty;
+
+        if (observation.ValueKind != JsonValueKind.Object
+            || !observation.TryGetProperty("noRow", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("expectedColumns", out var expectedColumnsEl)
+            || expectedColumnsEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        expectedColumns = JoinNames(expectedColumnsEl);
+        return true;
+    }
+
+    /// <summary>Joins the elements of a JSON array of names with <c>", "</c> for one diff cell.</summary>
+    private static string JoinNames(JsonElement names)
+    {
+        var parts = new List<string>();
+        foreach (var name in names.EnumerateArray())
+        {
+            parts.Add(ScalarText(name));
+        }
+
+        return string.Join(", ", parts);
     }
 
     private static string ScalarText(JsonElement element) => element.ValueKind switch
