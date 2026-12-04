@@ -46,7 +46,7 @@
     <!-- Aspire.Hosting.SqlServer 13.4.6 requires Pkcs >= 10.0.8 and NuGet.Packaging
          7.9.0 requires >= 8.0.1; both are inside GHSA-846f-f764-76mx /
          GHSA-2fmv-rv2c-59x7. Do not lower or remove. -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
     <!-- Azure.Messaging.ServiceBus 7.18.2 (via System.Memory.Data) floors System.Text.Json
          at a 6.0.x build vulnerable to CVE-2024-43485 (GHSA-8g4q-xg66-9fp4, .NET DoS;
          Dependabot alerts #31/#32/#56/#57 on the two azureservicebus providers and their
@@ -97,7 +97,7 @@
          above that floor, at the 7.1.2 servicing release with security updates, and must
          stay at or above it to avoid NU1109/NU1605 downgrade errors under
          CentralPackageTransitivePinningEnabled. -->
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="MySqlConnector" Version="2.6.2" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
     <PackageVersion Include="MongoDB.Driver" Version="3.14.1" />
