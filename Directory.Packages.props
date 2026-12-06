@@ -93,10 +93,12 @@
   </ItemGroup>
   <ItemGroup Label="Canonical clients (§5.7) — net8-era stable lines">
     <PackageVersion Include="Npgsql" Version="8.0.9" />
-    <!-- Aspire.Hosting.SqlServer 13.4.6 transitively requires >= 7.0.1. The pin sits
-         above that floor, at the 7.1.2 servicing release with security updates, and must
-         stay at or above it to avoid NU1109/NU1605 downgrade errors under
-         CentralPackageTransitivePinningEnabled. -->
+    <!-- Aspire.Hosting.SqlServer 13.4.6 transitively requires >= 7.0.1. The pin is
+         8.0.0. That major publishes no net8.0 or net9.0 asset, its AssemblyVersion is
+         8.0.0.0, and a missing Encrypt keyword means Mandatory. Do not lower it to
+         satisfy a 7.x reference: a second loaded version fails the assembly graph at
+         suite start, and NU1109/NU1605 still apply under CentralPackageTransitivePinningEnabled.
+         docs/security-matrix.md records what the managed connection string does. -->
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="MySqlConnector" Version="2.6.2" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />

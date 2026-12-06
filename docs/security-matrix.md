@@ -37,6 +37,10 @@ container starts.
   For PostgreSQL that means there is no `security:` declaration and no checked certificate.
   A server that offers TLS is not refused: Npgsql's default is `Prefer`, described under
   [PostgreSQL and the driver default](#postgresql-and-the-driver-default).
+  For a managed SQL Server dependency the connection string sets `TrustServerCertificate=true`
+  and omits `Encrypt`, which `Microsoft.Data.SqlClient` 8.0.0 reads as `Mandatory`.
+  Encryption is required and the certificate is not checked. See
+  [SQL Server and the driver default](#sql-server-and-the-driver-default).
 
 ## Server material and client expectations
 
@@ -196,7 +200,7 @@ Every Core provider, and what it can reach.
 | `mq-expect.azureservicebus` | `azureservicebus` dependency | No | Reaches the engine-provisioned emulator only |
 | `db-assert.postgres` | `postgres` dependency | No | Deferred. No `security:` block; the driver default is `Prefer`, see [below](#postgresql-and-the-driver-default) |
 | `db-assert.mysql` | `mysql` dependency | No | Deferred |
-| `db-assert.sqlserver` | `sqlserver` dependency | No | Deferred |
+| `db-assert.sqlserver` | `sqlserver` dependency | No | Deferred. No `security:` block; encryption is required and the certificate is not checked, see [below](#sql-server-and-the-driver-default) |
 | `db-assert.mongodb` | `mongodb` dependency | No | Server-side TLS deferred; mutual TLS further out |
 | `db-assert.dynamodb` | `dynamodb` dependency | No | Reaches the engine-provisioned local double only |
 | `cache-assert.elasticsearch` | `elasticsearch` dependency | No | Out of scope — see below |
@@ -218,6 +222,24 @@ What that does, against the default image and against servers whose certificates
 - The stricter modes, which no suite can set today, are the only ones that refuse a connection, and a refusal is an environment error. Under `VerifyCA` or `VerifyFull`, a certificate that fails the check reports the same error text in the observation whatever the cause (an unknown authority, a missing intermediate, a private authority checked against the system roots, or, under `VerifyFull` only, a name that does not match the host): `Exception while performing SSL handshake`. Under `Require` or a stricter mode, a server that does not offer TLS reports `SSL connection requested. No SSL enabled connection from this host is configured.` Under the default, neither happens.
 
 Turning TLS on in a custom image therefore encrypts the session without checking the peer. It does not make the dependency one of the secured targets in the table above.
+
+### SQL Server and the driver default
+
+A `sqlserver` dependency still cannot carry a `security:` block, and `db-assert.sqlserver` adds nothing to the connection string it is given. SQL seed and the per-scenario reset open that same string. For a managed dependency the string is the one Aspire 13.4.6 builds. The server portion is:
+
+```text
+Server=<host>,<port>;User ID=sa;Password=<password>;TrustServerCertificate=true
+```
+
+The database resource appends the database name through a `SqlConnectionStringBuilder` that sets only `Database`. The engine asks Aspire for a database named `<dependency>db`, so a dependency declared as `orders` is database `ordersdb`. The string contains no `Encrypt`, no `MultiSubnetFailover` and no `Connect Timeout`. A suite has no field that adds them.
+
+The driver the engine ships is `Microsoft.Data.SqlClient` 8.0.0. With the keywords above left out, that driver does the following:
+
+- A missing `Encrypt` means `Mandatory`. The driver requires an encrypted session. `TrustServerCertificate=true` is written in the string, so the certificate is not checked. A certificate from an unknown authority, and a certificate issued for another host, are both accepted. The engine contributes no trust anchor and pins no peer, so the row in the table above stays deferred.
+- A missing `MultiSubnetFailover` is enabled for this TCP server (`Server=<host>,<port>`). The driver tries the resolved addresses together and ignores `IPAddressPreference`. The engine does not set `Switch.Microsoft.Data.SqlClient.EnableMultiSubnetFailoverByDefault`.
+- A missing `Connect Timeout` is 15 seconds. On 8.0.0 that one budget covers waiting for a pooled connection as well as the login. `Connect Timeout=0` stays infinite. The engine does not set `Switch.Microsoft.Data.SqlClient.UseOverallConnectTimeoutForPoolWait`. The step's command timeout is a different limit: 30 seconds, or unlimited when the step's own budget governs.
+
+A refusal while opening the connection is an environment error, as for any other connection failure, and the run exits 0 unless `--fail-on-env-error` is passed.
 
 ## Matrix by dependency kind
 
@@ -313,7 +335,9 @@ made in the emitted client configuration rather than carried in a URL.
 Rather than leaving blanks in the tables:
 
 - **Server-side TLS for RabbitMQ, NATS, MongoDB, Redis and the relational stores (PostgreSQL, SQL
-  Server, MySQL)** remains **deferred**. The original 1.1 forecast has not been delivered;
+  Server, MySQL)** remains **deferred**. For SQL Server, deferred means there is still no
+  `security:` block. The driver default above is a different fact: encryption is required
+  and the certificate is not checked. The original 1.1 forecast has not been delivered;
   Core 1.1.0 adds inbound listener security, without widening this outbound dependency set.
   The design and acceptance criteria remain future work. Because both gates
   that exclude these kinds run at validation time, widening is additive and breaks nothing that
