@@ -120,9 +120,9 @@
          emitted db-assert.dynamodb helper reads BOOL as a nullable, and it adds
          MaxStaleConnectionRetries (default 10), which both providers set to 0 so a dropped
          connection is one request. A new AWSSDK.* package must stay on the same major. -->
-    <PackageVersion Include="AWSSDK.Core" Version="4.1.1.3" />
-    <PackageVersion Include="AWSSDK.DynamoDBv2" Version="4.1.0.4" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.3.1" />
+    <PackageVersion Include="AWSSDK.Core" Version="4.1.3" />
+    <PackageVersion Include="AWSSDK.DynamoDBv2" Version="4.1.0.6" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.4.2" />
   </ItemGroup>
   <ItemGroup Label="Avro / schema-registry (S06) — ship in lockstep with Confluent.Kafka">
     <!-- Confluent.SchemaRegistry + Serdes.Avro version-match Confluent.Kafka.
