@@ -38,6 +38,10 @@
          inside GHSA-qhrr-8q5h-9q3h, fixed in 2.5.303); pinned to the advisory-fixed 2.5.x
          build. -->
     <PackageVersion Include="MessagePack" Version="2.5.303" />
+    <!-- Arrives transitively (inferred: via Microsoft.Data.SqlClient) at 10.0.15, which is
+         inside GHSA-jhxf-6qff-p2jg (affected >= 10.0.0, <= 10.0.15, fixed in 10.0.16);
+         pinned to the patched build. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- Aspire.Hosting.MongoDB 13.4.2 required >= 1.0.0; 13.4.6 no longer declares
          SharpCompress, and MongoDB.Driver 3.14.0 requires only >= 0.48.1. The pin stays at
          1.0.0 so the resolved version does not move (it also covers the advisory fixed in
