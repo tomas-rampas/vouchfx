@@ -39,9 +39,9 @@ namespace Vouchfx.TestSupport;
 /// 10.0.26200, 2026-09-18): a connect to a held, non-listening reservation returns
 /// <c>ConnectionRefused</c>, and no netstat row exists for the port at all.  MEASURED separately
 /// on Linux (Ubuntu 24.04.4 LTS, x86-64, 2026-09-22): the same connect returns
-/// <c>ConnectionRefused</c> too, unaffected by the <c>SO_REUSEADDR</c> fix below — that fix
+/// <c>ConnectionRefused</c> too, unaffected by the <c>SO_REUSEADDR</c> handling below — that
 /// touches only the reuse flag and never calls <see cref="Socket.Listen(int)"/>, so this half of
-/// the contract held on Linux even before the fix; only the HOLD half (next paragraph) needed one.
+/// the contract held on Linux throughout; only the HOLD half (next paragraph) needed work.
 /// </para>
 /// <para>
 /// Why it stays dead — the point of holding the socket rather than releasing it: while the
@@ -67,24 +67,45 @@ namespace Vouchfx.TestSupport;
 /// address:port as long as neither is listening, which is exactly this type's shape: a plain
 /// bind of an already-bound port is EADDRINUSE on Linux only when NEITHER socket carries
 /// <c>SO_REUSEADDR</c>, and .NET's own <see cref="Socket.Bind(EndPoint)"/> forces it onto every
-/// TCP socket, so that premise does not hold for .NET specifically. <see cref="Reserve"/>
-/// therefore clears <c>SO_REUSEADDR</c> on the reservation immediately after its own bind, via
-/// <see cref="Socket.SetRawSocketOption"/> — a raw level/name pass-through to
-/// <c>setsockopt(2)</c> with no bound-socket guard. The managed
-/// <see cref="Socket.ExclusiveAddressUse"/> property cannot do this job: it throws
-/// <see cref="InvalidOperationException"/> once the socket is bound, and setting it BEFORE
-/// <see cref="Socket.Bind(EndPoint)"/> does not survive either, because
-/// <c>SystemNative_Bind</c> re-asserts <c>SO_REUSEADDR</c> unconditionally on every bind,
-/// overwriting whatever was set beforehand — only a change applied AFTER the reservation's own
-/// bind persists. That timing is also why it works: Linux's bind-conflict check reads the
-/// EXISTING owner's reuse flag at the moment of the SECOND bind, so clearing the reservation's
-/// flag after its own bind is what makes a later intruder's bind fail. MEASURED with the fix
-/// applied (same host, same date): the intruder's bind now fails with
-/// <c>AddressAlreadyInUse</c>, matching the Windows behaviour above, and the connect-refused half
-/// (previous paragraph) is unaffected. This is gated to <see cref="OperatingSystem.IsLinux"/>:
-/// the raw <c>SOL_SOCKET</c>/<c>SO_REUSEADDR</c> values (1/2) used are Linux x86-64/arm64
-/// numbers, differ on other platforms, and are unnecessary on Windows, where the measurement
-/// above already holds without them.
+/// socket created as <see cref="ProtocolType.Tcp"/>, so that premise does not hold for .NET
+/// specifically.
+/// </para>
+/// <para>
+/// An earlier fix cleared the flag on the reservation AFTER its bind, through a raw
+/// <c>setsockopt(2)</c>. That is not enough, and it is not kernel-independent. MEASURED in the
+/// Linux SDK container on Docker Desktop (kernel 6.6.87.2-microsoft-standard-WSL2, .NET 10.0.16,
+/// non-root, 2026-12-19), with the flags read back by <c>getsockopt(2)</c>: the reservation's
+/// <c>SO_REUSEADDR</c> was 1 after the bind and 0 after the clear, <c>SO_REUSEPORT</c> 0
+/// throughout, and a reuse-carrying intruder STILL bound the port. The same intruder was refused
+/// <c>AddressAlreadyInUse</c> when the reservation had never carried the flag. In the same run, a
+/// reservation bound without the flag and given it AFTER the bind admitted the intruder. So on
+/// this kernel, a flag the owner carried AT ITS BIND keeps admitting reuse binds after it is
+/// cleared, and the owner's current flag counts as well: the owner must never carry the flag.
+/// INFERRED from <c>inet_csk_get_port</c> (net/ipv4/inet_connection_sock.c): the port's bind bucket
+/// records a <c>fastreuse</c> state from the reuse flags of the sockets that bound it, and a
+/// later bind that carries <c>SO_REUSEADDR</c> is admitted on that state alone, without the
+/// per-owner conflict check that would see the cleared flag. A flag cleared after the bind
+/// leaves that state behind. Whether a given kernel line consults or refreshes it differs, which
+/// fits the earlier fix passing on the Ubuntu host and the GitHub runner and failing here.
+/// </para>
+/// <para>
+/// <see cref="Reserve"/> therefore never lets the flag reach the reservation's bind. The socket is
+/// created as <see cref="ProtocolType.Unspecified"/>, and <c>SystemNative_Bind</c> sets
+/// <c>SO_REUSEADDR</c> only when the managed protocol is <see cref="ProtocolType.Tcp"/>. A stream
+/// socket with protocol 0 is still TCP everywhere. The bucket and the owner then both record no
+/// reuse, which is the case Linux has always refused: sharing needs the flag on BOTH sockets, so
+/// it does not rest on how a kernel line treats a flag that changed after the bind. The managed
+/// <see cref="Socket.ExclusiveAddressUse"/> property cannot do this job, because
+/// <c>SystemNative_Bind</c> reasserts the flag after it. MEASURED (same container, same date): the
+/// reservation reads <c>SO_REUSEADDR</c> 0 and <c>SO_REUSEPORT</c> 0 after the bind. An intruder
+/// fails with <c>AddressAlreadyInUse</c> in each of three ways tried: a plain .NET bind, which
+/// carries <c>SO_REUSEADDR</c>; the managed <c>ReuseAddress</c> option, which also sets
+/// <c>SO_REUSEPORT</c>; and a raw <c>SO_REUSEPORT</c>. Over 200 repetitions that refusal held
+/// every time, and a connect is still <c>ConnectionRefused</c>. On Windows the protocol choice
+/// changes nothing, since no socket here sets <c>SO_REUSEADDR</c> and the measurement above
+/// stands. On macOS (BSD semantics, not measured here), a second bind of an identical
+/// address:port needs <c>SO_REUSEPORT</c> on both sockets, and the reservation carries neither
+/// flag, so the intruder is refused there too.
 /// </para>
 /// <para>
 /// The host is the IPv4 literal 127.0.0.1, not "localhost": the reservation is bound to
@@ -158,28 +179,18 @@ public sealed class DeadLoopbackEndpoint : IDisposable
     /// <returns>A reservation that holds the port until it is disposed.</returns>
     public static DeadLoopbackEndpoint Reserve()
     {
+        // ProtocolType.Unspecified, not Tcp: a stream socket with protocol 0 is TCP on every
+        // platform, but SystemNative_Bind (dotnet/runtime, pal_networking.c) forces
+        // SO_REUSEADDR on only when the managed protocol is Tcp. The reservation therefore binds
+        // without the flag, so no reuse-carrying bind can share its port (see the type-level
+        // remarks). Do not "tidy" this back to ProtocolType.Tcp.
         var reservation = new Socket(
-            AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
             // Port 0: the OS picks a port it considers unused. The successful bind is the
             // evidence it was free; holding it is what keeps it that way.
             reservation.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-
-            if (OperatingSystem.IsLinux())
-            {
-                // Undo the SO_REUSEADDR that SystemNative_Bind (dotnet/runtime,
-                // pal_networking.c) forces onto every TCP socket immediately before the bind()
-                // call above — without this, Linux lets a later, equally SO_REUSEADDR-carrying
-                // bind take the port out from under the reservation (see the type-level
-                // remarks). Must run AFTER Bind: the managed ExclusiveAddressUse setter refuses
-                // to run once bound, and running it before Bind is undone by Bind itself
-                // re-asserting SO_REUSEADDR. The raw level/name pass-through carries neither
-                // restriction.
-                const int SolSocket = 1;   // Linux x86-64/arm64 SOL_SOCKET
-                const int SoReuseAddr = 2; // Linux x86-64/arm64 SO_REUSEADDR
-                reservation.SetRawSocketOption(SolSocket, SoReuseAddr, BitConverter.GetBytes(0));
-            }
 
             return new DeadLoopbackEndpoint(
                 reservation, (IPEndPoint)reservation.LocalEndPoint!);
