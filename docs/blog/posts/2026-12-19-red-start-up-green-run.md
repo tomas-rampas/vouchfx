@@ -8,7 +8,7 @@ categories:
 
 # A screen full of exceptions, and a green run
 
-I ran the `orders-dotnet` sample today and got a few hundred lines of stack traces. PostgreSQL refusing connections. Kafka reporting that all brokers were down. A database that "does not exist".
+I ran the `orders-dotnet` sample today and got a few hundred lines of stack traces. PostgreSQL dropping connections. Kafka reporting that all brokers were down. A database that "does not exist".
 
 Then, at the bottom: five steps passed, exit code 0.
 
@@ -39,7 +39,7 @@ Scenario 'orders-end-to-end' started
 Scenario 'orders-end-to-end': PASS  (pass=5 fail=0 envError=0 inconclusive=0 total=2536 ms)
 ```
 
-Every error sits above the line `Scenario 'orders-end-to-end' started`. That line is the whole story.
+Every start-up error sits above the line `Scenario 'orders-end-to-end' started`. That line is the whole story.
 
 ## Knocking on a door that isn't open yet
 
@@ -47,11 +47,11 @@ A container that is running is not a container that is ready. PostgreSQL's proce
 
 So the engine knocks. It asks each dependency "are you ready?" over and over, and it doesn't start the first step until every one of them says yes. In my run that took about three seconds.
 
-Every "no" in those three seconds is a failed connection. A failed connection in .NET is an exception. And the health-check service logs each one as an error, stack trace included.
+Every "no" in those three seconds is a failed connection. A failed connection in .NET is an exception. And the health-check service logs each failed check as an error, usually with the stack trace. The Kafka client adds lines of its own.
 
 That's all the red was. A few dozen knocks, each answered with "not yet", each printed as if something had broken.
 
-The odd-looking `database "ordersdbdb" does not exist` is the same thing one step later: the server was up, and the database inside it hadn't been created yet. The next knock got through.
+The odd-looking `database "ordersdbdb" does not exist` is the same thing one step later: the server was up, and the database inside it hadn't been created yet. The doubled name isn't a typo: the engine names the database after the dependency plus `db`, so `ordersdb` gets `ordersdbdb`. The next knock got through.
 
 ## The proof is in the same output
 
@@ -59,7 +59,9 @@ I didn't have to take this on trust. Two lines settle it.
 
 `step 'assert-order-row': PASS (11 ms)` runs a query against that PostgreSQL database and finds the order. No connection, no pass.
 
-And when the run was over, the Kafka client logged that it had been disconnected `after 7837ms in state UP`. It had been connected for nearly eight seconds, which covers the whole test. It only lost the broker because the engine was taking the containers down.
+`step 'assert-order-event': PASS (167 ms)` reads the order's event off the Kafka topic. No broker, no pass.
+
+There's a third hint after the run was over. A Kafka client logged that it had been disconnected `after 7837ms in state UP`. The broker had been reachable for nearly eight seconds, and the client only lost it because the engine was taking the containers down.
 
 Red before the scenario starts, green while it runs, a little more red while everything is removed. The test never ran against something that wasn't there.
 
@@ -67,13 +69,13 @@ Red before the scenario starts, green while it runs, a little more red while eve
 
 It doesn't. It does the same thing and keeps quiet about it.
 
-With `depends_on` and `condition: service_healthy`, Docker runs your healthcheck command again and again until it succeeds. The early attempts fail there too. Docker just files them away, and you can read them back:
+Docker runs your healthcheck command again and again, and with `depends_on` and `condition: service_healthy` Compose waits until it reports healthy. The early attempts fail there too. Docker even has a `start_period` so those failures don't count against the container. It files the results away, and you can read the most recent ones back:
 
 ```bash
 docker inspect --format "{{json .State.Health.Log}}" <container>
 ```
 
-Kubernetes readiness probes work the same way. Every "wait until it's ready" is polling underneath, and polling means early failures. They are expected, and they are information, not errors.
+Kubernetes readiness and startup probes poll the same way, and `kubectl describe pod` lists their early failures as events. Most "wait until it's ready" mechanisms are polling underneath, and polling means early failures. They are expected, and they are information, not errors.
 
 ## What I'd actually fault
 
@@ -83,4 +85,6 @@ A "not ready yet" during start-up and a database that dies in the middle of a te
 
 That's a change to how the engine reports start-up, and it's one I want to make.
 
-Until then, read a run from the bottom. Find the `Scenario ...: PASS` or `FAIL` line and the exit code. If there's red above `Scenario ... started` and green below it, the engine was knocking, and the door opened.
+Until then, read a run from the bottom. The verdict line is what counts: `Scenario ...: PASS` means every step passed. `FAIL`, `ENV_ERROR` and `INCONCLUSIVE` each mean something different, and the last two still exit 0 unless you pass `--fail-on-env-error` or `--fail-on-inconclusive`. So don't stop at the exit code.
+
+If the verdict is `PASS` and the red sits above `Scenario ... started`, the engine was knocking, and the door opened.
