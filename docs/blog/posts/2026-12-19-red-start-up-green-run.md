@@ -85,6 +85,13 @@ A "not ready yet" during start-up and a database that dies in the middle of a te
 
 That's a change to how the engine reports start-up, and it's one I want to make.
 
-Until then, read a run from the bottom. The verdict line is what counts: `Scenario ...: PASS` means every step passed. `FAIL`, `ENV_ERROR` and `INCONCLUSIVE` each mean something different, and the last two still exit 0 unless you pass `--fail-on-env-error` or `--fail-on-inconclusive`. So don't stop at the exit code.
+Until then, read a run from the bottom. The verdict lines are what count, one per scenario.
 
-If the verdict is `PASS` and the red sits above `Scenario ... started`, the engine was knocking, and the door opened.
+- `PASS` means every step in that scenario passed.
+- `FAIL` means a step's check failed.
+- `ENV_ERROR` means the environment let the test down. A dependency that never became ready ends here.
+- `INCONCLUSIVE` means the engine couldn't decide, usually because a step timed out.
+
+An ordinary `ENV_ERROR` or `INCONCLUSIVE` can still exit 0 unless you pass `--fail-on-env-error` or `--fail-on-inconclusive`. So don't stop at the exit code.
+
+If every verdict is `PASS` and the red sits above `Scenario ... started`, the engine was knocking, and the door opened.
