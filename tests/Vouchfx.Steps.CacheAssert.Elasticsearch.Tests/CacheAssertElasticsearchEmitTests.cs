@@ -572,11 +572,13 @@ public sealed class CacheAssertElasticsearchEmitTests
     /// test's own "intruder" carried <c>SO_REUSEADDR</c> too, and the second bind SUCCEEDED.
     /// MEASURED on PR #546's first CI run (ubuntu-latest, 2026-09-22): this test failed exactly
     /// that way — the assertion expecting <see cref="SocketException"/> from the second bind saw
-    /// none. <see cref="DeadLoopbackEndpoint.Reserve"/> now clears <c>SO_REUSEADDR</c> on the
-    /// reservation immediately after its own bind (Linux-only; see
-    /// <see cref="DeadLoopbackEndpoint"/>'s own remarks for the full mechanism). MEASURED on the
-    /// same Linux host with the fix applied (2026-09-22): the HOLD half below now also passes on
-    /// the first attempt, matching Windows.
+    /// none. Clearing <c>SO_REUSEADDR</c> after the reservation's bind fixed that on the Ubuntu
+    /// host (2026-09-22), but MEASURED on the WSL2 6.6 kernel (2026-12-19) the same failure
+    /// returned. That kernel still honours a flag the owner carried at its bind after the flag is
+    /// cleared.
+    /// <see cref="DeadLoopbackEndpoint.Reserve"/> now binds a socket that never carries the flag
+    /// (see <see cref="DeadLoopbackEndpoint"/>'s own remarks for the mechanism), and the HOLD half
+    /// below passes on that kernel as well as on Windows.
     /// The two halves prove different facts on purpose: the HOLD half binds the port a second
     /// time and must fail on the first attempt (nothing can legitimately take a held port),
     /// whereas the RELEASE half asserts the reservation's own handle is closed rather than
