@@ -77,17 +77,17 @@ class VouchfxRunContractTests(unittest.TestCase):
 
     def test_ref_given_is_used_verbatim(self):
         result, output = self.execute("given", ENGINE, "v1.2.1", "acme/consumer")
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0, result.returncode, "resolve step failed")
         self.assertEqual("ref=v1.2.1\n", output)
 
     def test_ref_empty_from_engine_repository_falls_back_to_sha(self):
         result, output = self.execute("engine", ENGINE, "", ENGINE, "a" * 40)
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0, result.returncode, "resolve step failed")
         self.assertEqual(f"ref={'a' * 40}\n", output)
 
     def test_ref_empty_from_engine_repository_ignores_case(self):
         result, output = self.execute("case", ENGINE, "", "Tomas-Rampas/Vouchfx", "b" * 40)
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0, result.returncode, "resolve step failed")
         self.assertEqual(f"ref={'b' * 40}\n", output)
 
     def test_ref_empty_from_another_repository_fails_naming_the_input(self):
@@ -105,13 +105,29 @@ class VouchfxRunContractTests(unittest.TestCase):
         self.assertIn("::error", result.stdout)
         self.assertIn("vouchfx-ref", result.stdout)
 
+    def test_empty_repo_with_a_ref_fails_before_writing_output(self):
+        result, output = self.execute("emptyrepo", "", "v1.2.1", "acme/consumer")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("::error", result.stdout)
+        self.assertIn("vouchfx-repo", result.stdout)
+        self.assertNotIn("ref=", output)
+
+    def test_ref_containing_a_newline_fails_before_writing_output(self):
+        for value in ("v1\nevil=1", "v1\revil=1"):
+            with self.subTest(value=repr(value)):
+                result, output = self.execute("newline", ENGINE, value, "acme/consumer")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("::error", result.stdout)
+                self.assertIn("vouchfx-ref", result.stdout)
+                self.assertEqual("", output)
+
     def test_hostile_ref_is_not_executed(self):
         marker = self.scratch / "pwned"
         hostile = f"$(touch {marker.as_posix()})`touch {marker.as_posix()}`"
         result, output = self.execute("hostile", ENGINE, hostile, "acme/consumer")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(f"ref={hostile}\n", output)
-        self.assertFalse(marker.exists())
+        self.assertEqual(0, result.returncode, "hostile ref run failed")
+        self.assertEqual(f"ref={hostile}\n", output, "hostile ref was altered")
+        self.assertFalse(marker.exists(), "hostile ref was executed")
 
 
 if __name__ == "__main__":

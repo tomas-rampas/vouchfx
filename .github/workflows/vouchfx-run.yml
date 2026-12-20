@@ -253,6 +253,16 @@ jobs:
           CALLER_REPO: ${{ github.repository }}
           CALLER_SHA: ${{ github.sha }}
         run: |
+          if [ -z "$INPUT_REPO" ]; then
+            echo "::error title=vouchfx-repo is empty::vouchfx-repo must not be empty; omit it to build tomas-rampas/vouchfx, or set it to owner/name"
+            exit 1
+          fi
+          case "$INPUT_REF" in
+            *$'\n'*|*$'\r'*)
+              echo "::error title=vouchfx-ref is invalid::vouchfx-ref must not contain a carriage return or line feed"
+              exit 1
+              ;;
+          esac
           if [ -n "$INPUT_REF" ]; then
             ref="$INPUT_REF"
           elif [ "${CALLER_REPO,,}" = "${INPUT_REPO,,}" ]; then
