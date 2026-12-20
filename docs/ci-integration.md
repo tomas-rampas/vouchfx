@@ -454,6 +454,7 @@ jobs:
     # See "Supply-chain hygiene" for the SHA-pinned production tier.
     uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@v1
     with:
+      vouchfx-ref: v1.4.0  # engine release tag or full commit SHA; required from another repository
       scenario-path: ./tests/e2e
       fail-on-env-error: false
 ```
@@ -463,8 +464,8 @@ jobs:
 | Input | Type | Default | Purpose |
 |---|---|---|---|
 | `scenario-path` | string | `.` | Directory (relative to the caller's checkout) to search recursively for `.e2e.yaml` scenarios. |
-| `vouchfx-repo` | string | `${{ github.repository }}` | The `owner/repo` of the vouchfx repository to build from source. Override to track a fork, or to pin a released version. |
-| `vouchfx-ref` | string | `${{ github.sha }}` | The git ref (commit SHA, tag or branch) of `vouchfx-repo` to build. Recommended: a full commit SHA for supply-chain repeatability. |
+| `vouchfx-repo` | string | `tomas-rampas/vouchfx` | The `owner/repo` of the vouchfx repository to build from source. The default is the engine repository, not the calling repository. Override to track a fork. |
+| `vouchfx-ref` | string | (none) | The git ref (commit SHA, tag or branch) of `vouchfx-repo` to build. Required from another repository: the job fails before any checkout when it is empty. A call from `tomas-rampas/vouchfx` itself falls back to `github.sha`. Recommended: a full commit SHA or a release tag for supply-chain repeatability. |
 | `dotnet-version` | string | `10.0.x` | SDK used to build and run the suite. Current source needs .NET 10; the workflow also accepts the `8.0` and `9.0` forms, and a `vouchfx-ref` of 1.2.1 or earlier needs the `8.0` form. The reusable workflow and the GitLab template now default to the .NET 10 SDK, and releases that target .NET 10 need it. Keep the workflow or include ref and `vouchfx-ref` / `VOUCHFX_REF` on the same release, or set the SDK explicitly: `10.0.x` / `sdk:10.0` for releases that target .NET 10, and `8.0.x` / `sdk:8.0` for releases up to 1.2.1. Releases up to 1.2.1 need a .NET 8 SDK; 1.4.0 and later need a .NET 10 SDK. A commit pinned by SHA needs the SDK its own `global.json` names. `global.json` refuses an older SDK. Accepted forms include `10.0`, `10.0.x` and a patch such as `10.0.401`. See [Isolated SDK on GitHub Actions](#isolated-sdk-on-github-actions). |
 | `fail-on-env-error` | boolean | `false` | When `true`, an environment-error verdict fails the job with exit code 3. |
 | `fail-on-inconclusive` | boolean | `false` | When `true`, an inconclusive verdict fails the job with exit code 4. |
@@ -474,6 +475,8 @@ jobs:
 | `artifact-name` | string | `vouchfx-reports` | Name of the uploaded reports artefact. Override it when one workflow run calls the reusable workflow more than once, because artefact names are immutable within a run. |
 | `telemetry-endpoint` | string | (empty) | Optional telemetry ingest base URL. Telemetry from CI activates only when this, `telemetry-install-id` and the `telemetry-token` secret are all provided (see [Telemetry](telemetry.md)). |
 | `telemetry-install-id` | string | (empty) | Optional stable install id: any GUID chosen once per caller repository. An invalid value is ignored with a warning. |
+
+**Engine source.** In a reusable workflow the `github` context belongs to the caller, so the workflow does not default the engine source to the calling repository. `vouchfx-repo` defaults to `tomas-rampas/vouchfx`. When `vouchfx-ref` is empty and the caller is any other repository, the first step fails with an error that names `vouchfx-ref`, before any checkout or SDK step runs. Set it to an engine release tag or a full commit SHA. Only a call from `tomas-rampas/vouchfx` itself may omit it, and then it resolves to `github.sha`. A fork of the engine that calls the workflow with the defaults must set both inputs.
 
 The workflow also takes one optional secret, `telemetry-token`, the bearer token for telemetry uploads. Telemetry stays off without it.
 
@@ -606,7 +609,7 @@ For production use, pin everything to something immutable.
    A branch or tag ref — including the `v1-alpha`/`v1-rc`/`v1` convenience tags — lets the workflow definition
    change underneath you; a SHA is immutable. The trailing `# vX.Y.Z` comment is not decorative: it is
    what lets Dependabot track and bump the pin automatically.
-2. **Pin `vouchfx-ref` to a commit SHA or release tag**, never a branch.
+2. **Set `vouchfx-ref` to a commit SHA or release tag**, never a branch. The input is required from another repository, so the engine version you build is always one you chose.
 3. **Pin each `prewarm-images` entry to an immutable image digest**:
    ```yaml
    prewarm-images: |

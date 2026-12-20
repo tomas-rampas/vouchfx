@@ -1148,11 +1148,12 @@ jobs:
   vouchfx-e2e:
     uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@<40-char-commit-sha>
     with:
+      vouchfx-ref: <engine-tag-or-sha>
       scenario-path: ./tests/e2e
       fail-on-env-error: false
 ```
 
-Replace `<40-char-commit-sha>` with a full commit SHA (not a branch or tag) for supply-chain repeatability.
+Replace `<40-char-commit-sha>` with a full commit SHA (not a branch or tag) for supply-chain repeatability. Set `vouchfx-ref` to an engine release tag or a full commit SHA; the job fails at once without it when called from another repository.
 
 **Configuration options:**
 

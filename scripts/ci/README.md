@@ -13,6 +13,11 @@ controls confirm the pre-pull checks detect a lost fatal exit and changed YAML
 representation, and that the prewarm fence check detects a missing newline before
 the resume command.
 
+`test_vouchfx_run_contract.py` executes the literal `Resolve vouchfx source ref` step of
+`vouchfx-run.yml` through Bash and pins the input defaults: `vouchfx-repo` is the engine
+repository and `vouchfx-ref` is empty, which fails a call from another repository and
+falls back to `github.sha` for a call from the engine repository.
+
 The same file pins how the Docker lane is called. `docker-integration.yml` has only
 the `workflow_call` trigger with one required `reviewed_sha` input, maps no secrets,
 grants `contents: read`, and runs one job with no `if` or `needs` that checks out
