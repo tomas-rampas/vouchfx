@@ -138,8 +138,10 @@ updates:
       # for a held package is a manual look at the repository's Dependabot alerts: an update
       # that could not be produced shows there as an error, not as a pull request. No
       # scheduled workflow performs that check. The backstop that does not depend on
-      # Dependabot is NuGet audit: NuGetAuditMode resolves to all here (measured with SDK
-      # 10.0.116 via dotnet msbuild -getProperty), so transitive packages are audited too, and
+      # Dependabot is NuGet audit: NuGetAuditMode resolves to all here. That is the SDK default,
+      # not a repository setting (Directory.Build.props does not set it), measured with SDK
+      # 10.0.116, the latestFeature roll-forward of the 10.0.100 pin, via dotnet msbuild
+      # -getProperty. So transitive packages are audited too, and
       # with TreatWarningsAsErrors a new advisory fails restore in CI. The one advisory
       # suppressed in Directory.Build.props (GHSA-f7vh-h5g3-7jrh) is the exception. Security
       # updates also have their own fixed limit of 10 open pull requests; beyond that only
