@@ -108,8 +108,8 @@ test('the README states the editor is v1-only and documents the v2 modeline', ()
   );
   assert.match(
     readme,
-    /Neither is the editor's source of\s+truth/,
-    'README must state the v2 export and get_schema are not the editor source of truth',
+    /does\s+not\s+manage\s+or\s+refresh\s+that\s+export,\s+and\s+it\s+does\s+not\s+consult\s+the\s+MCP\s+`get_schema`\s+result/,
+    'README must state the extension does not manage the v2 export or consult get_schema',
   );
   assert.match(readme, /schemaVersion: v2/, 'README must show the v2 schemaVersion example');
   assert.match(readme, /telemetry: false/, 'README must show the telemetry example');

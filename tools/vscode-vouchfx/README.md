@@ -5,8 +5,10 @@ Schema-aware authoring for vouchfx `*.e2e.yaml` integration tests.
 This extension binds the **frozen v1 vouchfx JSON Schema** to `*.e2e.yaml`
 files. The editor is v1-only: a schema v2 suite is flagged, because the v1
 `metadata` definition allows no unknown properties and fixes `schemaVersion` to
-`v1`. A valid `metadata.schemaVersion: v2` or `metadata.telemetry: false` shows
-as an error in the editor although the engine accepts it. Add an explicit
+`v1`. A valid v2 file (`metadata.schemaVersion: v2`, with the optional
+`metadata.telemetry: false` field) shows as an error in the editor, although the
+engine accepts it. The engine selects v1 unless `metadata.schemaVersion: v2` is
+present, and v1 rejects `telemetry`. Add an explicit
 modeline to validate against v2; see [Explicit v2 files](#explicit-v2-files).
 
 Authors get:
@@ -305,8 +307,8 @@ association. The engine still requires `metadata.schemaVersion: v2`.
 
 The modeline is a manual step for each file. The v2 export from
 `vouchfx schema --schema-version v2` and the MCP `get_schema` tool with
-`version` set to `v2` are separate surfaces. Neither is the editor's source of
-truth. The default association is always the v1 schema. A file opts into v2
-only through its own modeline, which points at a v2 export the author
-generates. The extension neither generates nor refreshes that export, and it
-does not consult the MCP `get_schema` tool.
+`version` set to `v2` are separate surfaces. The default association is always
+the v1 schema. A file opts into v2 only through its own modeline, which points
+the YAML language server at a v2 export the author generates; for that file, the
+export is the editor's validation source. The extension does not manage or
+refresh that export, and it does not consult the MCP `get_schema` result.
