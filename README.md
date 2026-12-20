@@ -255,7 +255,7 @@ jobs:
   vouchfx-e2e:
     uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@v1  # convenience tag; pin a full SHA for production (see CI integration)
     with:
-      vouchfx-ref: v1.4.0  # engine release tag or full commit SHA (required)
+      vouchfx-ref: <engine-tag-or-sha>  # engine release tag or full commit SHA (required)
       scenario-path: ./tests/e2e
 ```
 

@@ -28,7 +28,9 @@ class VouchfxRunContractTests(unittest.TestCase):
         cls.data = workflow(REUSABLE)
         cls.job = "run-suite"
         cls.resolve = step(RESOLVE, cls.data, job_name=cls.job)
-        cls.scratch = Path(tempfile.mkdtemp(prefix="vouchfx-run-contract-"))
+        cls.tmp = tempfile.TemporaryDirectory(prefix="vouchfx-run-contract-")
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.scratch = Path(cls.tmp.name)
 
     def execute(self, name, input_repo, input_ref, caller_repo, caller_sha="c0ffee" * 6 + "c0ff"):
         directory = Path(tempfile.mkdtemp(prefix=name + "-", dir=self.scratch))
@@ -61,6 +63,18 @@ class VouchfxRunContractTests(unittest.TestCase):
         self.assertEqual(ENV_NAMES, set(self.resolve["env"]))
         self.assertNotIn("${{", self.resolve["run"])
 
+    def test_header_documents_the_required_ref(self):
+        header = []
+        for line in REUSABLE.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("#"):
+                break
+            header.append(line)
+        text = "\n".join(header)
+        self.assertIn("vouchfx-ref: <engine-tag-or-sha>", text)
+        flat = " ".join(text.replace("#", " ").split())
+        self.assertNotIn("defaults to this workflow's own ref", flat)
+        self.assertNotIn("default `vouchfx-ref` is this workflow's own SHA", flat)
+
     def test_ref_given_is_used_verbatim(self):
         result, output = self.execute("given", ENGINE, "v1.2.1", "acme/consumer")
         self.assertEqual(0, result.returncode, result.stderr)
@@ -88,6 +102,8 @@ class VouchfxRunContractTests(unittest.TestCase):
         result, output = self.execute("fork", ENGINE, "", "someone/vouchfx")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual("", output)
+        self.assertIn("::error", result.stdout)
+        self.assertIn("vouchfx-ref", result.stdout)
 
     def test_hostile_ref_is_not_executed(self):
         marker = self.scratch / "pwned"

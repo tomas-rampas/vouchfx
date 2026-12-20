@@ -454,7 +454,7 @@ jobs:
     # See "Supply-chain hygiene" for the SHA-pinned production tier.
     uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@v1
     with:
-      vouchfx-ref: v1.4.0  # engine release tag or full commit SHA; required from another repository
+      vouchfx-ref: <engine-tag-or-sha>  # engine release tag or full commit SHA; required from another repository
       scenario-path: ./tests/e2e
       fail-on-env-error: false
 ```
@@ -605,6 +605,8 @@ For production use, pin everything to something immutable.
 1. **Pin the `uses:` reference to a full commit SHA**, not a moving branch or tag:
    ```yaml
    uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v1.2.1
+   with:
+     vouchfx-ref: <engine-tag-or-sha>
    ```
    A branch or tag ref — including the `v1-alpha`/`v1-rc`/`v1` convenience tags — lets the workflow definition
    change underneath you; a SHA is immutable. The trailing `# vX.Y.Z` comment is not decorative: it is
