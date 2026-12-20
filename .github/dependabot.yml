@@ -31,9 +31,8 @@
 # System.Text.Json). A Dependabot bump of one of those (or of Aspire.Hosting.*) can fail
 # restore with NU1109/NU1605; resolve it on the PR branch by moving the paired pins together,
 # not by reverting the bump. A System.Text.Json major is the exception: it stays held in
-# the nuget `ignore` list below, although the repository now targets net10.0, because 11.x
-# has no supported asset for the net8.0 provider-contract libraries and the event-wire
-# contract was checked only against 10.x.
+# the nuget `ignore` list below, because the event-wire contract was checked only against
+# 10.x.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -175,19 +174,14 @@ updates:
       # it is merged.
       - dependency-name: "Npgsql"
         update-types: ["version-update:semver-major"]
-      # System.Text.Json versions with the .NET release. Its major stays held although the
-      # repository now targets net10.0: EventContractFreezeTests asserts that the central pin
-      # in Directory.Packages.props is on major 10, the major the event-wire contract was
-      # checked against. The five provider-contract libraries and the two example provider
-      # templates stay on net8.0 (VouchfxProviderContractTargetFramework in
-      # Directory.Build.props), where 11.x has no supported asset: it ships only net10.0,
-      # net11.0, net462 and netstandard2.0, so a net8.0 library that gains it transitively
-      # takes the netstandard2.0 asset, which is unsupported on net8.0. A net10.0 project that
-      # references 11.x directly takes it and ships it beside the application, replacing the
-      # framework serializer the event-wire contract was checked against. Both were measured
-      # with SDK 10.0.115 (see the System.Text.Json pin comment in Directory.Packages.props).
-      # Revisit when the provider-contract libraries leave net8.0 and the event-wire notes
-      # have been re-checked against the new major. Dependabot's NuGet version updates act
+      # System.Text.Json versions with the .NET release. Its major stays held:
+      # EventContractFreezeTests asserts that the central pin in Directory.Packages.props is
+      # on major 10, the major the event-wire contract was checked against. A net10.0 project
+      # that references 11.x directly takes it and ships it beside the application, replacing
+      # the framework serializer the event-wire contract was checked against (measured with
+      # SDK 10.0.115; see the System.Text.Json pin comment in Directory.Packages.props).
+      # Revisit when the event-wire notes have been re-checked against the new major.
+      # Dependabot's NuGet version updates act
       # only on packages a project references directly (a PackageReference, or a
       # GlobalPackageReference, which this repository does not use), and no project
       # references System.Text.Json directly at present, so this hold currently matches no

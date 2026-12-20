@@ -55,7 +55,7 @@ public sealed class ProviderAcquisitionTests
     }
 
     [Fact]
-    public async Task Dependency_solver_backtracks_to_satisfy_shared_ranges_and_selects_net8_assets()
+    public async Task Dependency_solver_backtracks_to_satisfy_shared_ranges_and_selects_net10_assets()
     {
         var feed = Temp(); var build = Temp(); var id = Unique(); var a = Unique(); var b = Unique(); var shared = Unique();
         Package(feed, shared, "1.0.0", Compile(Temp(), shared, "public class SharedV1 { }"));
@@ -85,27 +85,41 @@ public sealed class ProviderAcquisitionTests
     public async Task Incompatible_dependency_framework_is_skipped_when_a_compatible_version_satisfies_the_range()
     {
         var feed = Temp(); var id = Unique(); var dependency = Unique();
-        Package(feed, dependency, "1.0.0", Compile(Temp(), dependency, "public class Net9Only { }"), framework: "net9.0");
-        Package(feed, dependency, "2.0.0", Compile(Temp(), dependency, "public class Net8Compatible { }"));
+        Package(feed, dependency, "1.0.0", Compile(Temp(), dependency, "public class Net11Only { }"), framework: "net11.0");
+        Package(feed, dependency, "2.0.0", Compile(Temp(), dependency, "public class Compatible { }"));
         Package(feed, id, "1.0.0", Compile(Temp(), id, Provider), new[] { Dependency(dependency, "[1.0.0,3.0.0)") });
         var installed = await new ProviderStore(Temp()).InstallAsync(id, null, feed, CancellationToken.None);
         Assert.Contains(installed.PackageSha256!.Keys, key => key.Contains(dependency + ".2.0.0", StringComparison.OrdinalIgnoreCase));
     }
 
-    // Provider packages are resolved for net8.0 only, even though the CLI itself runs on
-    // net10.0: a provider built for the frozen net8.0 contract loads in older and current
-    // CLIs alike. A package carrying only lib/net10.0 assets is therefore refused, not
-    // silently installed. Unlike the net9.0-only dependency test above, which covers a
-    // skipped dependency version on the success path, this covers the refusal of the root
-    // package itself: the exact dependency-graph diagnostic and no store or transaction residue.
-    [Fact]
-    public async Task Net10_only_provider_package_is_refused_with_the_dependency_graph_diagnostic_and_nothing_installed()
+    // Provider packages are resolved for net10.0, the contract framework from 1.5.0, with a
+    // fallback to lib/net8.0 assets so providers built against earlier SDK packages stay
+    // installable. A package carrying only lib/net10.0 assets and one carrying only
+    // lib/net8.0 assets are both accepted.
+    [Theory]
+    [InlineData("net10.0")]
+    [InlineData("net8.0")]
+    public async Task Provider_package_with_net10_or_net8_lib_assets_is_installed(string framework)
     {
         var feed = Temp(); var root = Temp(); var id = Unique();
-        Package(feed, id, "1.0.0", Compile(Temp(), id, Provider), framework: "net10.0");
+        Package(feed, id, "1.0.0", Compile(Temp(), id, Provider), framework: framework);
+        var store = new ProviderStore(root);
+        var installed = await store.InstallAsync(id, null, feed, CancellationToken.None);
+        Assert.Equal(id, Assert.Single(store.List()).Id);
+        Assert.True(File.Exists(Path.Combine(installed.Directory, id + ".dll")));
+        Assert.Empty(Directory.GetFileSystemEntries(Transactions(root)));
+    }
+
+    // A package whose only lib assets target a framework newer than the contract framework is
+    // refused with the dependency-graph diagnostic and leaves no store or transaction residue.
+    [Fact]
+    public async Task Provider_package_built_for_a_newer_framework_is_refused_with_the_dependency_graph_diagnostic_and_nothing_installed()
+    {
+        var feed = Temp(); var root = Temp(); var id = Unique();
+        Package(feed, id, "1.0.0", Compile(Temp(), id, Provider), framework: "net11.0");
         var store = new ProviderStore(root);
         var refusal = await Assert.ThrowsAsync<ProviderLoadException>(() => store.InstallAsync(id, null, feed, CancellationToken.None));
-        Assert.Equal("Provider dependency graph has incompatible version ranges, host assemblies or lib assets for the net8.0 provider contract framework.", refusal.Message);
+        Assert.Equal("Provider dependency graph has incompatible version ranges, host assemblies or lib assets for the net10.0 provider contract framework.", refusal.Message);
         Assert.Empty(store.List());
         Assert.Empty(Directory.GetFileSystemEntries(Transactions(root)));
     }
@@ -578,13 +592,13 @@ public sealed class ProviderAcquisitionTests
     private static string Transactions(string root) => Path.Combine(Path.GetDirectoryName(root)!, "." + Path.GetFileName(root) + ".transactions");
     private static PackageDependency Dependency(string id, string range) => new(id, VersionRange.Parse(range));
 
-    private static void Package(string feed, string id, string version, string dll, PackageDependency[]? dependencies = null, (string Source, string Target)[]? extra = null, string framework = "net8.0")
+    private static void Package(string feed, string id, string version, string dll, PackageDependency[]? dependencies = null, (string Source, string Target)[]? extra = null, string framework = "net10.0")
     {
         var builder = new PackageBuilder { Id = id, Version = NuGetVersion.Parse(version), Description = "Acquisition regression fixture" };
         builder.Authors.Add("test");
         builder.Files.Add(new PhysicalPackageFile { SourcePath = dll, TargetPath = "lib/" + framework + "/" + Path.GetFileName(dll) });
         foreach (var file in extra ?? Array.Empty<(string, string)>()) builder.Files.Add(new PhysicalPackageFile { SourcePath = file.Source, TargetPath = file.Target });
-        builder.DependencyGroups.Add(new PackageDependencyGroup(NuGetFramework.ParseFolder("net8.0"), dependencies ?? Array.Empty<PackageDependency>()));
+        builder.DependencyGroups.Add(new PackageDependencyGroup(NuGetFramework.ParseFolder(framework), dependencies ?? Array.Empty<PackageDependency>()));
         using var output = File.Create(Path.Combine(feed, id + "." + version + ".nupkg")); builder.Save(output);
     }
 

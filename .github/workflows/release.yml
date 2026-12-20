@@ -737,6 +737,14 @@ jobs:
           $env:NUGET_PACKAGES = Join-Path $env:RUNNER_TEMP 'distribution-empty-cache'
           New-Item -ItemType Directory -Path $scratch -Force | Out-Null
           Set-Location $scratch
+          # This step runs outside the checkout, so the repository's global.json does
+          # not apply and the muxer would take the newest SDK on the image. A scratch
+          # global.json pins the 10.0 band instead (latestFeature rolls only within
+          # 10.0 and fails closed), and the assertion makes a drift visible.
+          Set-Content -LiteralPath (Join-Path $scratch 'global.json') -Encoding utf8 -Value '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}'
+          $sdkVersion = (dotnet --version)
+          if ($LASTEXITCODE -ne 0 -or -not $sdkVersion.StartsWith('10.0.')) { throw "Expected a 10.0 SDK for the tool install, got: $sdkVersion" }
+          Write-Output "Tool install SDK: $sdkVersion"
           Remove-Item Env:ASPIRE_DCP_PATH -ErrorAction SilentlyContinue
           $config = Join-Path $scratch 'candidate-only.config'
           $source = [System.Security.SecurityElement]::Escape($feed)
@@ -815,22 +823,38 @@ jobs:
       # right here, and invoke the just-installed shim by its full path for the immediate
       # --version smoke check within THIS SAME step (a $GITHUB_PATH append never affects the
       # step that wrote it).
+      #
+      # SDK pin: the sparse checkout above carries no global.json, so the muxer would
+      # take the newest SDK on the image. The install therefore runs from a scratch
+      # directory holding a global.json that pins the 10.0 band (latestFeature rolls
+      # only within 10.0 and fails closed) and asserts it. The `vouchfx run` steps below
+      # execute the installed tool on a runtime, not through the SDK, so they do not
+      # depend on it.
       - name: Install packed vouchfx tool (global, from the release nupkg)
         run: |
           set -euo pipefail
-          python - <<'PY'
+          nupkg_dir="$(pwd)/release-nuget"
+          pin_dir="$RUNNER_TEMP/smoke-test-sdk-pin"
+          mkdir -p "$pin_dir"
+          printf '%s\n' '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > "$pin_dir/global.json"
+          cd "$pin_dir"
+          sdk_version="$(dotnet --version)"
+          echo "Tool install SDK: $sdk_version"
+          [[ "$sdk_version" == 10.0.* ]]
+          python - "$nupkg_dir" <<'PY'
           import os
+          import sys
           from pathlib import Path
           import xml.etree.ElementTree as ET
           root = ET.Element('configuration')
           sources = ET.SubElement(root, 'packageSources')
           ET.SubElement(sources, 'clear')
-          ET.SubElement(sources, 'add', key='candidate', value=str(Path('release-nuget').resolve()))
+          ET.SubElement(sources, 'add', key='candidate', value=str(Path(sys.argv[1]).resolve()))
           ET.ElementTree(root).write(Path(os.environ['RUNNER_TEMP']) / 'candidate-only.config')
           PY
           NUGET_PACKAGES="$RUNNER_TEMP/candidate-install-cache" dotnet tool install --global \
             --configfile "$RUNNER_TEMP/candidate-only.config" --version "$VERSION" vouchfx
-          candidate=$(sha256sum "release-nuget/vouchfx.$VERSION.nupkg" | cut -d' ' -f1)
+          candidate=$(sha256sum "$nupkg_dir/vouchfx.$VERSION.nupkg" | cut -d' ' -f1)
           stored="$HOME/.dotnet/tools/.store/vouchfx/$VERSION/vouchfx/$VERSION/vouchfx.$VERSION.nupkg"
           test "$(sha256sum "$stored" | cut -d' ' -f1)" = "$candidate"
           echo "Installed candidate SHA256: $candidate"

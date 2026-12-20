@@ -16,19 +16,17 @@
          them. -->
     <VouchfxEngineVersion Condition="'$(Version)' != ''">$(Version)</VouchfxEngineVersion>
     <VouchfxEngineVersion Condition="'$(VouchfxEngineVersion)' == ''">1.5.0</VouchfxEngineVersion>
-    <!-- The engine, providers, CLI, tests and examples target .NET 10 (LTS). The
+    <!-- The engine, providers, CLI, tests and examples target .NET 10 (LTS). From 1.5.0 the
          published library closure that external providers compile against
          (Vouchfx.Sdk, Vouchfx.Sdk.Testing, Vouchfx.Engine.Abstractions, .Authoring and
-         .Compilation) keeps net8.0 in its own project file for the v1.x series: the v1
-         provider contract is frozen and existing external providers are built against
-         net8.0, and a net8.0 library loads unchanged in the net10.0 host. Those five
-         projects set TargetFramework to VouchfxProviderContractTargetFramework, so the
-         decision lives here once. Every package they depend on must keep a net8.0 (or
-         netstandard2.0) asset for as long as this stays net8.0. The two worked-example
-         provider templates (examples/Example.Steps.Hello and .Echo, not their tests)
-         use the same property, so a provider copied from them installs through
-         `vouchfx providers install` (net8.0 assets) and loads in older net8.0 CLIs. -->
-    <VouchfxProviderContractTargetFramework>net8.0</VouchfxProviderContractTargetFramework>
+         .Compilation) follows the same baseline, and so do the two worked-example provider
+         templates (examples/Example.Steps.Hello and .Echo, not their tests). They set
+         TargetFramework to VouchfxProviderContractTargetFramework, so the decision lives
+         here once. Providers built for net8.0 against earlier SDK packages still load in
+         the net10.0 host; a new provider needs to target net10.0 to reference the 1.5.0
+         SDK. `vouchfx providers install` selects net10.0 package assets and falls back to
+         net8.0 assets. -->
+    <VouchfxProviderContractTargetFramework>net10.0</VouchfxProviderContractTargetFramework>
     <TargetFramework>net10.0</TargetFramework>
     <!-- Lets the CLI, test hosts and executable fixtures run when only a newer major
          runtime than .NET 10 is installed. -->
