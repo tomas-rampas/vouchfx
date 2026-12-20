@@ -68,7 +68,23 @@ public sealed class ProviderAcquisitionTests
             extra: new[] { (Compile(Temp(), "WrongFramework", "public class Wrong { }"), "lib/netstandard2.0/WrongFramework.dll") });
         var installed = await new ProviderStore(Temp()).InstallAsync(id, null, feed, CancellationToken.None);
         Assert.Contains(installed.PackageSha256!.Keys, key => key.Contains(a + ".2.0.0", StringComparison.OrdinalIgnoreCase));
+        Assert.True(File.Exists(Path.Combine(installed.Directory, id + ".dll")));
         Assert.False(File.Exists(Path.Combine(installed.Directory, "WrongFramework.dll")));
+    }
+
+    // Resolution filters packages with no compatible lib asset before extraction, so this refusal
+    // is only reachable by calling ProviderArchive.ExtractAsync directly (InstallAsync stops
+    // earlier with the dependency-graph message).
+    [Fact]
+    public async Task Extraction_refuses_a_package_whose_only_lib_asset_is_newer_than_net10()
+    {
+        var feed = Temp(); var id = Unique();
+        Package(feed, id, "1.0.0", Compile(Temp(), id, Provider), framework: "net11.0");
+        var archive = Path.Combine(feed, id + ".1.0.0.nupkg");
+        var package = new ProviderPackage(new PackageIdentity(id, NuGetVersion.Parse("1.0.0")), archive, "unused",
+            Array.Empty<PackageDependency>(), false);
+        var error = await Assert.ThrowsAsync<ProviderLoadException>(() => ProviderArchive.ExtractAsync(package, Temp(), CancellationToken.None));
+        Assert.Contains("net10.0 provider contract framework", error.Message);
     }
 
     [Fact]

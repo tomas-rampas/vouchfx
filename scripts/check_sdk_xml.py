@@ -185,6 +185,9 @@ def check_package(path, library=None):
         expected = f"lib/{LIBRARY_FRAMEWORK}/{library}.xml" if library else TOOL_SETTINGS
         if expected not in names:
             raise InvalidPublication("required XML package member is missing")
+        if library and any(name.lower().startswith("lib/")
+                           and not name.lower().startswith(f"lib/{LIBRARY_FRAMEWORK}/") for name in names):
+            raise InvalidPublication("library package carries a lib asset outside the release framework")
         if not library and {entry.filename for entry in xml_entries} != {"[Content_Types].xml", TOOL_SETTINGS}:
             raise InvalidPublication("CLI package contains unexpected XML")
         for entry in xml_entries:

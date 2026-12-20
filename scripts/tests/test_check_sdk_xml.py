@@ -244,6 +244,11 @@ class PublicationTests(unittest.TestCase):
                      "CLI tool-settings contract", library=None)
         self.refused([], "required XML package member is missing", library=None)
 
+    def test_stray_lib_asset_for_another_framework_is_refused(self):
+        for stray in (f"lib/net8.0/{LIBRARY}.xml", f"lib/net8.0/{LIBRARY}.dll"):
+            self.refused([(LIB_XML, documentation()), (stray, documentation())],
+                         "lib asset outside the release framework")
+
     def test_other_xml_members_are_not_exempt(self):
         self.refused([(LIB_XML, documentation()), ("content/schema.xml", b'<source>{"note":"REQ-014"}</source>')],
                      "internal publication prose")

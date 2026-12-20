@@ -824,10 +824,10 @@ jobs:
       # --version smoke check within THIS SAME step (a $GITHUB_PATH append never affects the
       # step that wrote it).
       #
-      # SDK pin: the sparse checkout above carries no global.json, so the muxer would
-      # take the newest SDK on the image. The install therefore runs from a scratch
-      # directory holding a global.json that pins the 10.0 band (latestFeature rolls
-      # only within 10.0 and fails closed) and asserts it. The `vouchfx run` steps below
+      # SDK pin: the sparse checkout above keeps the root global.json, but the install
+      # runs from a scratch directory outside it, holding its own global.json that pins
+      # the 10.0 band (latestFeature rolls only within 10.0 and fails closed) and
+      # asserts it, so the pin does not depend on the checkout's contents. The `vouchfx run` steps below
       # execute the installed tool on a runtime, not through the SDK, so they do not
       # depend on it.
       - name: Install packed vouchfx tool (global, from the release nupkg)
