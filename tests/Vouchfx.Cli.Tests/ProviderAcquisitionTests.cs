@@ -479,7 +479,8 @@ public sealed class ProviderAcquisitionTests
     {
         var feed = Temp(); var root = Temp(); var id = "Vouchfx.Community.JsonRpc";
         var binary = Path.Combine(AppContext.BaseDirectory, "fixtures", "jsonrpc", id + ".dll");
-        Package(feed, id, "1.0.0", binary);
+        // The published provider is a real net8.0 binary: pack it as lib/net8.0 to exercise the net8.0 fallback.
+        Package(feed, id, "1.0.0", binary, framework: "net8.0");
         Assert.Equal(0, (await Cli("providers", "install", id, "--source", feed, "--directory", root)).Exit);
         var installed = Assert.Single(new ProviderStore(root).List());
         Assert.Equal(SHA256.HashData(File.ReadAllBytes(binary)), SHA256.HashData(File.ReadAllBytes(Path.Combine(installed.Directory, id + ".dll"))));
