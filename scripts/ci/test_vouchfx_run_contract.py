@@ -41,7 +41,9 @@ class VouchfxRunContractTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in ENV_NAMES}
         env.update(INPUT_REPO=input_repo, INPUT_REF=input_ref, CALLER_REPO=caller_repo,
                    CALLER_SHA=caller_sha, GITHUB_OUTPUT=str(output))
-        result = subprocess.run([BASH, str(script)], env=env, capture_output=True, timeout=30, text=True)
+        self.cwd = directory
+        result = subprocess.run([BASH, str(script)], env=env, cwd=directory, capture_output=True,
+                                timeout=30, text=True)
         return result, output.read_text(encoding="utf-8")
 
     def test_resolve_step_is_first_and_checkout_consumes_its_output(self):
@@ -122,12 +124,11 @@ class VouchfxRunContractTests(unittest.TestCase):
                 self.assertEqual("", output)
 
     def test_hostile_ref_is_not_executed(self):
-        marker = self.scratch / "pwned"
-        hostile = f"$(touch {marker.as_posix()})`touch {marker.as_posix()}`"
+        hostile = "$(touch pwned)`touch pwned`"
         result, output = self.execute("hostile", ENGINE, hostile, "acme/consumer")
         self.assertEqual(0, result.returncode, "hostile ref run failed")
         self.assertEqual(f"ref={hostile}\n", output, "hostile ref was altered")
-        self.assertFalse(marker.exists(), "hostile ref was executed")
+        self.assertFalse((self.cwd / "pwned").exists(), "hostile ref was executed")
 
 
 if __name__ == "__main__":
