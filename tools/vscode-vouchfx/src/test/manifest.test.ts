@@ -97,3 +97,35 @@ test('the schema URL resolves to a file that exists, parses, and is v1', () => {
   assert.equal(schema['$schema'], 'https://json-schema.org/draft/2020-12/schema');
   assert.ok(typeof schema['$defs'] === 'object' && schema['$defs'] !== null, 'schema has $defs');
 });
+
+test('the README states the editor is v1-only and documents the v2 modeline', () => {
+  const readme = readFileSync(path.resolve(extensionRoot, 'README.md'), 'utf8');
+  assert.match(readme, /editor is v1-only/, 'README must state the editor is v1-only');
+  assert.match(
+    readme,
+    /never requests a v2\s+export/,
+    'README must state the live export never requests a v2 export',
+  );
+  assert.match(
+    readme,
+    /Neither is the editor's source of\s+truth/,
+    'README must state the v2 export and get_schema are not the editor source of truth',
+  );
+  assert.match(readme, /schemaVersion: v2/, 'README must show the v2 schemaVersion example');
+  assert.match(readme, /telemetry: false/, 'README must show the telemetry example');
+  assert.match(
+    readme,
+    /# yaml-language-server: \$schema=/,
+    'README must show the yaml-language-server modeline',
+  );
+
+  const start = readme.indexOf('## How the schema is bound');
+  assert.ok(start >= 0, 'README must have a "How the schema is bound" section');
+  const next = readme.indexOf('\n## ', start + 1);
+  const section = readme.slice(start, next === -1 ? undefined : next);
+  assert.match(
+    section,
+    /x-vouchfx-schema-version: v1/,
+    'the schema-binding section must state the v1 version marker',
+  );
+});
