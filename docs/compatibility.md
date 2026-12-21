@@ -1,11 +1,11 @@
 # Version compatibility
 
-This page records, for each Core release, the runtime it targets, the `Vouchfx.Mcp` release that pins it, how the samples validated it and the `Vouchfx.Sdk` version published with it.
+This page records, for the Core releases listed below (1.2.0, 1.2.1, 1.4.0 and the 1.5.0-rc.1 pre-release), the runtime it targets, the `Vouchfx.Mcp` release that pins it, how the samples validated it and the `Vouchfx.Sdk` version published with it.
 
 | Core release | Runtime target | `Vouchfx.Mcp` release that pins it | Samples validation | `Vouchfx.Sdk` version | Notes |
 |---|---|---|---|---|---|
 | 1.5.0-rc.1 | .NET 10 (engine and CLI); the provider contract libraries target .NET 8 | none | No samples pin or validation at 1.5.0-rc.1 | 1.5.0-rc.1 | Pre-release, not stable and not the latest stable release. No `Vouchfx.Mcp` release pins it, so MCP refuses it. |
-| 1.4.0 | .NET 10 | 1.4.0 | `ENGINE_PIN` source build, and published-tool validation with CLI 1.4.0 | 1.4.0 | |
+| 1.4.0 | .NET 10 (engine and CLI); the provider contract libraries target .NET 8 | 1.4.0 | `ENGINE_PIN` source build, and published-tool validation with CLI 1.4.0 | 1.4.0 | |
 | 1.2.1 | .NET 8 | none | Not validated by the current samples | 1.2.1 | Bundles MySqlConnector 2.4.0; see [below](#mysqlconnector-in-121). |
 | 1.2.0 | .NET 8 | 1.1.0 | Source adoption at the 1.2.0 commit, recorded in the samples repository's validation records | 1.2.0 | The version the community providers hub currently builds against (`VouchfxSdkVersion` 1.2.0). |
 

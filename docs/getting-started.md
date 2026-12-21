@@ -59,7 +59,7 @@ job, which builds with the next major SDK, remains advisory. Microsoft's
 [runtime selection rules](https://learn.microsoft.com/en-us/dotnet/core/versions/selection)
 describe the explicit major roll-forward policy used by executables built from current source.
 
-For the runtime, MCP release, samples validation and `Vouchfx.Sdk` version of each Core release, see [Version compatibility](compatibility.md).
+For the runtime, MCP release, samples validation and `Vouchfx.Sdk` version of the listed Core releases from 1.2.0 onward, see [Version compatibility](compatibility.md).
 
 Microsoft lists .NET 8 and .NET 9 support ending on 10 November 2026, and .NET 10 support ending on 14 November 2028. These are Microsoft's runtime lifecycle dates; see the [official support policy](https://dotnet.microsoft.com/en-us/platform/support/policy) when choosing your application's runtime.
 
