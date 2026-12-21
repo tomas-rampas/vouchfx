@@ -501,6 +501,7 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/select-dotnet-runtime.ps1 -ExpectedDotnet $env:EXPECTED_DOTNET
 
+      # Isolated install asserting 10.0.*.
       - name: Require the isolated .NET 10 product SDK
         run: |
           set -euo pipefail
@@ -635,6 +636,7 @@ jobs:
           done
 
       # CycloneDX SBOM — install, run, uninstall (no residual global tool).
+      # Runs in the checkout; global.json applies.
       - name: Generate SBOM (CycloneDX JSON, spec 1.7)
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -1389,6 +1391,7 @@ jobs:
           Remove-Item $pfxPath -Force
 
       # Install WiX v4 dotnet tool if not already available.
+      # Runs in the checkout; global.json applies.
       # In dev environments, wix is typically installed globally.
       - name: Ensure WiX v4 tool is available
         run: |

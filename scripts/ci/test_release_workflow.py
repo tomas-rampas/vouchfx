@@ -3705,11 +3705,17 @@ class SdkPinAndBaselineTests(unittest.TestCase):
                 self.assertIn("11.0 band", flat)
                 self.assertIn("scratch global.json", flat)
 
-    def test_compatibility_lanes_load_the_net10_example_output(self):
+    def test_compatibility_lanes_load_the_net8_example_output(self):
         text = self.read(".github/workflows/dotnet-compatibility.yml")
         copies = re.findall(r"cp examples/Example\.Steps\.Hello/bin/Release/(net[0-9.]+)/Example\.Steps\.Hello\.dll", text)
-        self.assertEqual(["net10.0", "net10.0"], copies)
-        self.assertNotIn("bin/Release/net8.0", text)
+        self.assertEqual(["net8.0", "net8.0"], copies)
+        self.assertNotIn("bin/Release/net10.0", text)
+        builds = re.findall(r"dotnet build examples/Example\.Steps\.Hello[^\n]*\n[^\n]*", text)
+        self.assertEqual(2, len(builds), builds)
+        for build in builds:
+            with self.subTest(build=build):
+                self.assertIn("-p:VouchfxProviderContractTargetFramework=net8.0", build)
+                self.assertNotIn("--no-restore", build)
 
     def test_baseline_docs_no_longer_keep_a_net8_asset(self):
         pages = ("README.md", "CHANGELOG.md", "docs/getting-started.md", "docs/external-providers.md",
@@ -3721,12 +3727,36 @@ class SdkPinAndBaselineTests(unittest.TestCase):
                 with self.subTest(page=page, phrase=phrase):
                     self.assertNotIn(phrase, text)
 
+    def test_blueprint_records_the_dated_net10_baseline_decision(self):
+        text = self.read("docs/01_Technical_Architecture_and_Engineering_Blueprint.md")
+        start = text.index("**.NET runtime baseline.")
+        paragraph = text[start:text.index("\n", start)]
+        self.assertIn("20 December 2026", paragraph)
+        self.assertIn("net10.0", paragraph)
+
+    def test_docs_impact_pages_do_not_require_net8_provider_targets(self):
+        pages = ("README.md", "docs/getting-started.md", "docs/external-providers.md",
+                 "src/Sdk/Vouchfx.Sdk/README.md", "src/Cli/Vouchfx.Cli/PACKAGE_README.md",
+                 "CONTRIBUTING.md", "docs/01_Technical_Architecture_and_Engineering_Blueprint.md")
+        forbidden = (r"targets?\s+`net8\.0`", r"net10\.0`-only package is refused")
+        for page in pages:
+            text = self.read(page)
+            for pattern in forbidden:
+                with self.subTest(page=page, pattern=pattern):
+                    self.assertIsNone(re.search(pattern, text))
+
     def test_changelog_1_5_0_section_has_a_breaking_entry(self):
         text = self.read("CHANGELOG.md")
         start = text.index("## [1.5.0]")
         following = re.search(r"^## \[", text[start + 1:], re.MULTILINE)
         section = text[start:start + 1 + following.start()] if following else text[start:]
-        self.assertTrue(any("Breaking" in line for line in section.splitlines()), section[:200])
+        changed = section[section.index("### Changed"):]
+        next_block = re.search(r"^### ", changed[1:], re.MULTILINE)
+        if next_block:
+            changed = changed[:1 + next_block.start()]
+        bullets = re.split(r"^- ", changed, flags=re.MULTILINE)[1:]
+        required = ("Breaking", "net10.0", "Vouchfx.Sdk", "Example.Steps.Hello", "net8.0")
+        self.assertTrue(any(all(word in bullet for word in required) for bullet in bullets), changed[:300])
 
 
 if __name__ == "__main__":
