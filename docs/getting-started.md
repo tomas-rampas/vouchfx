@@ -59,6 +59,8 @@ job, which builds with the next major SDK, remains advisory. Microsoft's
 [runtime selection rules](https://learn.microsoft.com/en-us/dotnet/core/versions/selection)
 describe the explicit major roll-forward policy used by executables built from current source.
 
+For the runtime, MCP release, samples validation and `Vouchfx.Sdk` version of each stable Core release, see [Version compatibility](compatibility.md).
+
 Microsoft lists .NET 8 and .NET 9 support ending on 10 November 2026, and .NET 10 support ending on 14 November 2028. These are Microsoft's runtime lifecycle dates; see the [official support policy](https://dotnet.microsoft.com/en-us/platform/support/policy) when choosing your application's runtime.
 
 ### Docker daemon
@@ -101,7 +103,7 @@ carries a non-empty password are affected; the
 [security policy](https://github.com/tomas-rampas/vouchfx/blob/main/SECURITY.md#published-121-tool-and-ghsa-473q-m89c-ghf8)
 lists every exclusion. On 1.2.1, set `SslCa`, or use 1.4.0 or later.
 
-**Using vouchfx-mcp?** Keep its CLI at the version required by the installed MCP package. Each MCP release pins exactly one Core version and accepts no other, because its engine pin is an exact match; a newer Core release is not accepted until an MCP release pins it. The [install guide](https://vouchfx-mcp.vouchfx.io/docs/install.html) names the Core version for each MCP release it covers, and the `ENGINE_PIN` file in each MCP release records it exactly. If you also need another Core version, install the MCP-compatible CLI in a separate tool directory and put that directory first on `PATH` for the MCP server process.
+**Using vouchfx-mcp?** Keep its CLI at the version required by the installed MCP package. Each MCP release pins exactly one Core version and accepts no other, because its engine pin is an exact match; a newer Core release is not accepted until an MCP release pins it. The [install guide](https://vouchfx-mcp.vouchfx.io/docs/install.html) names the Core version for each MCP release it covers, the [version compatibility](compatibility.md) page lists them against Core releases, and the `ENGINE_PIN` file in each MCP release records it exactly. If you also need another Core version, install the MCP-compatible CLI in a separate tool directory and put that directory first on `PATH` for the MCP server process.
 
 ### Native installers
 

@@ -683,6 +683,9 @@ after publication:
 - In `vouchfx-mcp`, bump `ENGINE_PIN` and run `scripts/sync-vendored.ps1 -Update`; `docs/recipes.md`,
   `docs/language-reference.md` and the two composed-schema goldens are vendored byte-for-byte, so
   mention any change to them in that pull request. In `vouchfx-samples`, bump its engine pin.
+- After the stable tag exists, add the Core row to `docs/compatibility.md`: runtime target, pinning
+  `vouchfx-mcp` release (or "none" until one pins it), samples validation and `Vouchfx.Sdk` version.
+  Never add a row for a pre-release or an untagged version.
 - Re-read the .NET 10 wording in `docs/getting-started.md`, `docs/ci-integration.md` and
   `ci/gitlab/README.md`, and measure the .NET 10 default image on GitLab SaaS if a fresh receipt is wanted
   (the current receipts used `sdk:8.0`).

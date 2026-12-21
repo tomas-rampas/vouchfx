@@ -158,6 +158,7 @@ nav:
       - 04 · AI Companion (vouchfxai): 04_AI_Companion_Feasibility_and_Design.md
   - User guides:
       - Getting started (60-minute path): getting-started.md
+      - Version compatibility: compatibility.md
       - Recipes: recipes.md
       - Common patterns: common-patterns.md
       - External step providers: external-providers.md
