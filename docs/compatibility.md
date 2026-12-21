@@ -1,12 +1,13 @@
 # Version compatibility
 
-This page records, for each stable Core release, the runtime it targets, the `Vouchfx.Mcp` release that pins it, how the samples validated it and the `Vouchfx.Sdk` version published with it.
+This page records, for each Core release, the runtime it targets, the `Vouchfx.Mcp` release that pins it, how the samples validated it and the `Vouchfx.Sdk` version published with it.
 
 | Core release | Runtime target | `Vouchfx.Mcp` release that pins it | Samples validation | `Vouchfx.Sdk` version | Notes |
 |---|---|---|---|---|---|
-| 1.2.0 | .NET 8 | 1.1.0 | Source adoption at the 1.2.0 commit, recorded in the samples repository's validation records | 1.2.0 | The version the community providers hub currently builds against (`VouchfxSdkVersion` 1.2.0). |
-| 1.2.1 | .NET 8 | none | Not validated by the current samples | 1.2.1 | Bundles MySqlConnector 2.4.0; see [below](#mysqlconnector-in-121). |
+| 1.5.0-rc.1 | .NET 10 (engine and CLI); the provider contract libraries target .NET 8 | none | No samples pin or validation at 1.5.0-rc.1 | 1.5.0-rc.1 | Pre-release, not stable and not the latest stable release. No `Vouchfx.Mcp` release pins it, so MCP refuses it. |
 | 1.4.0 | .NET 10 | 1.4.0 | `ENGINE_PIN` source build, and published-tool validation with CLI 1.4.0 | 1.4.0 | |
+| 1.2.1 | .NET 8 | none | Not validated by the current samples | 1.2.1 | Bundles MySqlConnector 2.4.0; see [below](#mysqlconnector-in-121). |
+| 1.2.0 | .NET 8 | 1.1.0 | Source adoption at the 1.2.0 commit, recorded in the samples repository's validation records | 1.2.0 | The version the community providers hub currently builds against (`VouchfxSdkVersion` 1.2.0). |
 
 ## MCP releases pin one Core version
 
@@ -24,6 +25,6 @@ Community provider registry entries currently declare `minEngineVersion` `1.0.0`
 
 For the runtimes needed to run the CLI, build from source or test an application, see [.NET compatibility](getting-started.md#net-compatibility).
 
-## Pre-releases and new rows
+## Stable 1.5.0 and new rows
 
-Pre-release 1.5.0-rc.1 exists on GitHub and NuGet (`Vouchfx.Sdk` 1.5.0-rc.1), but pre-releases are not rows in the table. A row is added only once the stable release is tagged, as a step of the release checklist in `RELEASING.md`.
+No row exists for stable 1.5.0, because no `v1.5.0` tag exists yet. The row is added at release, once the tag exists, as a step of the release checklist in `RELEASING.md`. The 1.5.0-rc.1 row is a pre-release; what happens to it once 1.5.0 ships is chosen at release time.
