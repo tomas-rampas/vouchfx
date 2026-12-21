@@ -274,10 +274,11 @@ it does not establish live Azure authentication compatibility.
 `package.json` also overrides `minimatch` to `^11.0.1` beneath `@vscode/vsce` and
 `@typescript-eslint/typescript-estree` to resolve
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) (affected
-range `>=7.0.0 <11.0.1`). Both parents declare `^10.x`, and no patched 10.x release
-exists. The override is scoped so the eslint 8 toolchain keeps its own `minimatch`
-3.x copies, which are outside the affected range. These are development dependencies only.
-Remove the override when both parents accept `minimatch` 11.
+range `>=7.0.0 <11.0.1`). `@vscode/vsce` declares `^10.x`, and no patched 10.x release
+exists. `@typescript-eslint/typescript-estree` declared `^10.x` up to 8.61 and accepts
+`minimatch` 11 from 8.76. The override is scoped so the eslint 8 toolchain keeps its own
+`minimatch` 3.x copies, which are outside the affected range. These are development
+dependencies only. Remove the override when `@vscode/vsce` accepts `minimatch` 11.
 
 ## Licence
 
