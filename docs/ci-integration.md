@@ -529,7 +529,7 @@ vouchfx-run:
 |---|---|---|---|
 | `VOUCHFX_SCENARIO_PATH` | string | `.` | Directory (relative to the project root) to search recursively for `.e2e.yaml` scenarios. |
 | `VOUCHFX_REPO_URL` | string | `$CI_REPOSITORY_URL` | Git URL of the vouchfx repository to build from source. Defaults to the calling project; override to track a fork. |
-| `VOUCHFX_REF` | string | `$CI_COMMIT_SHA` | Git ref (commit SHA, tag or branch) of `VOUCHFX_REPO_URL` to build. |
+| `VOUCHFX_REF` | string | `$CI_COMMIT_SHA` | Git ref (commit SHA or tag; never a branch in production) of `VOUCHFX_REPO_URL` to build. |
 | `VOUCHFX_DOTNET_IMAGE` | string | `mcr.microsoft.com/dotnet/sdk:10.0` | SDK image the job runs in. The default is .NET 10, which current source needs. The reusable workflow and the GitLab template now default to the .NET 10 SDK, and releases that target .NET 10 need it. Keep the workflow or include ref and `vouchfx-ref` / `VOUCHFX_REF` on the same release, or set the SDK explicitly: `10.0.x` / `sdk:10.0` for releases that target .NET 10, and `8.0.x` / `sdk:8.0` for releases up to 1.2.1. Releases up to 1.2.1 need a .NET 8 SDK; 1.4.0 and later need a .NET 10 SDK. `global.json` refuses an older SDK. Pin the image to a digest in production. The image is the isolation boundary; this template does not strip extra runtimes the way the GitHub workflow does. |
 | `VOUCHFX_FAIL_ON_ENV_ERROR` | string | `"false"` | When truthy, an environment-error verdict fails the job with exit code 3. |
 | `VOUCHFX_FAIL_ON_INCONCLUSIVE` | string | `"false"` | When truthy, an inconclusive verdict fails the job with exit code 4. |
