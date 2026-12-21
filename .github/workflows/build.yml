@@ -165,6 +165,9 @@ jobs:
       - name: Exercise the actual Docker pre-pull script
         run: python -B -m unittest discover -s scripts/ci -p test_docker_ci_contract.py -v
 
+      - name: Exercise the reusable workflow's engine source resolution
+        run: python -B -m unittest discover -s scripts/ci -p test_vouchfx_run_contract.py -v
+
       - name: Exercise the GitLab Docker client bootstrap
         run: python -B -m unittest discover -s scripts/ci -p test_gitlab_bootstrap.py -v
 

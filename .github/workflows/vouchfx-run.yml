@@ -12,14 +12,19 @@
 # way to run suites locally.
 # It is not published as a container image.
 #   This workflow nevertheless DELIBERATELY installs by building from source at a
-#   pinned ref, rather than installing the packaged tool: the default `vouchfx-ref` is
-#   this workflow's own SHA (`github.sha`), keeping the engine and the workflow
-#   definition in lock-step — which is also what lets the vouchfx repository's own CI
-#   gate unreleased engine commits with this same workflow — and a SHA/tag-pinned
-#   source build is an immutable supply-chain reference, consistent with this header's
-#   pinning rules (see below).
-#   A consumer tracking a released engine pins `vouchfx-ref` to the release tag (e.g.
-#   `v1.2.1`) — still a source build. Installing the packaged tool instead
+#   pinned ref, rather than installing the packaged tool: a SHA/tag-pinned source build
+#   is an immutable supply-chain reference, consistent with this header's pinning rules
+#   (see below).
+#   `vouchfx-repo` defaults to the engine repository, `tomas-rampas/vouchfx` — NOT the
+#   caller's repository (in a `workflow_call` the `github` context is the caller's).
+#   `vouchfx-ref` has no default for a cross-repository call: the job fails at once,
+#   before any checkout, when it is missing. A consumer tracking a released engine sets
+#   `vouchfx-ref` to the release tag (e.g. `v1.2.1`) or a full commit SHA — still a
+#   source build. Only a call from `tomas-rampas/vouchfx` itself may omit it, and then
+#   it falls back to this workflow's own SHA (`github.sha`), keeping the engine and the
+#   workflow definition in lock-step — which is what lets the vouchfx repository's own
+#   CI gate unreleased engine commits with this same workflow. Installing the packaged
+#   tool instead
 #   could become an optional install mode later; the install step is intentionally the
 #   only thing that would change.
 #
@@ -70,6 +75,7 @@
 #     e2e:
 #       uses: your-org/vouchfx/.github/workflows/vouchfx-run.yml@<commit-sha>
 #       with:
+#         vouchfx-ref: <engine-tag-or-sha>   # REQUIRED for a call from another repository
 #         scenario-path: ./tests/e2e
 #         fail-on-env-error: true
 #         prewarm-images: |
@@ -114,21 +120,22 @@ on:
       vouchfx-repo:
         description: >-
           The `owner/name` of the repository to obtain vouchfx from (build-from-source
-          install). Defaults to this repository. Override (with vouchfx-ref) to track a
-          different fork, or to pin to a specific release tag while still building from
-          source.
+          install). Defaults to the engine repository, `tomas-rampas/vouchfx`, not to the
+          calling repository. Override (with vouchfx-ref) to track a different fork.
         type: string
         required: false
-        default: ${{ github.repository }}
+        default: "tomas-rampas/vouchfx"
 
       vouchfx-ref:
         description: >-
           The git ref (branch, tag, or — recommended for supply-chain hygiene — a full
-          commit SHA) of `vouchfx-repo` to build vouchfx from. Defaults to this
-          workflow's own ref so the engine and this workflow definition stay in lock-step.
+          commit SHA) of `vouchfx-repo` to build vouchfx from. There is no default for a
+          call from another repository: the job fails at once when this is empty. Set it
+          to an engine release tag or a full commit SHA, never a branch. A call from
+          `tomas-rampas/vouchfx` itself falls back to `github.sha`.
         type: string
         required: false
-        default: ${{ github.sha }}
+        default: ""
 
       dotnet-version:
         description: >-
@@ -236,6 +243,36 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
 
     steps:
+      # 0. Resolve the vouchfx source ref before anything that spends time. Inputs and
+      #    context values arrive through `env:` only, never interpolated into the script.
+      - name: Resolve vouchfx source ref
+        id: source-ref
+        env:
+          INPUT_REPO: ${{ inputs.vouchfx-repo }}
+          INPUT_REF: ${{ inputs.vouchfx-ref }}
+          CALLER_REPO: ${{ github.repository }}
+          CALLER_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$INPUT_REPO" ]; then
+            echo "::error title=vouchfx-repo is empty::vouchfx-repo must not be empty; omit it to build tomas-rampas/vouchfx, or set it to owner/name"
+            exit 1
+          fi
+          case "$INPUT_REF" in
+            *$'\n'*|*$'\r'*)
+              echo "::error title=vouchfx-ref is invalid::vouchfx-ref must not contain a carriage return or line feed"
+              exit 1
+              ;;
+          esac
+          if [ -n "$INPUT_REF" ]; then
+            ref="$INPUT_REF"
+          elif [ "${CALLER_REPO,,}" = "${INPUT_REPO,,}" ]; then
+            ref="$CALLER_SHA"
+          else
+            echo "::error title=vouchfx-ref is required::This workflow was called from another repository without the vouchfx-ref input. Set vouchfx-ref to an engine release tag or a full commit SHA of the engine repository."
+            exit 1
+          fi
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+
       # 1. Check out the CONSUMER's repository (their *.e2e.yaml scenarios). This is the
       #    default checkout — `scenario-path` is resolved relative to this working tree.
       - name: Check out consumer scenarios
@@ -248,7 +285,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.vouchfx-repo }}
-          ref: ${{ inputs.vouchfx-ref }}
+          ref: ${{ steps.source-ref.outputs.ref }}
           path: .vouchfx-src
 
       # 3. Isolate the requested SDK so a preinstalled SDK or runtime of another
