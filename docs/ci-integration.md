@@ -677,8 +677,8 @@ This section describes the vouchfx repository's own pipeline in `.github/workflo
 `.github/workflows/dotnet-compatibility.yml`, not the reusable workflow and GitLab template that
 consumers call.
 
-Each pull request to `main` runs the build and unit tests (Linux and Windows) on the .NET 10 SDK, the
-memory-leak gate, the native TLS transport acceptance on Windows and Linux, the documentation build
+Each pull request to `main` that is not documentation-only runs the build and unit tests (Linux and
+Windows) on the .NET 10 SDK, the memory-leak gate, the native TLS transport acceptance on Windows and Linux, the documentation build
 and the workflow contract, all from `build.yml`. `dotnet-compatibility.yml` adds two lanes that
 `build.yml` does not have: the Docker-free .NET 10 compatibility lane, which builds and tests with
 only a .NET 10 SDK and runtime installed, and the .NET 11 roll-forward lane (the packed tool started
@@ -686,6 +686,34 @@ with only a .NET 11 runtime present). The compatibility workflow holds no Docker
 because `build.yml` already runs those on the same .NET 10 runtime. It also runs daily on `main`,
 scheduled for 06:47 UTC, so that a new .NET 10 or .NET 11 runtime build that breaks either lane is
 noticed on a day with no pull request.
+
+A documentation-only pull request skips the blocking .NET jobs, the two .NET compatibility lanes and
+the dependency vulnerability scan. A first job, `changes`, runs `scripts/ci/classify_changes.py` over
+the changed files, and when every one of them is a documentation input:
+
+| Skipped | Still runs |
+|---|---|
+| Build and unit tests (Linux and Windows) | Documentation build and publication gate |
+| Memory-leak gate | Workflow lint and contract |
+| TLS transport acceptance and its gate | Site tools tests |
+| .NET 10 compatibility and .NET 11 roll-forward lanes | VS Code extension build (advisory) |
+| Dependency vulnerability scan (advisory) | Forward analyser build (advisory) |
+
+GitHub reports a job skipped this way as skipped, which satisfies a required check, so the pull
+request can merge once the remaining checks pass.
+
+Documentation inputs are everything under `docs/`, `site/` and `overrides/`,
+`site-publication-inputs.json`, `requirements-docs.txt`, and Markdown files elsewhere, the root
+`README.md` included. These still trigger a full run:
+
+- any file under `src/`, `tests/`, `scripts/` or `.github/`, Markdown included;
+- `CHANGELOG.md`, `mkdocs.yml`, `docs/telemetry.md` and `docs/language-reference.md`, because .NET
+  tests read them;
+- `*.e2e.yaml`, `*.rsp`, MSBuild files and `nuget.config` in any directory, because .NET tests search
+  the whole checkout for them.
+
+One such file is enough: a mixed pull request skips none of these jobs. Neither does a pull request
+whose changed files cannot be read, nor a push, the daily run or a manual dispatch.
 
 The Docker integration suite does not run on pull requests or pushes. Its steps live in the reusable
 workflow `.github/workflows/docker-integration.yml`, which the `integration` job in `build.yml` calls

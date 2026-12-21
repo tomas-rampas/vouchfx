@@ -264,6 +264,8 @@ If you want to contribute to the vouchfx engine itself (rather than writing a pr
 
 The Docker integration suites no longer run on pull requests or pushes; they run daily on `main` and on manual dispatch, and the release workflow runs them as a gate on every release run. If your change touches orchestration, topology or the engine, run them on your branch before merging. [This repository's own CI layout](docs/ci-integration.md#this-repositorys-own-ci-layout) explains how.
 
+A pull request that changes only documentation skips the blocking .NET build, test, memory-leak and TLS jobs, the .NET compatibility lanes and the dependency vulnerability scan; the documentation gate, the workflow contract, the site tools tests and the advisory forward analyser build still run. A few documentation files, `CHANGELOG.md` and `mkdocs.yml` among them, still trigger a full run because .NET tests read them. The [same section](docs/ci-integration.md#this-repositorys-own-ci-layout) lists what counts as documentation.
+
 All contributions must honour the hard invariants in [`CLAUDE.md`](CLAUDE.md). Documentation prose is British English.
 
 ### The emitted-code baseline

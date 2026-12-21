@@ -21,8 +21,11 @@
 # that SDK needs the .NET 10 runtime.
 #
 # Layout: the Docker-free compatibility lane and the roll-forward lane run on
-# every pull request to `main`, every push to `main`, daily and on manual
-# dispatch. This workflow holds no Docker, memory or TLS lane: build.yml runs
+# every pull request to `main` that is not documentation-only, every push to
+# `main`, daily and on manual dispatch. The `changes` job classifies the pull
+# request with the rule build.yml uses (scripts/ci/classify_changes.py; build.yml's
+# header explains it), and any failure to classify runs both lanes.
+# This workflow holds no Docker, memory or TLS lane: build.yml runs
 # the Docker suites (daily and on dispatch), the provider-closure memory gate and
 # the reusable TLS acceptance on the same .NET 10 runtime, so repeating them here
 # would only double the hosted minutes. This workflow exercises the source and
@@ -54,8 +57,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Keep this job identical to the one in build.yml: job outputs do not cross
+  # workflows. A failed step leaves `docs_only` empty, and the lanes compare with
+  # `!= 'true'`, so an empty output runs them.
+  changes:
+    name: Classify the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD is the merge commit of the pull request; depth 2 adds both its parents.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether only documentation changed
+        id: classify
+        continue-on-error: true
+        run: python3 -B scripts/ci/classify_changes.py
+
   compatibility:
     name: .NET ${{ matrix.dotnet }} compatibility
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -204,6 +234,8 @@ jobs:
   # framework-dependent tool can start only by rolling forward.
   roll-forward:
     name: .NET ${{ matrix.dotnet }} roll-forward
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
