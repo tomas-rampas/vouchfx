@@ -207,6 +207,7 @@ This is **NOT a vouchfx configuration knob** (there is no `--health-check-timeou
    vouchfx-e2e:
      uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@<commit-sha>
      with:
+       vouchfx-ref: <engine-tag-or-sha>
        scenario-path: ./tests/e2e
        prewarm-images: |
          postgres:16
@@ -1343,6 +1344,7 @@ SQL Server is a large image (multiple gigabytes) and has a lengthy initialisatio
    vouchfx-e2e:
      uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@<commit-sha>
      with:
+       vouchfx-ref: <engine-tag-or-sha>
        scenario-path: ./tests/e2e
        prewarm-images: |
          mcr.microsoft.com/mssql/server:2022-latest

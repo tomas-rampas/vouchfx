@@ -31,9 +31,8 @@
 # System.Text.Json). A Dependabot bump of one of those (or of Aspire.Hosting.*) can fail
 # restore with NU1109/NU1605; resolve it on the PR branch by moving the paired pins together,
 # not by reverting the bump. A System.Text.Json major is the exception: it stays held in
-# the nuget `ignore` list below, although the repository now targets net10.0, because 11.x
-# has no supported asset for the net8.0 provider-contract libraries and the event-wire
-# contract was checked only against 10.x.
+# the nuget `ignore` list below, because the event-wire contract was checked only against
+# 10.x.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -130,15 +129,22 @@ updates:
         update-types: ["version-update:semver-major"]
       # SECURITY UPDATES AND THESE HOLDS. Never add a versions: range to any entry here: that
       # suppresses security updates on every code path. Whether an update-types hold also
-      # filters a NuGet security update is not settled. Observed: on 15 November 2026 a
-      # security update moving Aspire.Hosting and Aspire.Hosting.AppHost from 13.4.6 to 13.6.5
-      # was raised while the Aspire.* minor and major hold below was in place. But the NuGet
-      # updater's own code can apply update-types to security jobs when the service passes
-      # them. So do not rely on a held package's security fix arriving as a pull request. When
-      # an advisory lands on a held package, check the Dependabot alert: an update that could
-      # not be produced shows there as an error, not as a pull request. NuGet audit in the
-      # build reports advisories independently. Security updates also have their own fixed
-      # limit of 10 open pull requests; beyond that only the alerts remain.
+      # blocks a NuGet security update pull request is unconfirmed. Observed, and not
+      # settling it: on 15 November 2026 a security update moving Aspire.Hosting and
+      # Aspire.Hosting.AppHost from 13.4.6 to 13.6.5 was raised while the Aspire.* minor and
+      # major hold below was in place. Assume a hold may also block the security update pull
+      # request, and do not rely on a held package's security fix arriving that way. The route
+      # for a held package is a manual look at the repository's Dependabot alerts: an update
+      # that could not be produced shows there as an error, not as a pull request. No
+      # scheduled workflow performs that check. The backstop that does not depend on
+      # Dependabot is NuGet audit: NuGetAuditMode resolves to all here. That is the SDK default,
+      # not a repository setting (Directory.Build.props does not set it), measured with SDK
+      # 10.0.116, the latestFeature roll-forward of the 10.0.100 pin, via dotnet msbuild
+      # -getProperty. So transitive packages are audited too, and
+      # with TreatWarningsAsErrors a new advisory fails restore in CI. The one advisory
+      # suppressed in Directory.Build.props (GHSA-f7vh-h5g3-7jrh) is the exception. Security
+      # updates also have their own fixed limit of 10 open pull requests; beyond that only
+      # the alerts remain.
       # Aspire is held at the 13.4.x patch line for the v1.x series. 13.5.x is
       # unpatched for GHSA-f7vh-h5g3-7jrh. Aspire 13.6.0 and 13.6.5 require YamlDotNet
       # 18.1.0 or later, which the YamlDotNet hold below rules out, and 13.6.5 is the only
@@ -146,7 +152,7 @@ updates:
       # AspireVersionLockstepGuardTests fails an Aspire patch pull request until
       # VouchfxDcpVersion (Directory.Packages.props) and every Aspire.AppHost.Sdk
       # version are moved on the same branch. Dependabot may attempt a security update to
-      # 13.6.5 despite this hold (see above), as a pull request that cannot pass or as an
+      # 13.6.5 (see the security note above), as a pull request that cannot pass or as an
       # update error on the alert; it cannot succeed while YamlDotNet is held, and the
       # repository's Dependabot alert stays open. The advisory is suppressed in NuGet audit
       # in Directory.Build.props; lift this hold when that entry is removed. The hold also
@@ -168,19 +174,14 @@ updates:
       # it is merged.
       - dependency-name: "Npgsql"
         update-types: ["version-update:semver-major"]
-      # System.Text.Json versions with the .NET release. Its major stays held although the
-      # repository now targets net10.0: EventContractFreezeTests asserts that the central pin
-      # in Directory.Packages.props is on major 10, the major the event-wire contract was
-      # checked against. The five provider-contract libraries and the two example provider
-      # templates stay on net8.0 (VouchfxProviderContractTargetFramework in
-      # Directory.Build.props), where 11.x has no supported asset: it ships only net10.0,
-      # net11.0, net462 and netstandard2.0, so a net8.0 library that gains it transitively
-      # takes the netstandard2.0 asset, which is unsupported on net8.0. A net10.0 project that
-      # references 11.x directly takes it and ships it beside the application, replacing the
-      # framework serializer the event-wire contract was checked against. Both were measured
-      # with SDK 10.0.115 (see the System.Text.Json pin comment in Directory.Packages.props).
-      # Revisit when the provider-contract libraries leave net8.0 and the event-wire notes
-      # have been re-checked against the new major. Dependabot's NuGet version updates act
+      # System.Text.Json versions with the .NET release. Its major stays held:
+      # EventContractFreezeTests asserts that the central pin in Directory.Packages.props is
+      # on major 10, the major the event-wire contract was checked against. A net10.0 project
+      # that references 11.x directly takes it and ships it beside the application, replacing
+      # the framework serializer the event-wire contract was checked against (measured with
+      # SDK 10.0.115; see the System.Text.Json pin comment in Directory.Packages.props).
+      # Revisit when the event-wire notes have been re-checked against the new major.
+      # Dependabot's NuGet version updates act
       # only on packages a project references directly (a PackageReference, or a
       # GlobalPackageReference, which this repository does not use), and no project
       # references System.Text.Json directly at present, so this hold currently matches no
@@ -190,7 +191,7 @@ updates:
       # PackageReference, such as System.Security.Cryptography.Pkcs) is not version-updated,
       # so a hold on it would do nothing there. A runtime-tied package that a project starts
       # referencing directly needs its own major hold. For security updates, see the note
-      # above the Aspire hold.
+      # above.
       - dependency-name: "System.Text.Json"
         update-types: ["version-update:semver-major"]
       # MySqlConnector 3.x targets net8.0 (and net10.0) and built clean when the projects that
@@ -198,6 +199,6 @@ updates:
       # MySQL seed, reset and TLS paths. Held until a dedicated upgrade passes the Docker
       # integration jobs. MySqlConnectorPinGuardTests enforces the 2.6.1 security floor. A
       # security fix that exists only in 3.x may not arrive as a pull request while this hold
-      # is in place (see the note above the Aspire hold); check the Dependabot alert.
+      # is in place (see the security note above); check the Dependabot alert.
       - dependency-name: "MySqlConnector"
         update-types: ["version-update:semver-major"]

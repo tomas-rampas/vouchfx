@@ -19,7 +19,7 @@ SPEC.loader.exec_module(gate)
 
 VERSION = "0.0.0-test.508"
 LIBRARY = gate.RELEASE_LIBRARIES[0]
-LIB_XML = f"lib/net8.0/{LIBRARY}.xml"
+LIB_XML = f"lib/net10.0/{LIBRARY}.xml"
 SETTINGS = ('<DotNetCliTool Version="1"><Commands><Command Name="vouchfx" '
             'EntryPoint="vouchfx.dll" Runner="dotnet" /></Commands></DotNetCliTool>')
 INLINE_LANGWORD_BAD_PROSE = (
@@ -105,7 +105,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_normal_command_rejects_langword_prose_and_accepts_keywords_and_symbols(self):
         for library in gate.RELEASE_LIBRARIES:
-            self.package([(f"lib/net8.0/{library}.xml", documentation(library=library))],
+            self.package([(f"lib/net10.0/{library}.xml", documentation(library=library))],
                          self.directory / f"{library}.{VERSION}.nupkg")
         self.package([(gate.TOOL_SETTINGS, SETTINGS)], self.directory / f"vouchfx.{VERSION}.nupkg")
         target = self.directory / f"{LIBRARY}.{VERSION}.nupkg"
@@ -144,7 +144,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_normal_command_joins_inline_langwords_and_keeps_contexts_isolated(self):
         for library in gate.RELEASE_LIBRARIES:
-            self.package([(f"lib/net8.0/{library}.xml", documentation(library=library))],
+            self.package([(f"lib/net10.0/{library}.xml", documentation(library=library))],
                          self.directory / f"{library}.{VERSION}.nupkg")
         self.package([(gate.TOOL_SETTINGS, SETTINGS)], self.directory / f"vouchfx.{VERSION}.nupkg")
         target = self.directory / f"{LIBRARY}.{VERSION}.nupkg"
@@ -244,13 +244,18 @@ class PublicationTests(unittest.TestCase):
                      "CLI tool-settings contract", library=None)
         self.refused([], "required XML package member is missing", library=None)
 
+    def test_stray_lib_asset_for_another_framework_is_refused(self):
+        for stray in (f"lib/net8.0/{LIBRARY}.xml", f"lib/net8.0/{LIBRARY}.dll"):
+            self.refused([(LIB_XML, documentation()), (stray, documentation())],
+                         "lib asset outside the release framework")
+
     def test_other_xml_members_are_not_exempt(self):
         self.refused([(LIB_XML, documentation()), ("content/schema.xml", b'<source>{"note":"REQ-014"}</source>')],
                      "internal publication prose")
 
     def test_expected_release_closure_and_optional_planning_are_required(self):
         for library in gate.RELEASE_LIBRARIES:
-            self.package([(f"lib/net8.0/{library}.xml", documentation(library=library))],
+            self.package([(f"lib/net10.0/{library}.xml", documentation(library=library))],
                          self.directory / f"{library}.{VERSION}.nupkg")
         self.package([(gate.TOOL_SETTINGS, SETTINGS)], self.directory / f"vouchfx.{VERSION}.nupkg")
         gate.check_packages(self.directory, VERSION)

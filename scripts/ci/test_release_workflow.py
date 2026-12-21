@@ -3655,5 +3655,109 @@ esac
         self.assertRefused(self.run_job("v1.2.3.rc.1", EXPECTED_SHA, [("v1.2.3.rc.1", EXPECTED_SHA)]))
 
 
+class SdkPinAndBaselineTests(unittest.TestCase):
+    """Steps that run `dotnet` outside the checkout pin their SDK band, and the net10.0 baseline is recorded."""
+
+    @staticmethod
+    def read(relative):
+        return (ROOT / relative).read_text(encoding="utf-8")
+
+    @staticmethod
+    def step_containing(text, needle):
+        """The text of the workflow step (`- name:` to the next step) that holds `needle`."""
+        at = text.index(needle)
+        starts = [m for m in re.finditer(r"^[ ]*- name:", text[:at], re.MULTILINE)]
+        start = starts[-1].start()
+        following = re.compile(r"^[ ]*- name:", re.MULTILINE).search(text, at)
+        return text[start:following.start() if following else len(text)]
+
+    def test_release_distribution_preflight_pins_the_10_0_band(self):
+        step = self.step_containing(self.read(".github/workflows/release.yml"), "Set-Location $scratch")
+        self.assertRegex(step, r"Set-Content[^\n]*Join-Path \$scratch 'global\.json'[^\n]*10\.0\.100[^\n]*latestFeature")
+        self.assertRegex(step, r"dotnet --version[^\n]*\n[^\n]*\$sdkVersion\.StartsWith\('10\.0\.'\)")
+
+    def test_release_smoke_test_pins_the_10_0_band(self):
+        step = self.step_containing(self.read(".github/workflows/release.yml"), 'pin_dir="$RUNNER_TEMP/smoke-test-sdk-pin"')
+        self.assertRegex(step, r"10\.0\.100[^\n]*latestFeature[^\n]*> \"\$pin_dir/global\.json\"")
+        self.assertIn('cd "$pin_dir"', step)
+        self.assertRegex(step, r"sdk_version=\"\$\(dotnet --version\)\"[\s\S]*\[\[ \"\$sdk_version\" == 10\.0\.\* \]\]")
+
+    def test_coverage_badge_pins_the_10_0_band(self):
+        step = self.step_containing(self.read(".github/workflows/build.yml"), "dotnet-reportgenerator-globaltool")
+        self.assertRegex(step, r"10\.0\.100[^\n]*latestFeature[^\n]*> global\.json")
+        self.assertRegex(step, r"sdk_version=\"\$\(dotnet --version\)\"[\s\S]*\[\[ \"\$sdk_version\" == 10\.0\.\* \]\]")
+        self.assertLess(step.index("global.json"), step.index("dotnet tool install"))
+
+    def test_analyser_forward_pins_the_11_0_band(self):
+        step = self.step_containing(self.read(".github/workflows/build.yml"), "Forward analyser SDK")
+        self.assertRegex(step, r"11\.0\.100[^\n]*latestFeature[^\n]*> global\.json")
+        self.assertIn("[[ \"$sdk_version\" == 11.* ]]", step)
+
+    def test_analyser_forward_comments_state_the_11_0_band_and_scratch_global_json(self):
+        text = self.read(".github/workflows/build.yml")
+        listing = text[text.index("#  analyser-forward"):]
+        listing = listing[:listing.index("\n#\n")]
+        before_job = text[:text.index("  analyser-forward:\n")]
+        block = before_job[before_job.rindex("  # Rebuild every project"):]
+        for name, comment in (("job list", listing), ("comment above the job", block)):
+            flat = re.sub(r"\s*\n\s*#?\s*", " ", comment)
+            with self.subTest(comment=name):
+                self.assertIn("11.0 band", flat)
+                self.assertIn("scratch global.json", flat)
+
+    def test_compatibility_lanes_load_the_net8_example_output(self):
+        text = self.read(".github/workflows/dotnet-compatibility.yml")
+        copies = re.findall(r"cp examples/Example\.Steps\.Hello/bin/Release/(net[0-9.]+)/Example\.Steps\.Hello\.dll", text)
+        self.assertEqual(["net8.0", "net8.0"], copies)
+        self.assertNotIn("bin/Release/net10.0", text)
+        builds = re.findall(r"dotnet build examples/Example\.Steps\.Hello[^\n]*\n[^\n]*", text)
+        self.assertEqual(2, len(builds), builds)
+        for build in builds:
+            with self.subTest(build=build):
+                self.assertIn("-p:VouchfxProviderContractTargetFramework=net8.0", build)
+                self.assertNotIn("--no-restore", build)
+
+    def test_baseline_docs_no_longer_keep_a_net8_asset(self):
+        pages = ("README.md", "CHANGELOG.md", "docs/getting-started.md", "docs/external-providers.md",
+                 "docs/01_Technical_Architecture_and_Engineering_Blueprint.md",
+                 "src/Sdk/Vouchfx.Sdk/README.md", "src/Cli/Vouchfx.Cli/PACKAGE_README.md")
+        for page in pages:
+            text = self.read(page)
+            for phrase in ("keep a `net8.0` asset", "keep `net8.0` for the v1.x series"):
+                with self.subTest(page=page, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+    def test_blueprint_records_the_dated_net10_baseline_decision(self):
+        text = self.read("docs/01_Technical_Architecture_and_Engineering_Blueprint.md")
+        start = text.index("**.NET runtime baseline.")
+        paragraph = text[start:text.index("\n", start)]
+        self.assertIn("20 December 2026", paragraph)
+        self.assertIn("net10.0", paragraph)
+
+    def test_docs_impact_pages_do_not_require_net8_provider_targets(self):
+        pages = ("README.md", "docs/getting-started.md", "docs/external-providers.md",
+                 "src/Sdk/Vouchfx.Sdk/README.md", "src/Cli/Vouchfx.Cli/PACKAGE_README.md",
+                 "CONTRIBUTING.md", "docs/01_Technical_Architecture_and_Engineering_Blueprint.md")
+        forbidden = (r"targets?\s+`net8\.0`", r"net10\.0`-only package is refused")
+        for page in pages:
+            text = self.read(page)
+            for pattern in forbidden:
+                with self.subTest(page=page, pattern=pattern):
+                    self.assertIsNone(re.search(pattern, text))
+
+    def test_changelog_1_5_0_section_has_a_breaking_entry(self):
+        text = self.read("CHANGELOG.md")
+        start = text.index("## [1.5.0]")
+        following = re.search(r"^## \[", text[start + 1:], re.MULTILINE)
+        section = text[start:start + 1 + following.start()] if following else text[start:]
+        changed = section[section.index("### Changed"):]
+        next_block = re.search(r"^### ", changed[1:], re.MULTILINE)
+        if next_block:
+            changed = changed[:1 + next_block.start()]
+        bullets = re.split(r"^- ", changed, flags=re.MULTILINE)[1:]
+        required = ("Breaking", "net10.0", "Vouchfx.Sdk", "Example.Steps.Hello", "net8.0")
+        self.assertTrue(any(all(word in bullet for word in required) for bullet in bullets), changed[:300])
+
+
 if __name__ == "__main__":
     unittest.main()

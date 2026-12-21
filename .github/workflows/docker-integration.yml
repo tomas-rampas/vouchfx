@@ -946,7 +946,7 @@ jobs:
       # runner and the intermittent `startup` HealthGate flake.
       #
       # CROSS-ASSEMBLY OVERLAP OCCURRED without an MSBuild scheduling bound. This comment used to claim the opposite —
-      # that under the pinned .NET 8 SDK `dotnet test <solution>` runs one test host
+      # that under the pinned .NET 10 SDK `dotnet test <solution>` runs one test host
       # per project SEQUENTIALLY, so assemblies never overlap — and flagged its own
       # expiry condition. That condition had already fired. MEASURED on
       # a run of this job on 2026-09-04 (the run behind issue #489): 37 test hosts

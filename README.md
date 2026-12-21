@@ -31,8 +31,9 @@ It is **not** a unit-test framework and **not** a UI/browser tool.
 
 Current source targets .NET 10 (`net10.0`) and builds with the .NET 10 SDK.
 Framework-dependent executables need a .NET 10 runtime and use major-version roll-forward
-only to a newer runtime. The provider SDK packages keep their `net8.0` assets for the v1.x
-series, so providers built against them still load. The
+only to a newer runtime. From 1.5.0 the provider SDK packages target `net10.0` only, so a
+provider that references them targets `net10.0`; providers already built for `net8.0` against
+earlier packages still load. The
 [compatibility workflow](https://github.com/tomas-rampas/vouchfx/blob/main/.github/workflows/dotnet-compatibility.yml) builds and runs
 tests with the .NET 10 SDK/runtime installed in isolation. Its roll-forward lane installs the
 packed tool, removes .NET 10 and checks that the tool starts and runs a script step on the
@@ -255,6 +256,7 @@ jobs:
   vouchfx-e2e:
     uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@v1  # convenience tag; pin a full SHA for production (see CI integration)
     with:
+      vouchfx-ref: <engine-tag-or-sha>  # engine release tag or full commit SHA (required)
       scenario-path: ./tests/e2e
 ```
 
@@ -448,8 +450,8 @@ contract — consumed by providers, not part of the engine internals.
 for the step-type model, the frozen v1 contract in `Vouchfx.Sdk`, and the composition rules.
 [`Example.Steps.Hello`](https://github.com/tomas-rampas/vouchfx/tree/main/examples/Example.Steps.Hello)
 is a minimal template; [`Example.Steps.Echo`](https://github.com/tomas-rampas/vouchfx/tree/main/examples/Example.Steps.Echo)
-demonstrates all four mandatory interfaces. Both templates build the provider for .NET 8 (`net8.0`),
-the frozen contract's framework, so it loads in current .NET 10 CLIs and in earlier .NET 8 CLIs alike;
+demonstrates all four mandatory interfaces. Both templates build the provider for .NET 10 (`net10.0`),
+the contract's framework from 1.5.0, so it loads in the current .NET 10 CLI;
 their test projects run on .NET 10. The hub's
 [`Vouchfx.Community.JsonRpc`](https://github.com/tomas-rampas/vouchfx-providers/tree/main/community/Vouchfx.Community.JsonRpc)
 is the canonical full reference implementation.

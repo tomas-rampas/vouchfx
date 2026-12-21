@@ -3,8 +3,8 @@
   <PropertyGroup>
     <RootNamespace>Vouchfx.Sdk</RootNamespace>
     <AssemblyName>Vouchfx.Sdk</AssemblyName>
-    <!-- The frozen v1 provider contract: stays on the v1.x net8.0 baseline so external
-         providers built against net8.0 keep compiling (see Directory.Build.props). -->
+    <!-- The frozen v1 provider contract: follows the repository baseline from 1.5.0, so a
+         provider that references this package targets net10.0 (see Directory.Build.props). -->
     <TargetFramework>$(VouchfxProviderContractTargetFramework)</TargetFramework>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Opts OUT of the repo-wide CS1591/CS1573 suppression (Directory.Build.targets):

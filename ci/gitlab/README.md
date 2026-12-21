@@ -169,8 +169,8 @@ supply digests — mirroring the GitHub header guidance.)
 | Distribution | reusable workflow (`on: workflow_call`, called via `uses:`) | `include`-able template (`.vouchfx-run` base + `vouchfx-run` job) |
 | Config knobs | `inputs:` | CI/CD `variables:` |
 | Scenario path | `scenario-path` (default `.`) | `VOUCHFX_SCENARIO_PATH` (default `.`) |
-| vouchfx source | `vouchfx-repo` (default `${{ github.repository }}`) | `VOUCHFX_REPO_URL` (default `$CI_REPOSITORY_URL`) |
-| vouchfx ref | `vouchfx-ref` (default `${{ github.sha }}`) | `VOUCHFX_REF` (default `$CI_COMMIT_SHA`) |
+| vouchfx source | `vouchfx-repo` (default `tomas-rampas/vouchfx`) | `VOUCHFX_REPO_URL` (default `$CI_REPOSITORY_URL`) |
+| vouchfx ref | `vouchfx-ref` (no default; required unless called from `tomas-rampas/vouchfx`, where it is `github.sha`) | `VOUCHFX_REF` (default `$CI_COMMIT_SHA`) |
 | .NET SDK | `dotnet-version` (default `10.0.x`; `8.0` and `9.0` are accepted for an older `vouchfx-ref`) installed by `setup-dotnet` into an isolated tree, then reduced to that major | `VOUCHFX_DOTNET_IMAGE` (default `mcr.microsoft.com/dotnet/sdk:10.0`, which current source needs). The image is the boundary; extra majors inside it are left in place |
 | Docker for topology | runner provides Docker (`ubuntu-latest`) | `docker:dind` service + `DOCKER_HOST`/TLS for the job; the engine runs in an owned SDK container on the daemon's network and Unix socket (privileged runner; socket-bind alternative) |
 | Install | checkout vouchfx → `dotnet build -c Release` | `git clone` vouchfx → `dotnet build -c Release` |

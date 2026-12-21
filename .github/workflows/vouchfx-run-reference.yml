@@ -13,10 +13,12 @@
 # immutable within one run — see the reusable workflow's `artifact-name` input).
 #
 # Because the caller and the reusable workflow live in the SAME repository, the `uses:`
-# reference below is the LOCAL form `./.github/workflows/vouchfx-run.yml` and the
-# vouchfx source defaults to this repo at this ref — no cross-repo pin is needed here.
+# reference below is the LOCAL form `./.github/workflows/vouchfx-run.yml`, and
+# the vouchfx source defaults to the engine repository, and to this workflow's SHA when
+# called from it — no cross-repo pin is needed here.
 # A REAL consumer in ANOTHER repository should instead pin to a full commit SHA, e.g.
 #   uses: tomas-rampas/vouchfx/.github/workflows/vouchfx-run.yml@<40-char-commit-sha>
+#     with: { vouchfx-ref: <engine-tag-or-sha> }
 # (see the supply-chain notes in the reusable workflow's header).
 #
 # The runner is ubuntu-latest, which ships Docker — required for the Aspire topology

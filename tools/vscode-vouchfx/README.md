@@ -3,8 +3,13 @@
 Schema-aware authoring for vouchfx `*.e2e.yaml` integration tests.
 
 This extension binds the **frozen v1 vouchfx JSON Schema** to `*.e2e.yaml`
-files. A schema v2 suite is flagged by the bundled v1 schema (its v2 `metadata`
-fields are not part of it) until you add an explicit modeline; see [Explicit v2 files](#explicit-v2-files).
+files. The editor is v1-only: a schema v2 suite is flagged, because the v1
+`metadata` definition allows no unknown properties and fixes `schemaVersion` to
+`v1`. A valid v2 file (`metadata.schemaVersion: v2`, with the optional
+`metadata.telemetry: false` field) shows as an error in the editor, although the
+engine accepts it. The engine selects v1 unless `metadata.schemaVersion: v2` is
+present, and v1 rejects `telemetry`. Add an explicit
+modeline to validate against v2; see [Explicit v2 files](#explicit-v2-files).
 
 Authors get:
 
@@ -55,6 +60,9 @@ engine export** from the CLI configured by `vouchfx.cliPath`:
 2. `vouchfx schema --output <globalStorage>/engine-composed-schema.v1.json` —
    writes the composed draft-2020-12 schema; the file is version-checked
    (`x-vouchfx-schema-version: v1`) before use.
+
+The live export is the default v1 export. The extension never requests a v2
+export, so a live export does not switch the editor to v2.
 
 **Fallback order** when the CLI is missing, times out, or fails those checks:
 
@@ -266,10 +274,11 @@ it does not establish live Azure authentication compatibility.
 `package.json` also overrides `minimatch` to `^11.0.1` beneath `@vscode/vsce` and
 `@typescript-eslint/typescript-estree` to resolve
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) (affected
-range `>=7.0.0 <11.0.1`). Both parents declare `^10.x`, and no patched 10.x release
-exists. The override is scoped so the eslint 8 toolchain keeps its own `minimatch`
-3.x copies, which are outside the affected range. These are development dependencies only.
-Remove the override when both parents accept `minimatch` 11.
+range `>=7.0.0 <11.0.1`). `@vscode/vsce` declares `^10.x`, and no patched 10.x release
+exists. `@typescript-eslint/typescript-estree` declared `^10.x` up to 8.72 and accepts
+`minimatch` 11 from 8.73. The overrides are scoped to those two parents. These are
+development dependencies only. Remove the override when `@vscode/vsce` accepts
+`minimatch` 11.
 
 ## Licence
 
@@ -296,3 +305,11 @@ metadata:
 
 This selects v2 completion and validation without replacing the default v1
 association. The engine still requires `metadata.schemaVersion: v2`.
+
+The modeline is a manual step for each file. The v2 export from
+`vouchfx schema --schema-version v2` and the MCP `get_schema` tool with
+`version` set to `v2` are separate surfaces. The default association is always
+the v1 schema. A file opts into v2 only through its own modeline, which points
+the YAML language server at a v2 export the author generates; for that file, the
+export is the editor's validation source. The extension does not manage or
+refresh that export, and it does not consult the MCP `get_schema` result.

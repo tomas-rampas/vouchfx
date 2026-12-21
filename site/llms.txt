@@ -10,6 +10,7 @@
 ## Start here
 
 - [Getting started](https://vouchfx.io/getting-started/): a 60-minute path from a ready environment to your first PASS verdict.
+- [Version compatibility](https://vouchfx.io/compatibility/): which MCP release, samples validation and Vouchfx.Sdk version go with the listed Core releases from 1.2.0 onward.
 - [Recipes](https://vouchfx.io/recipes/): task-oriented, runnable patterns — SQL seeding, test doubles, secrets, capture/substitution, RETRY polling.
 - [Common patterns](https://vouchfx.io/common-patterns/): the structural shapes most `.e2e.yaml` files share.
 - [Troubleshooting](https://vouchfx.io/troubleshooting/): real failure modes and how to fix them.

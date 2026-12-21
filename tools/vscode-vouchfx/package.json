@@ -77,19 +77,22 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src --ext ts",
+    "lint": "eslint src",
     "pretest": "npm run compile",
     "test": "node --test \"dist/test/**/*.test.js\"",
     "package": "vsce package"
   },
   "devDependencies": {
+    "@eslint/js": "^8.57.1",
     "@types/node": "^22.10.2",
     "@types/vscode": "^1.85.0",
     "@typescript-eslint/eslint-plugin": "^8.18.1",
     "@typescript-eslint/parser": "^8.18.1",
     "@vscode/vsce": "^4.0.0",
     "eslint": "^10.17.0",
+    "globals": "^16.5.0",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.61.0",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.3.2"
   },

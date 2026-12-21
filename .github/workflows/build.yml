@@ -53,9 +53,10 @@
 #               the shared static-site package the satellite repositories use.
 #
 #  analyser-forward Advisory, non-blocking rebuild with the next major SDK's
-#               (.NET 11) recommended analysers.  Runs outside the checkout so
-#               global.json's .NET 10 SDK pin cannot hide rules added in later
-#               SDKs.
+#               (.NET 11) recommended analysers.  Runs outside the checkout and
+#               pins the 11.0 band with its own scratch global.json, so the
+#               repository's .NET 10 pin cannot hide rules added in later SDKs
+#               and a newer major on the image cannot be selected instead.
 #
 #  vuln-scan    ADVISORY, NON-BLOCKING dependency-vulnerability scan
 #               (continue-on-error: true).  Surfaces known-vulnerable
@@ -164,6 +165,9 @@ jobs:
 
       - name: Exercise the actual Docker pre-pull script
         run: python -B -m unittest discover -s scripts/ci -p test_docker_ci_contract.py -v
+
+      - name: Exercise the reusable workflow's engine source resolution
+        run: python -B -m unittest discover -s scripts/ci -p test_vouchfx_run_contract.py -v
 
       - name: Exercise the GitLab Docker client bootstrap
         run: python -B -m unittest discover -s scripts/ci -p test_gitlab_bootstrap.py -v
@@ -342,7 +346,10 @@ jobs:
   # incremental build can skip already-built projects and miss violations.
   # This is advisory: the repository's supported SDK is .NET 10, and this job
   # looks one major ahead. (With the target itself on net10.0, a .NET 10 forward
-  # job would only repeat the build job.)
+  # job would only repeat the build job.) The job runs outside the checkout and
+  # pins the 11.0 band with its own scratch global.json, so the repository's
+  # .NET 10 pin cannot hide newer rules and a newer major on the image cannot be
+  # selected.
   analyser-forward:
     name: Analyser forward (.NET 11, non-blocking)
     runs-on: ubuntu-latest
@@ -646,7 +653,7 @@ jobs:
       - name: Install dependencies (npm ci)
         run: npm ci
 
-      # ESLint over src (npm run lint → `eslint src --ext ts`).
+      # ESLint over src (npm run lint → `eslint src`).
       - name: Lint (eslint)
         run: npm run lint
 
@@ -800,8 +807,21 @@ jobs:
       # to be on PATH for subsequent steps (same rationale as the release.yml
       # smoke-test job) — append it to $GITHUB_PATH so the next steps can
       # invoke `reportgenerator` bare.
+      # This job has no checkout, so no repository global.json: left alone, the
+      # muxer would take the newest SDK on the image. The install therefore runs
+      # from a scratch directory holding a global.json that pins the 10.0 band
+      # (latestFeature rolls only within 10.0 and fails closed), and asserts it.
+      # `reportgenerator` itself is an apphost that runs on the installed
+      # runtime, not through the SDK, so the later steps do not depend on it.
       - name: Install ReportGenerator
+        working-directory: ${{ runner.temp }}
         run: |
+          mkdir -p reportgenerator-install
+          cd reportgenerator-install
+          printf '%s\n' '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > global.json
+          sdk_version="$(dotnet --version)"
+          echo "ReportGenerator install SDK: $sdk_version"
+          [[ "$sdk_version" == 10.0.* ]]
           dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.5.10
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 

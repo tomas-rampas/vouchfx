@@ -259,8 +259,9 @@ public sealed class AspireAuditSuppressionGuardTests
 
     /// <summary>
     /// The framework-specific symbols of each target framework under <c>src</c>: net10.0 for the
-    /// engine, providers and CLI, and net8.0 for the provider-contract libraries. Every file is
-    /// parsed under both, so code that one framework's <c>#if</c> hides is still seen.
+    /// engine, providers, CLI and the provider-contract libraries; net8.0 symbols are still parsed
+    /// so code hidden under NET8_0 is seen. Every file is parsed under both, so code that one
+    /// framework's <c>#if</c> hides is still seen.
     /// </summary>
     private static readonly (string Name, string[] Symbols)[] FrameworkPreprocessorSymbols =
     {

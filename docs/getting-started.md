@@ -29,9 +29,10 @@ dotnet --list-runtimes
 
 `global.json` selects SDK 10.0.100 or a later 10.0 feature band. Executables built from this
 source use runtime `RollForward=Major`, so they also run on a newer major runtime when .NET 10
-is absent, but never on .NET 8 or 9. The provider SDK packages (`Vouchfx.Sdk`,
-`Vouchfx.Sdk.Testing` and the engine libraries they depend on) keep their `net8.0` assets for
-the v1.x series, so providers built against them keep working. Older published tools retain
+is absent, but never on .NET 8 or 9. From 1.5.0 the provider SDK packages (`Vouchfx.Sdk`,
+`Vouchfx.Sdk.Testing` and the engine libraries they depend on) target `net10.0` only, so a
+provider that references them targets `net10.0`; providers already built for `net8.0` against
+earlier packages keep working. Older published tools retain
 their original runtime requirements: releases up to v1.2.1 target .NET 8, and the .NET 10 requirement
 applies to v1.4.0 and later and to builds of current source.
 
@@ -47,7 +48,7 @@ The runtime used by vouchfx and the runtime used by your application are separat
 | Run a global tool built from current source | A .NET 10 runtime, or a newer major runtime when .NET 10 is absent. A machine with only .NET 8 or 9 cannot run it. Older published packages retain their original runtime policy. |
 | Run a self-contained archive or native installer | Uses its bundled runtime; no machine-wide .NET installation is required for the CLI. |
 | Build vouchfx from source | SDK 10.0.100 or a later 10.0 feature band, as `global.json` selects. |
-| Build an external provider | Reference `Vouchfx.Sdk` and target `net8.0`, the frozen contract target framework. `vouchfx providers install` selects `net8.0`-compatible assets (a `net10.0`-only package is refused), and a `net8.0` provider loads into the .NET 10 CLI. A new class library defaults to the SDK's own target framework, so set `net8.0` explicitly. |
+| Build an external provider | Reference `Vouchfx.Sdk` 1.5.0 or later and target `net10.0`, the contract target framework from 1.5.0. `vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones, so a provider package built for either installs, and a `net8.0` provider built against an earlier SDK loads into the .NET 10 CLI. |
 | Test an application packaged as a container image | The image supplies the application's runtime, independently of vouchfx's runtime. |
 | Test an application through `environment.services[].project` | Install the SDK/runtime required by that application and ensure the application's SDK selection allows its target framework. |
 
@@ -57,6 +58,8 @@ Compatibility workflows test the .NET 10 SDK and runtime in isolation; the separ
 job, which builds with the next major SDK, remains advisory. Microsoft's
 [runtime selection rules](https://learn.microsoft.com/en-us/dotnet/core/versions/selection)
 describe the explicit major roll-forward policy used by executables built from current source.
+
+For the runtime, MCP release, samples validation and `Vouchfx.Sdk` version of the listed Core releases from 1.2.0 onward, see [Version compatibility](compatibility.md).
 
 Microsoft lists .NET 8 and .NET 9 support ending on 10 November 2026, and .NET 10 support ending on 14 November 2028. These are Microsoft's runtime lifecycle dates; see the [official support policy](https://dotnet.microsoft.com/en-us/platform/support/policy) when choosing your application's runtime.
 
@@ -100,7 +103,7 @@ carries a non-empty password are affected; the
 [security policy](https://github.com/tomas-rampas/vouchfx/blob/main/SECURITY.md#published-121-tool-and-ghsa-473q-m89c-ghf8)
 lists every exclusion. On 1.2.1, set `SslCa`, or use 1.4.0 or later.
 
-**Using vouchfx-mcp?** Keep its CLI at the version required by the installed MCP package. Each MCP release pins exactly one Core version and accepts no other, because its engine pin is an exact match; a newer Core release is not accepted until an MCP release pins it. The [install guide](https://vouchfx-mcp.vouchfx.io/docs/install.html) names the Core version for each MCP release it covers, and the `ENGINE_PIN` file in each MCP release records it exactly. If you also need another Core version, install the MCP-compatible CLI in a separate tool directory and put that directory first on `PATH` for the MCP server process.
+**Using vouchfx-mcp?** Keep its CLI at the version required by the installed MCP package. Each MCP release pins exactly one Core version and accepts no other, because its engine pin is an exact match; a newer Core release is not accepted until an MCP release pins it. The [install guide](https://vouchfx-mcp.vouchfx.io/docs/install.html) names the Core version for each MCP release it covers, the [version compatibility](compatibility.md) page lists them against Core releases, and the `ENGINE_PIN` file in each MCP release records it exactly. If you also need another Core version, install the MCP-compatible CLI in a separate tool directory and put that directory first on `PATH` for the MCP server process.
 
 ### Native installers
 

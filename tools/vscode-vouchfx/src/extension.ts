@@ -200,7 +200,7 @@ function logFallbackSource(
   }
 
   // Bundled offline fallback — version-checked against x-vouchfx-schema-version.
-  let versionNote = 'version check skipped (file unreadable)';
+  let versionNote: string;
   try {
     const text = fs.readFileSync(bundledSchemaFsPath, 'utf8');
     const check = checkSchemaVersion(text);
