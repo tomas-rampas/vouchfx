@@ -24,6 +24,7 @@
     "docs/changelog.md",
     "docs/ci-integration.md",
     "docs/common-patterns.md",
+    "docs/compatibility.md",
     "docs/compose-environments.md",
     "docs/decisions/detached-runs-and-artefacts.md",
     "docs/decisions/dotnet-tool-packaging.md",

@@ -653,7 +653,7 @@ jobs:
       - name: Install dependencies (npm ci)
         run: npm ci
 
-      # ESLint over src (npm run lint → `eslint src --ext ts`).
+      # ESLint over src (npm run lint → `eslint src`).
       - name: Lint (eslint)
         run: npm run lint
 
