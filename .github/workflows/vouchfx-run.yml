@@ -472,6 +472,7 @@ jobs:
       # 4. Build vouchfx (Release) from source. Building the CLI project pulls in the six
       #    Core providers it references; the resulting `vouchfx` executable is the Aspire
       #    host that carries the embedded DCP metadata (Aspire.AppHost.Sdk + IsAspireHost).
+      # Isolated install; runs in .vouchfx-src, so the engine's global.json applies.
       - name: Build vouchfx (Release, from source)
         working-directory: .vouchfx-src
         run: dotnet build src/Cli/Vouchfx.Cli/Vouchfx.Cli.csproj -c Release

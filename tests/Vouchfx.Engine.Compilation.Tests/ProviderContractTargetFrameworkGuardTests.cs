@@ -7,26 +7,26 @@ namespace Vouchfx.Engine.Compilation.Tests;
 
 /// <summary>
 /// Fails when the provider contract libraries or the two example provider templates stop
-/// targeting <c>net8.0</c>, or when the repository-wide default moves off <c>net10.0</c>.
+/// following the single contract framework property, or when that property or the
+/// repository-wide default moves off <c>net10.0</c>.
 /// </summary>
 /// <remarks>
 /// <para>
-/// External providers built against the frozen v1 contract target <c>net8.0</c>, and
-/// <c>vouchfx providers install</c> selects <c>net8.0</c> assets. The five published contract
-/// libraries (<c>Vouchfx.Sdk</c>, <c>Vouchfx.Sdk.Testing</c>, <c>Vouchfx.Engine.Abstractions</c>,
-/// <c>.Authoring</c> and <c>.Compilation</c>) therefore keep a <c>net8.0</c> asset, and the two
-/// provider templates (<c>Example.Steps.Echo</c> and <c>Example.Steps.Hello</c>) build a provider
-/// that the installer accepts. They all take <c>VouchfxProviderContractTargetFramework</c> from the
-/// root <c>Directory.Build.props</c>. Raising that property to <c>net10.0</c> would leave every
-/// build, test and golden file green while new packages stopped loading in .NET 8 CLIs, so this
-/// guard pins it.
+/// From 1.5.0 the repository baseline is .NET 10, and the five published contract libraries
+/// (<c>Vouchfx.Sdk</c>, <c>Vouchfx.Sdk.Testing</c>, <c>Vouchfx.Engine.Abstractions</c>,
+/// <c>.Authoring</c> and <c>.Compilation</c>) and the two provider templates
+/// (<c>Example.Steps.Echo</c> and <c>Example.Steps.Hello</c>) target <c>net10.0</c>. They all take
+/// <c>VouchfxProviderContractTargetFramework</c> from the root <c>Directory.Build.props</c>, so the
+/// decision lives in one place. Providers already built for <c>net8.0</c> against earlier packages
+/// still load in the .NET 10 host. This guard pins the property and the projects that use it, so a
+/// project cannot drift to another framework unnoticed.
 /// </para>
 /// <para>
 /// This is a bounded text check over MSBuild XML. It reads the root <c>Directory.Build.props</c>,
 /// the <c>Directory.Build.props</c> files under <c>src</c>, <c>tests</c> and <c>examples</c> that
 /// exist, and the seven named project files. It does not evaluate MSBuild properties or imports,
 /// so a project must spell its framework as <c>$(VouchfxProviderContractTargetFramework)</c> or
-/// literally as <c>net8.0</c>, must not redefine the contract property, and must not put a
+/// literally as <c>net10.0</c>, must not redefine the contract property, and must not put a
 /// <c>Condition</c> on its <c>TargetFramework</c> element or the enclosing property group.
 /// Overrides made elsewhere, such as in other imported files, command-line properties or
 /// environment variables, are not detected. Missing project files and a missing property fail the
@@ -39,16 +39,15 @@ public sealed class ProviderContractTargetFrameworkGuardTests
 
     private const string ContractPropertyName = "VouchfxProviderContractTargetFramework";
 
-    private const string ContractFramework = "net8.0";
+    private const string ContractFramework = "net10.0";
 
     private const string DefaultFramework = "net10.0";
 
     private const string ContractPropertyReference = "$(" + ContractPropertyName + ")";
 
     private const string WhyHint =
-        "Providers built against the frozen v1 contract target net8.0, and `vouchfx providers install` "
-        + "selects net8.0 assets, so the provider contract libraries and the example provider templates "
-        + "must keep building for net8.0 for the whole v1.x series.";
+        "From 1.5.0 the provider contract libraries and the example provider templates follow the "
+        + "repository baseline (net10.0) through one property in the root Directory.Build.props.";
 
     private static readonly string[] ContractProjects =
     {
@@ -76,7 +75,7 @@ public sealed class ProviderContractTargetFrameworkGuardTests
     }
 
     [Fact]
-    public void GivenRootBuildProps_WhenTheContractPropertyIsRead_ThenItIsExactlyNet8()
+    public void GivenRootBuildProps_WhenTheContractPropertyIsRead_ThenItIsExactlyNet10()
     {
         var values = PropertyValues(LoadBuildProps(), ContractPropertyName);
         _output.WriteLine($"{ContractPropertyName}: [{string.Join(", ", values)}]");
@@ -87,7 +86,7 @@ public sealed class ProviderContractTargetFrameworkGuardTests
         Assert.True(
             string.Equals(values[0], ContractFramework, StringComparison.Ordinal),
             $"{BuildPropsName} sets {ContractPropertyName} to '{values[0]}', but it must be '{ContractFramework}'. "
-            + $"{WhyHint} Restore '{ContractFramework}'; move the engine, CLI and tests with TargetFramework instead.");
+            + $"{WhyHint} Restore '{ContractFramework}'.");
     }
 
     [Fact]
@@ -102,8 +101,8 @@ public sealed class ProviderContractTargetFrameworkGuardTests
         Assert.True(
             string.Equals(values[0], DefaultFramework, StringComparison.Ordinal),
             $"{BuildPropsName} sets the repository-wide default TargetFramework to '{values[0]}', but the engine, "
-            + $"providers, CLI and tests target '{DefaultFramework}'. Only the projects using {ContractPropertyName} "
-            + $"stay on {ContractFramework}.");
+            + $"providers, CLI and tests target '{DefaultFramework}'. The projects using {ContractPropertyName} "
+            + $"follow the same baseline.");
     }
 
     [Fact]
@@ -136,7 +135,7 @@ public sealed class ProviderContractTargetFrameworkGuardTests
     }
 
     [Fact]
-    public void GivenContractProjects_WhenTheirTargetFrameworkIsRead_ThenEachUsesTheNet8ContractFramework()
+    public void GivenContractProjects_WhenTheirTargetFrameworkIsRead_ThenEachUsesTheNet10ContractFramework()
     {
         var root = RepoRoot.Resolve();
         var failures = new List<string>();
@@ -160,7 +159,7 @@ public sealed class ProviderContractTargetFrameworkGuardTests
 
             if (multiple.Count != 0)
             {
-                failures.Add($"{relative}: sets TargetFrameworks, which overrides the single net8.0 target. Remove it.");
+                failures.Add($"{relative}: sets TargetFrameworks, which overrides the single net10.0 target. Remove it.");
             }
 
             if (redefined.Count != 0)
@@ -172,7 +171,7 @@ public sealed class ProviderContractTargetFrameworkGuardTests
             foreach (var element in PropertyElements(document, "TargetFramework").Where(HasCondition))
             {
                 failures.Add($"{relative}: the TargetFramework element '{element.Value.Trim()}' or its PropertyGroup has a Condition, "
-                    + $"so the net8.0 target may not apply. Remove the Condition and keep <TargetFramework>{ContractPropertyReference}</TargetFramework> unconditional.");
+                    + $"so the net10.0 target may not apply. Remove the Condition and keep <TargetFramework>{ContractPropertyReference}</TargetFramework> unconditional.");
             }
 
             if (single.Count == 0)

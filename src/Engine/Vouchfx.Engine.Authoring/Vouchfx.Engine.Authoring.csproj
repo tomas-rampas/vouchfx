@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <RootNamespace>Vouchfx.Engine.Authoring</RootNamespace>
-    <!-- Published provider-facing closure: stays on the v1.x net8.0 baseline
+    <!-- Published provider-facing closure: follows the repository baseline from 1.5.0
          (see Directory.Build.props). -->
     <TargetFramework>$(VouchfxProviderContractTargetFramework)</TargetFramework>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
