@@ -11,9 +11,13 @@ import type { LintMessage } from 'eslint';
 // `dist/test` -> extension root.
 const extensionRoot = path.resolve(__dirname, '..', '..');
 
+async function createEslint() {
+  const eslintClass = await loadESLint({ useFlatConfig: true, cwd: extensionRoot });
+  return new eslintClass({ cwd: extensionRoot });
+}
+
 async function lint(code: string, filePath = 'src/probe.ts'): Promise<readonly LintMessage[]> {
-  const EslintClass = await loadESLint({ useFlatConfig: true, cwd: extensionRoot });
-  const eslint = new EslintClass({ cwd: extensionRoot });
+  const eslint = await createEslint();
   const results = await eslint.lintText(code, { filePath });
   return results.flatMap((result) => result.messages);
 }
@@ -44,10 +48,14 @@ test('naming-convention is a warning for imports', async () => {
   assert.equal(severityOf(messages, '@typescript-eslint/naming-convention'), 1);
 });
 
-test('files under dist are ignored', async () => {
-  const messages = await lint('const x: any = 1;\n', 'dist/probe.ts');
-  assert.equal(
-    messages.some((message) => message.ruleId === '@typescript-eslint/no-explicit-any'),
-    false,
-  );
+for (const ignored of ['dist/probe.ts', 'scripts/probe.ts', 'node_modules/probe.ts', 'probe.json']) {
+  test(`${ignored} is ignored`, async () => {
+    const eslint = await createEslint();
+    assert.equal(await eslint.isPathIgnored(ignored), true);
+  });
+}
+
+test('src/probe.ts is not ignored', async () => {
+  const eslint = await createEslint();
+  assert.equal(await eslint.isPathIgnored('src/probe.ts'), false);
 });

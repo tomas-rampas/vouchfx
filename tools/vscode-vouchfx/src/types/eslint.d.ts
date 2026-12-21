@@ -13,6 +13,7 @@ declare module 'eslint' {
 
   interface EslintInstance {
     lintText(code: string, options: { filePath: string }): Promise<readonly LintResult[]>;
+    isPathIgnored(filePath: string): Promise<boolean>;
   }
 
   type EslintClass = new (options: { cwd?: string }) => EslintInstance;
