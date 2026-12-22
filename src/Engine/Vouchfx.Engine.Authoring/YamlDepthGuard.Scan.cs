@@ -86,10 +86,11 @@ internal static partial class YamlDepthGuard
         catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException
             or TypeInitializationException))
         {
-            // A malformed document. Besides YamlException, YamlDotNet 16.3.0's scanner throws
+            // A malformed document. Besides YamlException, the scanner throws other exception types
+            // for some malformed input. Measured on YamlDotNet 16.3.0, not repeated on 18.1.2:
             // ArgumentOutOfRangeException for a \U escape above U+10FFFF, ArgumentNullException
             // for a %TAG directive with an empty prefix and ArgumentException for an empty
-            // verbatim tag (measured). Every such failure belongs to the load that follows, which
+            // verbatim tag. Every such failure belongs to the load that follows, which
             // meets the same text. The exclusions follow YamlKeyAliasGuard.TryFindRefusedKeyAlias.
             return false;
         }

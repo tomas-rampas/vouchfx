@@ -142,7 +142,7 @@ internal static class ProviderDirectoryScanner
                 if (canonical.TryGetValue(name, out var host))
                 {
                     if (!CompatibleHost(reference, host))
-                        throw new ProviderLoadException($"External assembly '{image.Path}' requires '{reference}', conflicting with host '{host.Identity}' at '{host.Path}'.");
+                        throw new ProviderLoadException($"External assembly '{image.Path}' requires '{reference}', conflicting with host '{host.Identity}' at '{host.Path}'.{YamlDotNetAdvice(reference, host.Identity)}");
                 }
                 else if (images.TryGetValue(name, out var dependency) || (considerAdmitted && s_admitted.TryGetValue(name, out dependency)))
                 {
@@ -247,15 +247,30 @@ internal static class ProviderDirectoryScanner
     // CLI, Microsoft.AspNetCore.App) are runtime-owned: a provider built against an older framework package may reference
     // a lower version, never a higher one. In the framework-dependent tool (dotnet tool install) the assemblies the CLI
     // ships itself sit in the app directory, are app-local and keep needing an exact identity. In the self-contained
-    // archives and installers the runtime directory is the app directory, so every bundled assembly follows the same-or-lower
-    // rule, as it did before shared frameworks were recognised. A provider admitted at a lower version that calls an API
-    // removed since fails when the step runs, not at suite start; a higher version is always refused at suite start.
+    // archives and installers the runtime directory is the app directory, so every bundled assembly outside the provider
+    // contract follows the same-or-lower rule, as it did before shared frameworks were recognised. A provider admitted at a
+    // lower version that calls an API removed since fails when the step runs, not at suite start; a higher version is always
+    // refused at suite start.
+    // YamlDotNet is part of the provider contract, like the SDK: IStepBinder<T>.Bind takes a YamlNode. It needs the major
+    // the host ships and the same public key token in every install shape, because a self-contained host used to admit a
+    // provider built against YamlDotNet 16 that then failed when a step ran.
     private static bool CompatibleHost(AssemblyName requested, Image host) =>
+        CompatibleHost(requested, host.Identity, IsSharedFrameworkImage(host));
+    // The classification is a parameter so that one test host can cover both install shapes.
+    internal static bool CompatibleHost(AssemblyName requested, AssemblyName host, bool hostIsSharedFramework) =>
         requested.Name is "Vouchfx.Sdk" or "Vouchfx.Engine.Abstractions"
-            ? requested.Version?.Major == 1 && host.Identity.Version?.Major == 1 && SameToken(requested, host.Identity)
-            : IsSharedFrameworkImage(host)
-                ? requested.Version <= host.Identity.Version && SameToken(requested, host.Identity)
-                : SameIdentity(requested, host.Identity);
+            ? requested.Version?.Major == 1 && host.Version?.Major == 1 && SameToken(requested, host)
+            : IsYamlDotNet(host)
+                ? requested.Version?.Major == host.Version?.Major && SameToken(requested, host)
+                : hostIsSharedFramework
+                    ? requested.Version <= host.Version && SameToken(requested, host)
+                    : SameIdentity(requested, host);
+    private static bool IsYamlDotNet(AssemblyName host) => string.Equals(host.Name, "YamlDotNet", StringComparison.OrdinalIgnoreCase);
+    // Appended to a refusal. Empty unless the refused assembly is YamlDotNet on a major other than the host's.
+    private static string YamlDotNetAdvice(AssemblyName requested, AssemblyName host) =>
+        !IsYamlDotNet(host) || requested.Version?.Major == host.Version?.Major ? ""
+            : requested.Version?.Major < host.Version?.Major ? " Rebuild the provider against Vouchfx.Sdk 1.5.0 or later."
+            : $" This engine ships YamlDotNet major {host.Version?.Major}; build the provider against the Vouchfx.Sdk release that matches the engine in use.";
     private static bool IsSharedFrameworkImage(Image host) =>
         Path.GetDirectoryName(host.Path) is { } directory && s_frameworkDirectories.Value.Contains(NormalizeDirectory(directory));
     private static string NormalizeDirectory(string directory) =>
@@ -288,7 +303,7 @@ internal static class ProviderDirectoryScanner
         (left.GetPublicKeyToken() ?? Array.Empty<byte>()).SequenceEqual(right.GetPublicKeyToken() ?? Array.Empty<byte>());
     private static bool SameImage(Image left, Image right) => SameIdentity(left.Identity, right.Identity) && left.ModuleId == right.ModuleId;
     private static ProviderLoadException Conflict(Image left, Image right) => new(
-        $"Provider assembly conflict: '{left.Identity}' at '{left.Path}' conflicts with '{right.Identity}' at '{right.Path}'. Remove duplicate or incompatible dependencies.");
+        $"Provider assembly conflict: '{left.Identity}' at '{left.Path}' conflicts with '{right.Identity}' at '{right.Path}'. Remove duplicate or incompatible dependencies.{YamlDotNetAdvice(left.Identity, right.Identity)}");
 }
 
 internal sealed class ProviderLoadException : Exception

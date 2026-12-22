@@ -5,7 +5,7 @@
 // at every alias site, so the graph it returns is a shared DAG whose size tracks the
 // document; its step 2 (the JSON-compatible emitter) walks that DAG and re-materialises
 // every alias into the output text. Step 2 therefore pays the full expansion. Measured on
-// the pinned YamlDotNet 16.3.0: an EIGHT-line document of anchored sequences, ten aliases
+// YamlDotNet 16.3.0, not repeated on 18.1.2: an EIGHT-line document of anchored sequences, ten aliases
 // per level, emitted 80,246,964 characters — 160 MB of UTF-16 — in 13.8 s, and every further
 // line multiplies that by ten. (The issue reports ~1.2 GB on its own reporter's shape; the
 // figures here are this repository's own re-measurement, not that report restated.)
@@ -56,7 +56,7 @@ public sealed class SchemaConversionBudgetTests
     // axes that matter. A guarded run of EITHER shape emits about one budget before it trips —
     // that is what the guard bounds — but the shapes differ in what an emitted character costs
     // and in how far the UNGUARDED expansion overshoots the budget.
-    //   • Cost. Measured here against the pinned YamlDotNet 16.3.0, timing the conversion's
+    //   • Cost. Measured here on YamlDotNet 16.3.0, not repeated on 18.1.2, timing the conversion's
     //     two steps alone (no registry build, no schema composition): this document's guarded
     //     refusal takes 591 / 481 / 528 ms over three runs, a seven-level all-sequence chain
     //     1,325 / 1,399 / 1,207 ms. One budget of tiny scalars visits far more nodes than one
@@ -107,7 +107,7 @@ public sealed class SchemaConversionBudgetTests
     /// ceiling below has to stay under to keep discriminating.
     /// </summary>
     /// <remarks>
-    /// Measured against the pinned YamlDotNet 16.3.0 by deserialising this exact document —
+    /// Measured on YamlDotNet 16.3.0, not repeated on 18.1.2, by deserialising this exact document —
     /// 32,346 characters of YAML on a CRLF host and 32,335 on an LF one, since the eleven
     /// <c>AppendLine</c> calls in <see cref="AliasAmplifiedYaml"/> emit
     /// <c>Environment.NewLine</c>; otherwise byte-for-byte what that method builds — and
@@ -190,7 +190,7 @@ public sealed class SchemaConversionBudgetTests
     /// reach it.
     /// </para>
     /// <para>
-    /// <strong>Measured</strong> against the pinned YamlDotNet 16.3.0, driving the two
+    /// <strong>Measured</strong> on YamlDotNet 16.3.0, not repeated on 18.1.2, driving the two
     /// public entry points these rows drive. As shipped: 34,138,160 / 34,188,512 /
     /// 34,138,160 bytes through the root validator and 34,139,312 / 34,138,160 /
     /// 34,140,904 through the composed one — 1.017-1.019x <see cref="BudgetBytes"/>, a

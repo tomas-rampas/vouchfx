@@ -149,11 +149,10 @@
          file only: the guard test fails CI if an audit suppression or audit-level
          override appears in any other MSBuild or NuGet config file.
 
-         WHY THE FIX IS UNAVAILABLE IN v1.x: Aspire 13.6.0 and 13.6.5 require YamlDotNet 18.1.0+,
-         and YamlDotNet is held at 16.x for the whole v1.x engine series because YamlDotNet types
-         are part of the frozen Vouchfx.Sdk v1 surface (IStepBinder&lt;T&gt;.Bind takes a
-         YamlNode). Raising it would make the CLI refuse external providers built against
-         YamlDotNet 16.
+         WHY THE FIX IS NOT YET APPLIED: Aspire 13.6.0 and 13.6.5 require YamlDotNet 18.1.0+.
+         Engine 1.5.0 moved YamlDotNet to 18.1.2 (advisory GHSA-r5w3-c3gf-w53h), so that
+         requirement no longer blocks them. The suppression now waits on a separate Aspire
+         13.6.5 update, which has not been done.
 
          WHY THE PATH IS JUDGED UNREACHABLE (an inference from the code, not a tested result):
          the only production construction site, HeadlessTopology.cs, sets DisableDashboard =
@@ -177,10 +176,9 @@
 
          Approved by the maintainer on 2026-11-11.
 
-         REMOVAL CONDITION: delete this item when Aspire is pinned at 13.6.5 or later, which is
-         when the YamlDotNet hold is lifted, expected with the v2 engine. The guard test fails
-         once the pin reaches 13.6.5 while this item is still present. A second suppression
-         needs a deliberate change to that guard. See also SECURITY.md. -->
+         REMOVAL CONDITION: delete this item when Aspire is pinned at 13.6.5 or later. The guard
+         test fails once the pin reaches 13.6.5 while this item is still present. A second
+         suppression needs a deliberate change to that guard. See also SECURITY.md. -->
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-f7vh-h5g3-7jrh" />
   </ItemGroup>
 </Project>

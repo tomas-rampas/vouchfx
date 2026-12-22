@@ -403,9 +403,11 @@ public sealed class ValidateCommandTests : IDisposable
             yaml.ToString(), "a", 12, 2, "brings the scalar text repeated through aliases in keys, tags included, past 1048576 characters");
     }
 
-    // YamlDotNet 16.3.0's scanner throws exceptions that are not YamlException for some
-    // malformed input; the key-alias scan leaves them to the load, and validate reports a parse
-    // failure (no location: the library gives none) and exits non-zero.
+    // YamlDotNet 18.1.2's scanner throws exceptions that are not YamlException for some
+    // malformed input (asserted by YamlDocumentParserTests
+    // .Parse_ScannerThrowsANonYamlException_FailsAsTheLoadDoes_NotInTheKeyAliasScan); the
+    // key-alias scan leaves them to the load, and validate reports a parse failure and exits
+    // non-zero. That the library gives no location was seen on YamlDotNet 16.3.0, not repeated on 18.1.2.
     [Theory]
     [InlineData("steps: []\na: \"\\UFFFFFFFF\"\n")]
     [InlineData("%TAG ! \n---\nsteps: []\n")]
