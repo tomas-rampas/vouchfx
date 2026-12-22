@@ -108,9 +108,11 @@ public sealed class ProviderAcquisitionTests
     }
 
     // Provider packages are resolved for net10.0, the contract framework from 1.5.0, with a
-    // fallback to lib/net8.0 assets so providers built against earlier SDK packages stay
-    // installable. A package carrying only lib/net10.0 assets and one carrying only
-    // lib/net8.0 assets are both accepted.
+    // fallback to lib/net8.0 assets, so a net8.0 target does not itself stop a provider being
+    // installed or loaded. That is separate from the contract: a provider with a binder built
+    // against Vouchfx.Sdk 1.4.0 or earlier (or 1.5.0-rc.1) references YamlDotNet 16, is refused
+    // by engine 1.5.0 and must be rebuilt against Vouchfx.Sdk 1.5.0. A package carrying only
+    // lib/net10.0 assets and one carrying only lib/net8.0 assets are both accepted.
     [Theory]
     [InlineData("net10.0")]
     [InlineData("net8.0")]
@@ -493,6 +495,8 @@ public sealed class ProviderAcquisitionTests
         var validation = await Cli("validate", suite, "--providers", providers, "--no-default-providers", "--isolate-compile", "--json");
         Assert.True(validation.Exit == ExitCodes.EnvironmentError, validation.Output);
         PublishedProviderTests.AssertRefusedForOlderYamlDotNet(validation.Output);
+        // Nothing was installed in this store, so the calls below only show that list and uninstall exit 0
+        // on an empty store. They do not prove that the CLI can uninstall an installed provider.
         Assert.Equal(0, (await Cli("providers", "list", "--directory", root, "--offline", "--json")).Exit);
         Assert.Equal(0, (await Cli("providers", "uninstall", id, "--directory", root)).Exit);
         Assert.Empty(new ProviderStore(root).List());

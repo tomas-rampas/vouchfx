@@ -32,8 +32,8 @@ It is **not** a unit-test framework and **not** a UI/browser tool.
 Current source targets .NET 10 (`net10.0`) and builds with the .NET 10 SDK.
 Framework-dependent executables need a .NET 10 runtime and use major-version roll-forward
 only to a newer runtime. From 1.5.0 the provider SDK packages target `net10.0` only, so a
-provider that references them targets `net10.0`; providers already built for `net8.0` against
-earlier packages still load. The
+provider that references them targets `net10.0`; a `net8.0` target does not by itself stop a
+provider loading in the .NET 10 CLI, but a provider built against `Vouchfx.Sdk` 1.4.0 or earlier references YamlDotNet 16 and is refused by engine 1.5.0, so it needs a rebuild against `Vouchfx.Sdk` 1.5.0. The
 [compatibility workflow](https://github.com/tomas-rampas/vouchfx/blob/main/.github/workflows/dotnet-compatibility.yml) builds and runs
 tests with the .NET 10 SDK/runtime installed in isolation. Its roll-forward lane installs the
 packed tool, removes .NET 10 and checks that the tool starts and runs a script step on the

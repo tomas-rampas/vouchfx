@@ -17,6 +17,8 @@
 > **Note, 20 December 2026.** The provider-contract libraries kept `net8.0` after that move; from
 > 1.5.0 they target `net10.0` as well, and providers built for `net8.0` against earlier packages
 > still load in the .NET 10 host.
+>
+> **Update, 22 December 2026.** A `net8.0` target does not by itself stop a provider loading in the .NET 10 host, but a provider built against `Vouchfx.Sdk` 1.4.0 or earlier, or against 1.5.0-rc.1, references YamlDotNet 16 and is refused by engine 1.5.0. Such a provider must be rebuilt against `Vouchfx.Sdk` 1.5.0. The statement above that these providers still load is superseded by this update.
 
 ## Problem and evidence
 

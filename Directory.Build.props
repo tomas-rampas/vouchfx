@@ -22,10 +22,12 @@
          .Compilation) follows the same baseline, and so do the two worked-example provider
          templates (examples/Example.Steps.Hello and .Echo, not their tests). They set
          TargetFramework to VouchfxProviderContractTargetFramework, so the decision lives
-         here once. Providers built for net8.0 against earlier SDK packages still load in
-         the net10.0 host; a new provider needs to target net10.0 to reference the 1.5.0
-         SDK. `vouchfx providers install` selects net10.0 package assets and falls back to
-         net8.0 assets. -->
+         here once. A net8.0 target does not itself stop a provider loading in the
+         net10.0 host, but a provider with a binder built against Vouchfx.Sdk 1.4.0 or
+         earlier (or 1.5.0-rc.1) references YamlDotNet 16 and is refused by engine 1.5.0;
+         it must be rebuilt against Vouchfx.Sdk 1.5.0. A new provider needs to target
+         net10.0 to reference the 1.5.0 SDK. `vouchfx providers install` selects net10.0
+         package assets and falls back to net8.0 assets. -->
     <VouchfxProviderContractTargetFramework>net10.0</VouchfxProviderContractTargetFramework>
     <TargetFramework>net10.0</TargetFramework>
     <!-- Lets the CLI, test hosts and executable fixtures run when only a newer major

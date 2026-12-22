@@ -51,10 +51,14 @@ internal static partial class YamlKeyAliasGuard
     /// Observed on YamlDotNet 16.3.0, not repeated on 18.1.2: <c>YamlStream.Load</c> hashes a
     /// mapping key when it inserts it, and the hash of a collection recurses through every element
     /// with no depth limit and no memoisation, so it can overflow the stack. The account of the
-    /// loader in the list below comes from 16.3.0 too. YamlDotNet 18.1.2 is the release that
-    /// advisory GHSA-r5w3-c3gf-w53h lists as patched; this guard is kept as defence in depth and
-    /// still runs before every stream load. Inside a key, at any depth, it accepts an alias only
-    /// when its anchor is already defined in the current document and sits on a scalar:
+    /// loader in the list below comes from 16.3.0 too.
+    /// </para>
+    /// <para>
+    /// This guard is a REQUIRED control on YamlDotNet 18.1.2, not a redundant one. The upstream
+    /// fix for advisory GHSA-r5w3-c3gf-w53h does not replace it: everything this guard refuses
+    /// must still be refused here, before the stream load. Inside a key, at any depth, it accepts
+    /// an alias only when its anchor is already defined in the current document and sits on a
+    /// scalar:
     /// </para>
     /// <list type="bullet">
     /// <item><description>

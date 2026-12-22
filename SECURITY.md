@@ -128,31 +128,38 @@ channels above.
 ## Published v1.x tools before 1.5.0 and GHSA-r5w3-c3gf-w53h
 
 [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)
-(CVE-2026-142212, severity high, CVSS 7.5) affects the NuGet `YamlDotNet`
-package below 18.1.2, and 18.1.2 is the first patched version. The impact is
+(CVE-2026-142212, severity high, CVSS 3.1 score 7.5) affects the NuGet
+`YamlDotNet` package below 18.1.2, and 18.1.2 is the first patched version.
+The impact is
 availability only. A self-aliasing anchored sequence used as a mapping key
 makes `YamlStream.Load` overflow the stack, which ends the process. The 16.x
 line has no fix.
 
 Every release from v1.0.0 up to and including v1.4.0 bundles `YamlDotNet`
 16.3.0 (assembly version 16.0.0.0), and so does the `v1.5.0-rc.1` pre-release.
-Engine 1.5.0 ships `YamlDotNet` 18.1.2 (assembly version 18.0.0.0).
+Engine 1.5.0 ships `YamlDotNet` 18.1.2 (assembly version 18.0.0.0). The
+library packages that reference it, `Vouchfx.Sdk` and `Vouchfx.Engine.Authoring`
+among them, up to 1.4.0 and in 1.5.0-rc.1,
+depend on `YamlDotNet` 16.3.0, so a project that references them inherits it
+and may see NU1903 when it restores. The remedy is the 1.5.0 packages.
 
 The engine's own mitigation is a key-alias guard, which refuses this input
 before the library loads the stream. It runs before every YAML stream load in
-the engine, alongside the depth guard, and it exists only from `v1.5.0-rc.1`.
-v1.4.0 and earlier have neither the guard nor the patched library, so there is
-no fix for them other than moving to 1.5.0. The guard stays in 1.5.0. An
-external provider that calls `YamlStream.Load` on its own input was never
-covered by the guard.
+the engine and exists from `v1.5.0-rc.1`. v1.4.0 and earlier have neither the
+guard nor the patched library, so there is no fix for them other than moving
+to 1.5.0. The guard stays in 1.5.0 as a required control. An external provider
+that calls `YamlStream.Load` on its own input was never covered by the guard,
+and upgrading does not make untrusted input safe for such a provider.
 
 What to do:
 
 - Move to 1.5.0 when it is released.
-- Until you move, do not run suites or Compose inputs from a source you do not
-  trust.
-- Scanners will flag the bundled `YamlDotNet` 16.3.0 in v1.4.0 and earlier.
-  That finding is accurate for those releases, and the fix is 1.5.0.
+- Until you move, do not validate, plan or run suites, or use Compose inputs,
+  from a source you do not trust.
+- Scanners will flag the bundled `YamlDotNet` 16.3.0 in v1.4.0 and earlier,
+  and in the `v1.5.0-rc.1` pre-release. That finding is accurate for those
+  releases, and the fix is 1.5.0. In `v1.5.0-rc.1` the key-alias guard covers
+  the engine's own YAML loads, but the bundled library is still 16.3.0.
 
 This notice records the library version inside the published packages and the
 advisory's own conditions. Report newly discovered issues through the private

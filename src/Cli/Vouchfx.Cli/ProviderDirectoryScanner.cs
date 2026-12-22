@@ -249,14 +249,15 @@ internal static class ProviderDirectoryScanner
     // ships itself sit in the app directory, are app-local and keep needing an exact identity. In the self-contained
     // archives and installers the runtime directory is the app directory, so every bundled assembly outside the provider
     // contract follows the same-or-lower rule, as it did before shared frameworks were recognised. A provider admitted at a
-    // lower version that calls an API removed since fails when the step runs, not at suite start; a higher version is always
-    // refused at suite start.
+    // lower version that calls an API removed since fails when the step runs, not at suite start; outside the provider
+    // contract a higher version is always refused at suite start.
     // YamlDotNet is part of the provider contract, like the SDK: IStepBinder<T>.Bind takes a YamlNode. It needs the major
     // the host ships and the same public key token in every install shape, because a self-contained host used to admit a
     // provider built against YamlDotNet 16 that then failed when a step ran.
     private static bool CompatibleHost(AssemblyName requested, Image host) =>
         CompatibleHost(requested, host.Identity, IsSharedFrameworkImage(host));
-    // The classification is a parameter so that one test host can cover both install shapes.
+    // The classification is a parameter so that a test can apply the rule under both classifications. That does not
+    // exercise a real self-contained layout.
     internal static bool CompatibleHost(AssemblyName requested, AssemblyName host, bool hostIsSharedFramework) =>
         requested.Name is "Vouchfx.Sdk" or "Vouchfx.Engine.Abstractions"
             ? requested.Version?.Major == 1 && host.Version?.Major == 1 && SameToken(requested, host)

@@ -112,6 +112,43 @@ public sealed class YamlDotNetContractProviderTests
         Assert.Equal(hostIsSharedFramework, ProviderDirectoryScanner.CompatibleHost(At(HostMajor - 1, "Other.Library"), other, hostIsSharedFramework));
     }
 
+    // Only the major counts: a request above the host's version on the same major is admitted, which neither the
+    // exact-identity rule nor the shared-framework rule would do.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Same_yamldotnet_major_with_a_later_version_than_the_host_is_admitted(bool hostIsSharedFramework)
+    {
+        var identity = s_hostYaml.GetName();
+        AssemblyName At(Version version)
+        {
+            var name = new AssemblyName { Name = identity.Name, Version = version };
+            name.SetPublicKeyToken(identity.GetPublicKeyToken());
+            return name;
+        }
+
+        Assert.True(ProviderDirectoryScanner.CompatibleHost(
+            At(new Version(18, 1, 0, 0)), At(new Version(18, 0, 0, 0)), hostIsSharedFramework));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unsigned_yamldotnet_on_the_hosts_major_is_refused_without_added_advice(bool shipsOwnCopy)
+    {
+        var directory = ProviderDirectoryTests.Temp();
+        CompileForgedProvider(directory, new Version(HostMajor, 0, 0, 0), shipsOwnCopy, signed: false);
+
+        var failure = Assert.Throws<ProviderLoadException>(() => ProviderDirectoryScanner.Load(new[] { directory }));
+
+        Assert.Contains(shipsOwnCopy ? "Provider assembly conflict" : "conflicting with host", failure.Message);
+        Assert.Contains("YamlDotNet", failure.Message);
+        Assert.Contains("PublicKeyToken=null", failure.Message);
+        Assert.DoesNotContain(RebuildAdvice, failure.Message);
+        Assert.DoesNotContain("This engine ships YamlDotNet major", failure.Message);
+        Assert.False(ProviderDirectoryScanner.CreateHostCompatibilityCheck()(directory));
+    }
+
     [Fact]
     public void Provider_built_against_the_hosts_yamldotnet_is_admitted()
     {
@@ -151,8 +188,9 @@ public sealed class YamlDotNetContractProviderTests
     }
 
     // A [StepProvider] compiled against a stand-in YamlDotNet of the given version that carries the real public key,
-    // so only the version differs from the host's. The stand-in is optionally left beside the provider.
-    private static string CompileForgedProvider(string directory, Version version, bool shipsOwnCopy)
+    // so only the version differs from the host's, or no key at all when unsigned. The stand-in is optionally left
+    // beside the provider.
+    private static string CompileForgedProvider(string directory, Version version, bool shipsOwnCopy, bool signed = true)
     {
         var identity = s_hostYaml.GetName();
         var standInDirectory = shipsOwnCopy ? directory : ProviderDirectoryTests.Temp();
@@ -160,8 +198,10 @@ public sealed class YamlDotNetContractProviderTests
         Emit(standIn, identity.Name!,
             $"[assembly: System.Reflection.AssemblyVersion(\"{version}\")] namespace YamlDotNet.RepresentationModel {{ public class YamlNode {{ }} }}",
             PlatformReferences(),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-                .WithCryptoPublicKey(identity.GetPublicKey()!.ToImmutableArray()).WithDelaySign(true));
+            signed
+                ? new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                    .WithCryptoPublicKey(identity.GetPublicKey()!.ToImmutableArray()).WithDelaySign(true)
+                : null);
         var name = "Provider" + Guid.NewGuid().ToString("N");
         var provider = Path.Combine(directory, name + ".dll");
         Emit(provider, name, $$"""
