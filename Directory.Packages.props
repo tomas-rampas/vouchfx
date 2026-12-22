@@ -14,8 +14,8 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
   </ItemGroup>
   <ItemGroup Label="Aspire orchestration (§4)">
-    <PackageVersion Include="Aspire.Hosting" Version="13.4.6" />
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.4.6" />
+    <PackageVersion Include="Aspire.Hosting" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.5" />
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.4.6" />
     <PackageVersion Include="Aspire.Hosting.Kafka" Version="13.4.6" />
     <PackageVersion Include="Aspire.Hosting.Testing" Version="13.4.6" />
@@ -37,7 +37,7 @@
     <!-- Pulled in via Aspire.Hosting -> StreamJsonRpc 2.25.29 (>= 2.5.302, which is still
          inside GHSA-qhrr-8q5h-9q3h, fixed in 2.5.303); pinned to the advisory-fixed 2.5.x
          build. -->
-    <PackageVersion Include="MessagePack" Version="2.5.303" />
+    <PackageVersion Include="MessagePack" Version="2.5.307" />
     <!-- Arrives transitively (measured with dotnet nuget why: via Microsoft.Data.SqlClient
          8.0.0) at 10.0.15, which is
          inside GHSA-jhxf-6qff-p2jg (affected >= 10.0.0, <= 10.0.15, fixed in 10.0.16);
@@ -86,7 +86,7 @@
   <ItemGroup Label="JSON / Schema / YAML (§5.7)">
     <PackageVersion Include="JsonPath.Net" Version="3.2.1" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
-    <PackageVersion Include="YamlDotNet" Version="16.3.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <ItemGroup Label="Azure Service Bus emulator (mq-publish/expect.azureservicebus)">
     <!-- Azure.Messaging.ServiceBus: ServiceBusClient, ServiceBusSender,
