@@ -225,7 +225,7 @@ Turning TLS on in a custom image therefore encrypts the session without checking
 
 ### SQL Server and the driver default
 
-A `sqlserver` dependency still cannot carry a `security:` block, and `db-assert.sqlserver` adds nothing to the connection string it is given. SQL seed and the per-scenario reset open that same string. For a managed dependency the string is the one Aspire 13.4.6 builds. The server portion is:
+A `sqlserver` dependency still cannot carry a `security:` block, and `db-assert.sqlserver` adds nothing to the connection string it is given. SQL seed and the per-scenario reset open that same string. For a managed dependency the string is the one Aspire 13.6.5 builds. The server portion is:
 
 ```text
 Server=<host>,<port>;User ID=sa;Password=<password>;TrustServerCertificate=true

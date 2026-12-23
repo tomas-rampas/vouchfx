@@ -112,7 +112,7 @@ class DistributionTests(unittest.TestCase):
             path = Path(directory) / "tool.nupkg"
             with path.open("wb") as stream:
                 stream.truncate(checker.MAX_PACKAGE_BYTES + 1)
-            with self.assertRaisesRegex(checker.InvalidDistribution, "250000000 bytes"):
+            with self.assertRaisesRegex(checker.InvalidDistribution, "ceiling is 260000000 bytes"):
                 checker.validate_package(path, "13.4.2")
 
 

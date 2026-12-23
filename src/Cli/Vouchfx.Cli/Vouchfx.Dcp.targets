@@ -7,13 +7,26 @@
        host's RID: Aspire.Hosting.Orchestration.<rid> (DCP, which the engine needs) and
        Aspire.Dashboard.Sdk.<rid> (the dashboard, which the engine never starts: HeadlessTopology
        always sets DisableDashboard = true). Skipping the defaults and referencing DCP explicitly
-       keeps the dashboard package out of the restore graph altogether, so its advisories
-       (GHSA-4g86-54fm-h9h8, critical, every Aspire.Dashboard.Sdk.<rid> below 13.6.5; ZEB-33 holds Aspire at 13.4.x for v1.x)
-       do not apply to any project here. That is removal of an unused dependency, not an audit
+       keeps the dashboard package out of the restore graph altogether, so an advisory against
+       it (such as GHSA-4g86-54fm-h9h8, critical, every Aspire.Dashboard.Sdk.<rid> below 13.6.5)
+       cannot apply to any project here. That is removal of an unused dependency, not an audit
        suppression. Each host must therefore reference Aspire.Hosting.AppHost itself; the SDK
        reports ASPIRE002 when it is missing. -->
   <PropertyGroup>
     <SkipAddAspireDefaultReferences>true</SkipAddAspireDefaultReferences>
+    <!-- From 13.6 the AppHost targets warn (ASPIRE010) on every Aspire host that does not use
+         the Aspire CLI bundle, and AspireUseCliBundle defaults to false. These hosts take DCP
+         from the Aspire.Hosting.Orchestration.<rid> packages referenced below and use no
+         feature that needs the bundle, so the warning is expected here. It is silenced by code
+         rather than by switching to the bundle. With DcpDir and AspireDashboardPath set, as
+         below, the targets resolve no bundle under AspireUseCliBundle=true; what it changes is
+         that "dotnet run" is redirected through the Aspire CLI, or through dnx, which may
+         restore the Aspire.Cli package from the configured NuGet sources. Adopting that is a
+         new Aspire feature, left for a separate decision. Upstream also states, in its
+         bundle-not-found error, that "The Aspire dashboard & DCP packages will be deprecated in
+         a future release", and vouchfx's packaging depends on those DCP packages.
+         Maintainer decision, 23 December 2026; no other warning is suppressed. -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
   </PropertyGroup>
 
   <!-- Explicit private references to DCP for the four advertised platforms. Their build
