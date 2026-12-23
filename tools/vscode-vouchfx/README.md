@@ -276,9 +276,9 @@ it does not establish live Azure authentication compatibility.
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) (affected
 range `>=7.0.0 <11.0.1`). `@vscode/vsce` declares `^10.x`, and no patched 10.x release
 exists. `@typescript-eslint/typescript-estree` declared `^10.x` up to 8.72 and accepts
-`minimatch` 11 from 8.73. The override is scoped so the eslint 8 toolchain keeps its own
-`minimatch` 3.x copies, which are outside the affected range. These are development
-dependencies only. Remove the override when `@vscode/vsce` accepts `minimatch` 11.
+`minimatch` 11 from 8.73. The overrides are scoped to those two parents. These are
+development dependencies only. Remove the override when `@vscode/vsce` accepts
+`minimatch` 11.
 
 ## Licence
 
