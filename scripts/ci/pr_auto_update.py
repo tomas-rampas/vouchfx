@@ -13,18 +13,21 @@ branch is unchanged and stale_pr_alert.py reports it once it has been behind for
 enough. At most MAX_UPDATES pull requests are updated in one run, lowest number first; an
 attempt counts unless GitHub explicitly refused it.
 
-A write that GitHub rejects because of the token (HTTP 401 or 403, or a FORBIDDEN error)
-stops the run. A pull request that cannot be read is logged and passed over. Both make the
-run fail.
+A write that GitHub rejects because of the token or a rate limit (HTTP 401, 403 or 429, or a
+FORBIDDEN or RATE_LIMITED error) stops the run. The exception is the FORBIDDEN refusal of a
+rebase that would rewrite a workflow file: that is one pull request's refusal, and the run
+goes on. A pull request that cannot be read is logged and passed over. A stopped run and an
+unreadable pull request both make the run fail.
 
 A head with no required check result may be waiting for a writer to approve its workflows.
 A push made with the personal access token would start them without that approval.
 
-PR_AUTOUPDATE_TOKEN is a fine-grained personal access token. A push made with the
-workflow's own token would start no CI run. The token is sent only in the Authorization
-header, only to api.github.com, and redirects are refused so that it cannot follow one.
-Without a token the script does nothing and succeeds. No pull request code is checked out
-or executed.
+PR_AUTOUPDATE_TOKEN is a fine-grained personal access token, used only for the two writes: a
+push made with the workflow's own token would start no CI run. Every read uses the workflow's
+own token (GH_TOKEN), because the personal token cannot read check runs. Each token is sent
+only in the Authorization header, only to api.github.com, and redirects are refused so that
+it cannot follow one. Without the personal token the script does nothing and succeeds. No
+pull request code is checked out or executed.
 """
 
 import http.client
@@ -44,7 +47,9 @@ import stale_pr_alert as spa  # noqa: E402
 
 API_ROOT = "https://api.github.com"
 TOKEN_VARIABLE = "PR_AUTOUPDATE_TOKEN"
-TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
+READ_TOKEN_VARIABLE = "GH_TOKEN"
+# The workflow's own token has the form `ghs_APPID_JWT`, so it contains dots and hyphens.
+TOKEN_RE = re.compile(r"[A-Za-z0-9_.-]+")
 MAX_UPDATES = 10
 DEPENDABOT_LOGINS = frozenset({"dependabot", "dependabot[bot]", "app/dependabot"})
 DEPENDABOT_COMMENT = "@dependabot rebase"
@@ -100,21 +105,26 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Api:
-    def __init__(self, repo, token):
+    def __init__(self, repo, token, read_token):
         if not sra.REPO_RE.fullmatch(repo):
             raise SystemExit(f"Refusing unexpected repository name {repo!r}")
         # http.client quotes an invalid header value in its error, so refuse it here first.
-        if not TOKEN_RE.fullmatch(token):
-            raise SystemExit(f"{TOKEN_VARIABLE} contains characters that no GitHub token has")
-        self.repo, self._token = repo, token
+        for variable, value in ((TOKEN_VARIABLE, token), (READ_TOKEN_VARIABLE, read_token)):
+            if not TOKEN_RE.fullmatch(value):
+                raise SystemExit(f"{variable} is empty or contains characters that no GitHub token has")
+        self.repo, self._write_token, self._read_token = repo, token, read_token
         self._opener = urllib.request.build_opener(NoRedirect)
 
-    def _send(self, method, path, payload=None):
-        """One HTTP request. The only place that reads the token."""
+    def _send(self, method, path, payload=None, write=False):
+        """One HTTP request. The only place that reads either token.
+
+        `write` selects the personal token. A request is a read unless it says otherwise.
+        """
+        token = self._write_token if write else self._read_token
         request = urllib.request.Request(
             f"{API_ROOT}/{path}", method=method,
             data=None if payload is None else json.dumps(payload).encode(),
-            headers={"Authorization": f"Bearer {self._token}", "User-Agent": "pr-auto-update",
+            headers={"Authorization": f"Bearer {token}", "User-Agent": "pr-auto-update",
                      "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
         try:
             with self._opener.open(request, timeout=60) as response:
@@ -123,7 +133,7 @@ class Api:
             error.close()
             raise ApiError(f"{method} {path} failed: HTTP {error.code}",
                            refused=400 <= error.code < 500,
-                           denied=error.code in (401, 403)) from None
+                           denied=error.code in (401, 403, 429)) from None
         except (OSError, ValueError, http.client.HTTPException) as error:
             raise ApiError(f"{method} {path} failed: {type(error).__name__}") from None
 
@@ -143,8 +153,9 @@ class Api:
             # GitHub also answers FORBIDDEN for one pull request whose rebase would rewrite a
             # workflow file, which this token may not do. That is not a refused token.
             types = [e.get("type") for e in errors]
-            denied = any(e.get("type") == "FORBIDDEN"
-                         and not WORKFLOW_REFUSAL.search(str(e.get("message"))) for e in errors)
+            denied = any(e.get("type") == "RATE_LIMITED"
+                         or (e.get("type") == "FORBIDDEN"
+                             and not WORKFLOW_REFUSAL.search(str(e.get("message")))) for e in errors)
             raise ApiError("GraphQL: " + "; ".join(str(e.get("message")) for e in errors),
                            refused=all(types), denied=denied)
         return reply["data"]
@@ -157,11 +168,12 @@ class Api:
 
     def rebase(self, node_id, head):
         """Rebase the branch, unless its head is no longer the commit that was checked."""
-        self._data(self._send("POST", "graphql", {"query": UPDATE_MUTATION,
-                                                  "variables": {"id": node_id, "head": head}}))
+        payload = {"query": UPDATE_MUTATION, "variables": {"id": node_id, "head": head}}
+        self._data(self._send("POST", "graphql", payload, write=True))
 
     def comment(self, number, body):
-        self._send("POST", f"repos/{self.repo}/issues/{int(number)}/comments", {"body": body})
+        self._send("POST", f"repos/{self.repo}/issues/{int(number)}/comments", {"body": body},
+                   write=True)
 
 
 def log(number, text):
@@ -253,7 +265,8 @@ def main():
     if not token:
         print(f"::notice::{TOKEN_VARIABLE} is not set; no pull request was updated.")
         return 0
-    return run(Api(os.environ["GITHUB_REPOSITORY"], token))
+    return run(Api(os.environ["GITHUB_REPOSITORY"], token,
+                   os.environ.get(READ_TOKEN_VARIABLE, "").strip()))
 
 
 if __name__ == "__main__":

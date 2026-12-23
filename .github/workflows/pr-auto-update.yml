@@ -7,12 +7,15 @@
 # older run.
 #
 # Security: the API step holds a fine-grained personal access token, because a push made
-# with the workflow's own token starts no CI run. Therefore:
+# with the workflow's own token starts no CI run. The personal token is used only for the two
+# writes (the rebase and the Dependabot comment); every read uses the workflow's own token.
+# Therefore:
 #   - only a push to main or a manual run on main starts the job, never a pull request event;
 #   - the one checkout is that main commit, without persisted credentials, and no pull request
 #     code is checked out or executed;
-#   - only the step that calls the API receives the token. Without a token it does nothing;
-#   - the token is a secret of the `pr-auto-update` environment, whose deployment branch
+#   - only the step that calls the API receives the tokens. Without the personal token it
+#     does nothing;
+#   - the personal token is a secret of the `pr-auto-update` environment, whose deployment branch
 #     policy allows only main, so a workflow on another branch cannot read it. Until the
 #     maintainer creates it, GitHub creates an unprotected one on the first run; it holds no
 #     secret, so the workflow does nothing and succeeds;
@@ -27,7 +30,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: read        # the checkout, comparing each head with main, the head commit's date
+  pull-requests: read   # list the open pull requests and Dependabot's comments
+  checks: read          # results of the required checks (check runs)
+  statuses: read        # results of the required checks (commit statuses)
 
 concurrency:
   group: pr-auto-update-${{ github.ref }}
@@ -47,6 +53,7 @@ jobs:
           persist-credentials: false
       - name: Update the pull requests that are behind
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_AUTOUPDATE_TOKEN: ${{ secrets.PR_AUTOUPDATE_TOKEN }}
         run: |
           if [ -z "${PR_AUTOUPDATE_TOKEN}" ]; then

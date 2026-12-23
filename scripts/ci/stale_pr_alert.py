@@ -5,7 +5,7 @@ targets `main` is listed when, for more than STALE_AFTER, it has had a failing r
 check on its current head or has been behind `main`. The list lives in the body of one
 open issue labelled `stale-pr-alert`: the script creates it, rewrites it on each run and
 closes it when the list is empty. A pull request that cannot be read is logged, the run
-fails, and the issue is not closed.
+fails, the issue says that the list is incomplete, and the issue is not closed.
 
 Selection and text are pure functions; GitHub is reached only through the client from
 scheduled_run_alerts.py plus one GraphQL method, so the tests need no network. Which
@@ -79,26 +79,40 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 # --- Selection ---------------------------------------------------------------------
 
 def normalise(node):
-    """A CheckRun or StatusContext node as name, result, start time and finish time."""
+    """A CheckRun or StatusContext node as name, result, start time and finish time.
+
+    A check run that finished without starting (cancelled while queued) is ranked by the
+    time it finished.
+    """
     if node["__typename"] == "StatusContext":
         return {"name": node["context"], "result": node["state"],
                 "started": node["createdAt"], "finished": node["createdAt"]}
-    return {"name": node["name"], "result": node["conclusion"], "started": node["startedAt"],
+    return {"name": node["name"], "result": node["conclusion"],
+            "started": node["startedAt"] or node["completedAt"],
             "finished": node["completedAt"] or node["startedAt"]}
 
 
 def failing_required(nodes):
-    """Failing required checks, by name. Only the newest result of each name counts.
+    """Failing required checks, one per name. Only the newest result of each check counts.
 
-    A re-run can leave the superseded result in the list. A check that has not started has
-    no start time and is newer than any that has.
+    A re-run can leave the superseded result in the list. A check that has neither started
+    nor finished is newer than any that has. A CheckRun and a StatusContext of one name are
+    two checks, not re-runs of each other; when both fail, the older failure is returned.
     """
     newest = {}
-    for check in (normalise(n) for n in nodes if n["isRequired"]):
+    for node in nodes:
+        if not node["isRequired"]:
+            continue
+        check = normalise(node)
+        key = (check["name"], node["__typename"])
         rank = (check["started"] is None, check["started"] or "")
-        if check["name"] not in newest or rank >= newest[check["name"]][0]:
-            newest[check["name"]] = (rank, check)
-    return [check for _, (_, check) in sorted(newest.items()) if check["result"] in FAILING]
+        if key not in newest or rank >= newest[key][0]:
+            newest[key] = (rank, check)
+    failed = [check for _, check in newest.values() if check["result"] in FAILING]
+    by_name = {}
+    for check in sorted(failed, key=lambda c: (c["name"], c["finished"] or "")):
+        by_name.setdefault(check["name"], check)
+    return list(by_name.values())
 
 
 def stale_entry(pull, now):
@@ -128,13 +142,20 @@ def entry_line(entry):
             f"{sra.inline_code(entry['reason'], MAX_REASON_LENGTH)}")
 
 
-def issue_body(entries):
+def incomplete_note(unreadable):
+    numbers = ", ".join(f"#{int(n)}" for n in unreadable)
+    return (f"**Incomplete list:** {numbers} could not be read on the last run, so this list "
+            "may be missing pull requests. See the workflow log.")
+
+
+def issue_body(entries, unreadable=()):
     return "\n".join([
         MARKER,
         "These open pull requests have had a failing required check, or have been behind "
         f"`{BASE_BRANCH}`, for more than {STALE_AFTER.days} days. `stale-pr-alert.yml` rewrites "
         "this list every day and closes the issue when the list is empty. `CONTRIBUTING.md` "
         "says what to do about each reason.", "",
+        *([incomplete_note(unreadable), ""] if unreadable else []),
         *(f"- {entry_line(e)}" for e in entries)])
 
 
@@ -198,7 +219,12 @@ def behind_by(client, head):
 
 
 def behind_since(client, head):
-    """Committer date of the oldest `main` commit the head lacks, or None when up to date."""
+    """Committer date of the oldest `main` commit the head lacks, or None when up to date.
+
+    This takes the committer date to be when `main` got the commit, which holds because
+    `main` accepts only squash and rebase merges. A merge commit on `main` would bring in
+    older commits and make the age too old.
+    """
     if not behind_by(client, head):
         return None
     # The reverse comparison lists the missing commits, oldest first.
@@ -207,8 +233,8 @@ def behind_since(client, head):
 
 
 def stale_entries(client, now):
-    """The entries for the list, and the number of pull requests that could not be read."""
-    entries, unreadable = [], 0
+    """The entries for the list, and the numbers of the pull requests that could not be read."""
+    entries, unreadable = [], []
     for node in open_pull_requests(client):
         if node["isDraft"] or node["baseRefName"] != BASE_BRANCH:
             continue
@@ -218,7 +244,7 @@ def stale_entries(client, now):
             entry = stale_entry({"number": number, "draft": False, "failing": failing,
                                  "behind_since": behind_since(client, head)}, now)
         except (sra.GhError, subprocess.TimeoutExpired) as error:
-            unreadable += 1
+            unreadable.append(number)
             text = sra.inline_code(error, 500)[1:-1].replace("##[", "## [")
             print(f"PR #{int(number)}: could not be read ({text})")
             continue
@@ -247,24 +273,26 @@ def close(gh, number, comment, reason):
     gh.write("PATCH", f"issues/{number}", {"state": "closed", "state_reason": reason})
 
 
-def apply(gh, entries, complete=True):
+def apply(gh, entries, unreadable=()):
     """Make the one alert issue match the list. Returns the step taken.
 
-    An empty list closes the issue only when it is `complete`: every pull request was read.
+    With `unreadable` pull requests the list is incomplete: an open issue says so and is not
+    closed, and they alone do not open one.
     """
     existing = open_alert_issues(gh)
-    if not entries:
-        if not complete:
-            return "none"
+    if not entries and not unreadable:
         for issue in existing:
             close(gh, issue["number"], "No open pull request is stale any more. Closing this issue.",
                   "completed")
         return "close" if existing else "none"
     if not existing:
-        gh.create_assigned({"title": TITLE, "body": issue_body(entries), "labels": [LABEL]})
+        if not entries:
+            return "none"
+        gh.create_assigned({"title": TITLE, "body": issue_body(entries, unreadable),
+                            "labels": [LABEL]})
         return "create"
     keep, *extras = existing
-    gh.write("PATCH", f"issues/{keep['number']}", {"body": issue_body(entries)})
+    gh.write("PATCH", f"issues/{keep['number']}", {"body": issue_body(entries, unreadable)})
     if not has_label(keep):
         gh.write("POST", f"issues/{keep['number']}/labels", {"labels": [LABEL]})
     for issue in extras:
@@ -277,9 +305,9 @@ def run(gh, now):
     entries, unreadable = stale_entries(gh, now)
     for entry in entries:
         print(entry_line(entry))
-    print(f"{len(entries)} stale pull request(s): {apply(gh, entries, complete=not unreadable)}")
+    print(f"{len(entries)} stale pull request(s): {apply(gh, entries, unreadable)}")
     if unreadable:
-        print(f"::error::{unreadable} pull request(s) could not be read; see the log.")
+        print(f"::error::{len(unreadable)} pull request(s) could not be read; see the log.")
     return 1 if unreadable else 0
 
 

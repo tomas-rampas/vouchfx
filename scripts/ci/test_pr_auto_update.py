@@ -20,6 +20,7 @@ from test_stale_pr_alert import FakeReads, ago, check_run, head_of, pull
 
 REPO = "example/repo"
 TOKEN = "github_pat_EXAMPLE123"
+READ_TOKEN = "ghs_123_eyJh.eyJp-c3_M.c2ln"      # the shape of the workflow's own token
 GREEN = [check_run(conclusion="SUCCESS")]
 DEPENDABOT = ("Bot", "dependabot")
 
@@ -28,7 +29,7 @@ class FakeApi(pau.Api):
     """The real `Api` over in-memory replies: only `_send` is replaced."""
 
     def __init__(self, pulls, conflicts=(), timeouts=()):
-        super().__init__(REPO, TOKEN)
+        super().__init__(REPO, TOKEN, READ_TOKEN)
         self.reads, self.conflicts, self.timeouts = FakeReads(pulls), conflicts, timeouts
         self.rebased, self.comments = [], []
         self.thread = {}            # pull request number -> its comments
@@ -36,7 +37,7 @@ class FakeApi(pau.Api):
         self.failures = {}          # pull request number -> what its write raises or returns
         self.unreadable = ()        # pull requests whose comparison answers 404
 
-    def _send(self, method, path, payload=None):
+    def _send(self, method, path, payload=None, write=False):
         if path == "graphql" and payload["query"] == pau.UPDATE_MUTATION:
             variables = payload["variables"]
             number = int(variables["id"].removeprefix("PR_"))
@@ -147,7 +148,8 @@ class RunTests(unittest.TestCase):
     def test_a_refused_token_stops_the_run_and_fails_it(self):
         forbidden = {"data": None, "errors": [{"type": "FORBIDDEN", "message": "no access"}]}
         http_403 = pau.ApiError("POST graphql failed: HTTP 403", refused=True, denied=True)
-        for failure in (forbidden, http_403):
+        limited = {"data": None, "errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}
+        for failure in (forbidden, http_403, limited):
             api = FakeApi([pull(n, GREEN, behind_days=[1]) for n in (7, 8)])
             api.failures[7] = failure
             with mock.patch("sys.stdout", io.StringIO()) as output:
@@ -165,6 +167,14 @@ class RunTests(unittest.TestCase):
             self.assertEqual(0, pau.run(api))
         self.assertEqual([8], [number for number, _ in api.rebased])
         self.assertIn("PR #7: not updated, branch left as it is", output.getvalue())
+
+    def test_a_rate_limited_comment_stops_the_run_and_fails_it(self):
+        api = FakeApi([pull(n, GREEN, behind_days=[1], author=DEPENDABOT) for n in (7, 8)])
+        limited = pau.ApiError("POST comments failed: HTTP 429", refused=True, denied=True)
+        with mock.patch.object(api, "comment", side_effect=limited) as comment, \
+                mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(1, pau.run(api))
+        self.assertEqual(1, comment.call_count)
 
     def test_an_untyped_graphql_error_counts_towards_the_limit(self):
         api = FakeApi([pull(n, GREEN, behind_days=[1]) for n in range(1, 13)])
@@ -248,7 +258,8 @@ class RunTests(unittest.TestCase):
 
 class TokenTests(unittest.TestCase):
     def main(self, token):
-        env = {"GITHUB_REPOSITORY": REPO, **({} if token is None else {pau.TOKEN_VARIABLE: token})}
+        env = {"GITHUB_REPOSITORY": REPO, "GH_TOKEN": READ_TOKEN,
+               **({} if token is None else {pau.TOKEN_VARIABLE: token})}
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch("sys.stdout", io.StringIO()) as output, \
                 mock.patch.object(pau.urllib.request.OpenerDirector, "open") as calls:
@@ -262,8 +273,17 @@ class TokenTests(unittest.TestCase):
 
     def test_a_malformed_token_is_refused_without_being_shown(self):
         with self.assertRaises(SystemExit) as caught:
-            pau.Api(REPO, "part1\npart2")
+            pau.Api(REPO, "part1\npart2", READ_TOKEN)
         self.assertNotIn("part1", str(caught.exception))
+
+    def test_a_missing_or_malformed_workflow_token_is_refused_without_being_shown(self):
+        # It never falls back to the personal token.
+        for read_token in ("", "part1\npart2"):
+            with self.assertRaises(SystemExit) as caught:
+                pau.Api(REPO, TOKEN, read_token)
+            self.assertIn("GH_TOKEN", str(caught.exception))
+            self.assertNotIn("part1", str(caught.exception))
+            self.assertNotIn(TOKEN, str(caught.exception))
 
 
 class HttpTests(unittest.TestCase):
@@ -298,14 +318,64 @@ class HttpTests(unittest.TestCase):
                         mock.patch.object(pau.time, "sleep")):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.api = pau.Api(REPO, TOKEN)
+        self.api = pau.Api(REPO, TOKEN, READ_TOKEN)
 
     def test_the_token_travels_only_in_the_authorization_header(self):
         self.api.get("compare/a...b", per_page=1)
         self.api.comment(7, pau.DEPENDABOT_COMMENT)
-        self.assertEqual([("GET", f"/repos/{REPO}/compare/a...b?per_page=1", f"Bearer {TOKEN}", b""),
+        self.assertEqual([("GET", f"/repos/{REPO}/compare/a...b?per_page=1", f"Bearer {READ_TOKEN}", b""),
                           ("POST", f"/repos/{REPO}/issues/7/comments", f"Bearer {TOKEN}",
                            json.dumps({"body": pau.DEPENDABOT_COMMENT}).encode())], self.requests)
+
+    def test_a_whole_run_reads_with_the_workflow_token_and_writes_with_the_personal_one(self):
+        reads = FakeReads([pull(7, GREEN, behind_days=[1]),
+                           pull(8, GREEN, behind_days=[1], author=DEPENDABOT)])
+        seen = []                   # (is a write, token sent, method, route)
+        send = self.api._opener.open
+
+        def answer(request, timeout):
+            path = request.full_url.removeprefix(f"{pau.API_ROOT}/")
+            payload = json.loads(request.data) if request.data else {}
+            query = payload.get("query")
+            route = path.removeprefix(f"repos/{REPO}/").partition("?")[0]
+            write = query == pau.UPDATE_MUTATION or (request.get_method() == "POST" and not query)
+            seen.append((write, request.get_header("Authorization"), request.get_method(), route))
+            if write:
+                reply = {"data": {}}
+            elif query:
+                reply = {"data": reads.graphql_reply(query, payload["variables"])}
+            elif route.startswith("compare/"):
+                reply = reads.compare_reply(route)
+            elif route.startswith("commits/"):
+                reply = {"commit": {"committer": {"date": ago(2)}}}
+            else:
+                reply = []
+            self.replies[urllib.parse.urlsplit(request.full_url).path] = (200, json.dumps(reply))
+            return send(request, timeout=timeout)
+
+        with mock.patch.object(self.api._opener, "open", side_effect=answer), \
+                mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(0, pau.run(self.api))
+        self.assertEqual([("POST", "graphql"), ("POST", "issues/8/comments")],
+                         [(method, route) for write, _, method, route in seen if write])
+        for write, sent, method, route in seen:
+            self.assertEqual(f"Bearer {TOKEN if write else READ_TOKEN}", sent, (method, route))
+        for route in ("graphql", "issues/8/comments", f"commits/{head_of(8)}"):
+            self.assertIn((False, route), [(write, r) for write, _, _, r in seen])
+        self.assertEqual([sent for _, sent, _, _ in seen], [sent for _, _, sent, _ in self.requests])
+
+    def test_the_api_root_is_the_only_address_in_the_script(self):
+        source = (ROOT / "scripts/ci/pr_auto_update.py").read_text(encoding="utf-8")
+        self.assertEqual(["https://api.github.com"], re.findall(r"https?://[^\s\"']+", source))
+
+    def test_a_redirected_write_is_not_followed(self):
+        self.replies[f"/repos/{REPO}/issues/7/comments"] = (302, "")
+        self.replies["/graphql"] = (302, "")
+        for write in (lambda: self.api.comment(7, pau.DEPENDABOT_COMMENT),
+                      lambda: self.api.rebase("PR_7", head_of(7))):
+            with self.assertRaises(pau.ApiError):
+                write()
+        self.assertNotIn("/elsewhere", [path for _, path, _, _ in self.requests])
 
     def test_a_redirect_is_not_followed(self):
         self.replies[f"/repos/{REPO}/x"] = (302, "")
@@ -327,6 +397,8 @@ class HttpTests(unittest.TestCase):
         typed, untyped = '{"type": "UNPROCESSABLE", "message": "conflict"}', '{"message": "oops"}'
         for reply, refused, denied in (
                 ((401, ""), True, True), ((403, ""), True, True), ((422, ""), True, False),
+                ((429, ""), True, True),
+                ((200, '{"errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}'), True, True),
                 ((502, ""), False, False), ((200, "not json"), False, False),
                 ((200, f'{{"errors": [{typed}]}}'), True, False),
                 ((200, f'{{"errors": [{untyped}]}}'), False, False),
@@ -374,7 +446,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual("github.ref == 'refs/heads/main'", self.job["if"])
 
     def test_the_own_token_can_only_read(self):
-        self.assertEqual({"contents": "read"}, self.data["permissions"])
+        self.assertEqual({"contents": "read", "pull-requests": "read", "checks": "read",
+                          "statuses": "read"}, self.data["permissions"])
         self.assertNotIn("permissions", self.job)
 
     def test_a_newer_push_cancels_an_older_run(self):
@@ -391,7 +464,8 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertNotIn("env", owner)
         checkout, api = self.job["steps"]
         self.assertNotIn("env", checkout)
-        self.assertEqual({"PR_AUTOUPDATE_TOKEN": "${{ secrets.PR_AUTOUPDATE_TOKEN }}"}, api["env"])
+        self.assertEqual({"GH_TOKEN": "${{ github.token }}",
+                          "PR_AUTOUPDATE_TOKEN": "${{ secrets.PR_AUTOUPDATE_TOKEN }}"}, api["env"])
         self.assertEqual(
             'if [ -z "${PR_AUTOUPDATE_TOKEN}" ]; then\n'
             '  echo "::notice::PR_AUTOUPDATE_TOKEN is not set; no pull request was updated."\n'

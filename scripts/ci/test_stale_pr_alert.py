@@ -122,7 +122,7 @@ def run(gh):
 class SelectionTests(unittest.TestCase):
     def entries(self, *pulls):
         entries, unreadable = spa.stale_entries(FakeGh(pulls), NOW)
-        self.assertEqual(0, unreadable)
+        self.assertEqual([], unreadable)
         return entries
 
     def test_failing_4_days_is_listed(self):
@@ -206,6 +206,29 @@ class FailingRequiredTests(unittest.TestCase):
         self.assertEqual([], self.names(queued, old))
         self.assertEqual(["Build"], self.names(check_run(conclusion="SUCCESS", days=5), check_run(days=1)))
 
+    def test_a_run_cancelled_before_it_started_is_ranked_by_its_completion(self):
+        cancelled = check_run(conclusion="CANCELLED", days=5, startedAt=None)
+        passed = check_run(conclusion="SUCCESS", days=1)
+        self.assertEqual([], self.names(cancelled, passed))
+        self.assertEqual([], self.names(passed, cancelled))
+        later = check_run(conclusion="CANCELLED", days=0, startedAt=None)
+        self.assertEqual(["Build"], self.names(later, passed))
+        queued = check_run(conclusion=None, startedAt=None, completedAt=None)
+        self.assertEqual([], self.names(queued, later))
+        self.assertEqual([], self.names(later, queued))
+
+    def test_a_check_run_and_a_status_of_one_name_must_both_pass(self):
+        for failed, passed in ((check_run("x", days=5), status("x", state="SUCCESS", days=1)),
+                               (status("x", days=5), check_run("x", conclusion="SUCCESS", days=1))):
+            self.assertEqual(["x"], self.names(failed, passed))
+            self.assertEqual(["x"], self.names(passed, failed))
+
+    def test_a_name_failing_as_both_types_is_reported_once_with_the_older_failure(self):
+        for nodes in ((check_run("x", days=1), status("x", days=6)),
+                      (status("x", days=1), check_run("x", days=6))):
+            (only,) = spa.failing_required(nodes)
+            self.assertEqual(("x", ago(6)), (only["name"], only["finished"]))
+
 
 class IssueTests(unittest.TestCase):
     def test_empty_list_closes_the_issue(self):
@@ -241,10 +264,39 @@ class IssueTests(unittest.TestCase):
         self.assertIn(mock.call("PR #7: could not be read (gh api failed: ::error::x (HTTP 404))"),
                       printed.call_args_list)
 
-        # Nothing readable qualifies: the issue stays open and untouched.
+        # Nothing readable qualifies: the issue stays open and says the list is incomplete.
         gh = OneMissing([pull(7, behind_days=[4])], [issue(50)])
         self.assertEqual(1, run(gh))
-        self.assertEqual(([], [50]), (gh.writes, gh.open_numbers()))
+        self.assertEqual([("PATCH", "issues/50")], [w[:2] for w in gh.writes])
+        self.assertEqual([50], gh.open_numbers())
+        self.assertIn(spa.incomplete_note([7]), gh.issues[0]["body"].splitlines())
+
+    def test_the_issue_names_every_unreadable_pull_request(self):
+        class TwoMissing(FakeGh):
+            def _call(self, method, path, params=None, payload=None):
+                if method == "GET" and path.startswith("compare/") \
+                        and (head_of(7) in path or head_of(9) in path):
+                    raise sra.GhError("gh api failed (HTTP 404)", "(HTTP 404)")
+                return super()._call(method, path, params, payload)
+
+        pulls = [pull(n, behind_days=[4]) for n in (7, 8, 9)]
+        for existing in ([issue(50)], []):          # updated, or newly created
+            gh = TwoMissing(pulls, existing)
+            self.assertEqual(1, run(gh))
+            lines = gh.writes[0][2]["body"].splitlines()
+            self.assertIn("**Incomplete list:** #7, #9 could not be read on the last run, so this "
+                          "list may be missing pull requests. See the workflow log.", lines)
+            self.assertIn("- #8: 4 days, `behind`", lines)
+
+    def test_unreadable_pull_requests_alone_do_not_create_an_issue(self):
+        gh = FakeGh()
+        self.assertEqual("none", spa.apply(gh, [], [7]))
+        self.assertEqual([], gh.writes)
+
+    def test_a_complete_list_carries_no_incomplete_note(self):
+        gh = FakeGh([pull(7, behind_days=[4])])
+        run(gh)
+        self.assertNotIn("Incomplete", gh.writes[0][2]["body"])
 
     def test_issue_is_created_once_with_the_label(self):
         gh = FakeGh([pull(7, behind_days=[4])])
