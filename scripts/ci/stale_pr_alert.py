@@ -63,7 +63,8 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
           nodes {
             __typename
             ... on CheckRun {
-              name conclusion startedAt completedAt isRequired(pullRequestNumber: $number)
+              databaseId name conclusion startedAt completedAt
+              isRequired(pullRequestNumber: $number)
             }
             ... on StatusContext {
               context state createdAt isRequired(pullRequestNumber: $number)
@@ -79,36 +80,48 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 # --- Selection ---------------------------------------------------------------------
 
 def normalise(node):
-    """A CheckRun or StatusContext node as name, result, start time and finish time.
+    """A CheckRun or StatusContext node as name, result, creation id, start and finish time.
 
-    A check run that finished without starting (cancelled while queued) is ranked by the
-    time it finished.
+    Only a check run has a creation id. A check run that finished without starting
+    (cancelled while queued) takes its finish time as its start time.
     """
     if node["__typename"] == "StatusContext":
-        return {"name": node["context"], "result": node["state"],
+        return {"name": node["context"], "result": node["state"], "id": None,
                 "started": node["createdAt"], "finished": node["createdAt"]}
-    return {"name": node["name"], "result": node["conclusion"],
+    return {"name": node["name"], "result": node["conclusion"], "id": node["databaseId"],
             "started": node["startedAt"] or node["completedAt"],
             "finished": node["completedAt"] or node["startedAt"]}
+
+
+def newest_result(results):
+    """The newest of the results of one check.
+
+    Check runs are ordered by `databaseId`, which grows in the order GitHub creates them, so
+    the times at which they started or finished do not matter. A status, or a set of check
+    runs in which an id is null, is ordered by start time, one that has no time being newest.
+    Creation order is not always attempt order: a job with `needs` gets its check run only
+    when its dependencies end, so an old run that is cancelled late can still rank newest.
+    """
+    if all(check["id"] is not None for check in results):
+        return max(results, key=lambda c: c["id"])
+    return sorted(results, key=lambda c: (c["started"] is None, c["started"] or ""))[-1]
 
 
 def failing_required(nodes):
     """Failing required checks, one per name. Only the newest result of each check counts.
 
-    A re-run can leave the superseded result in the list. A check that has neither started
-    nor finished is newer than any that has. A CheckRun and a StatusContext of one name are
-    two checks, not re-runs of each other; when both fail, the older failure is returned.
+    A re-run can leave the superseded result in the list; `newest_result` says which one
+    is newest. A CheckRun and a StatusContext of one name are two checks, not re-runs of
+    each other; when both fail, the older failure is returned.
     """
-    newest = {}
+    results = {}
     for node in nodes:
         if not node["isRequired"]:
             continue
         check = normalise(node)
-        key = (check["name"], node["__typename"])
-        rank = (check["started"] is None, check["started"] or "")
-        if key not in newest or rank >= newest[key][0]:
-            newest[key] = (rank, check)
-    failed = [check for _, check in newest.values() if check["result"] in FAILING]
+        results.setdefault((check["name"], node["__typename"]), []).append(check)
+    newest = (newest_result(group) for group in results.values())
+    failed = [check for check in newest if check["result"] in FAILING]
     by_name = {}
     for check in sorted(failed, key=lambda c: (c["name"], c["finished"] or "")):
         by_name.setdefault(check["name"], check)

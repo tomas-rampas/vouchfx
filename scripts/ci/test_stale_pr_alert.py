@@ -24,8 +24,9 @@ def ago(days):
 
 
 def check_run(name="Build", conclusion="FAILURE", days=4, required=True, **extra):
-    return {"__typename": "CheckRun", "name": name, "conclusion": conclusion, "startedAt": ago(days),
-            "completedAt": ago(days), "isRequired": required, **extra}
+    """A check run without a creation id, unless `databaseId` is given."""
+    return {"__typename": "CheckRun", "databaseId": None, "name": name, "conclusion": conclusion,
+            "startedAt": ago(days), "completedAt": ago(days), "isRequired": required, **extra}
 
 
 def status(context="ci/legacy", state="FAILURE", days=4, required=True):
@@ -206,7 +207,48 @@ class FailingRequiredTests(unittest.TestCase):
         self.assertEqual([], self.names(queued, old))
         self.assertEqual(["Build"], self.names(check_run(conclusion="SUCCESS", days=5), check_run(days=1)))
 
-    def test_a_run_cancelled_before_it_started_is_ranked_by_its_completion(self):
+    def assert_failing(self, expected, *nodes):
+        """The answer does not depend on the order in which GitHub lists the results."""
+        self.assertEqual(expected, self.names(*nodes))
+        self.assertEqual(expected, self.names(*reversed(nodes)))
+
+    def timed(self, number, conclusion, started=None, finished=None):
+        """A check run with a creation id; times are given as of one day, `HH:MM:SS`."""
+        at = [t and f"2026-12-22T{t}Z" for t in (started, finished)]
+        return check_run(conclusion=conclusion, databaseId=number, startedAt=at[0], completedAt=at[1])
+
+    def test_an_older_run_cancelled_after_its_replacement_started_does_not_count(self):
+        cancelled = self.timed(1, "CANCELLED", finished="12:01:00")
+        passed = self.timed(2, "SUCCESS", "12:00:30", "12:02:00")
+        self.assert_failing([], cancelled, passed)
+        running = self.timed(2, None, "12:00:30")
+        self.assert_failing([], cancelled, running)
+
+    def test_one_missing_id_sends_the_whole_group_to_the_time_order(self):
+        self.assert_failing([], self.timed(5, "FAILURE", "11:55:00", "12:00:00"),
+                            self.timed(None, "SUCCESS", "12:05:00", "12:10:00"))
+
+    def test_ids_are_compared_as_numbers(self):
+        self.assert_failing([], self.timed(9, "FAILURE", "11:55:00", "12:00:00"),
+                            self.timed(10, "SUCCESS", "12:05:00", "12:10:00"))
+
+    def test_a_running_re_run_supersedes_an_old_failure(self):
+        self.assert_failing([], self.timed(1, "FAILURE", "11:55:00", "12:00:00"),
+                            self.timed(2, None, "12:05:00"))
+
+    def test_a_later_failing_run_supersedes_an_old_success(self):
+        self.assert_failing(["Build"], self.timed(1, "SUCCESS", "11:55:00", "12:00:00"),
+                            self.timed(2, "FAILURE", "12:05:00", "12:10:00"))
+
+    def test_a_run_cancelled_before_it_started_with_no_later_run_is_failing(self):
+        cancelled = self.timed(2, "CANCELLED", finished="12:01:00")
+        self.assert_failing(["Build"], cancelled)
+        self.assert_failing(["Build"], self.timed(1, "SUCCESS", "11:55:00", "12:00:00"), cancelled)
+
+    def test_the_query_asks_for_the_creation_id_of_a_check_run(self):
+        self.assertRegex(spa.CHECKS_QUERY, r"\.\.\. on CheckRun \{\s+databaseId ")
+
+    def test_without_an_id_a_run_cancelled_before_it_started_is_ranked_by_its_completion(self):
         cancelled = check_run(conclusion="CANCELLED", days=5, startedAt=None)
         passed = check_run(conclusion="SUCCESS", days=1)
         self.assertEqual([], self.names(cancelled, passed))

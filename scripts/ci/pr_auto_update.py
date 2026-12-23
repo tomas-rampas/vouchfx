@@ -13,12 +13,13 @@ branch is unchanged and stale_pr_alert.py reports it once it has been behind for
 enough. At most MAX_UPDATES pull requests are updated in one run, lowest number first; an
 attempt counts unless GitHub explicitly refused it.
 
-A write that GitHub rejects because of the token or a rate limit stops the run: HTTP 401, 403
-or 429, or a GraphQL error that is FORBIDDEN, is typed RATE_LIMIT or RATE_LIMITED, or says
-"rate limit" in its message. The exception is the FORBIDDEN refusal of a rebase that would
-rewrite a workflow file: that is one pull request's refusal, and the run goes on. A pull
-request that cannot be read is logged and passed over. A stopped run and an unreadable pull
-request both make the run fail.
+A read or a write that GitHub rejects because of the token or a rate limit stops the run:
+HTTP 401, 403 or 429, or a GraphQL error that is FORBIDDEN, is typed RATE_LIMIT or
+RATE_LIMITED, or says "rate limit" in its message. Such a read is not retried. The exception
+is the FORBIDDEN refusal of a rebase that would rewrite a workflow file: that is one pull
+request's refusal, and the run goes on. A pull request that cannot be read for another reason
+is logged and passed over. A stopped run and an unreadable pull request both make the run
+fail.
 
 A head with no required check result may be waiting for a writer to approve its workflows.
 A push made with the personal access token would start them without that approval.
@@ -94,7 +95,7 @@ class ApiError(SystemExit):
     """A failed API call. A SystemExit, so an uncaught one fails the job.
 
     `refused` means that GitHub answered and said no, so a write did not happen. `denied`
-    means that it rejected the token or reported a rate limit, so further writes are
+    means that it rejected the token or reported a rate limit, so further requests are
     pointless. The message can quote GitHub: it is kept on one line, without the runner's
     `##[` command prefix.
     """
@@ -143,10 +144,12 @@ class Api:
             raise ApiError(f"{method} {path} failed: {type(error).__name__}") from None
 
     def _read(self, *request):
-        """A read is safe to repeat once; a write is not."""
+        """A read is safe to repeat once, unless GitHub denied it; a write is not."""
         try:
             return self._send(*request)
-        except ApiError:
+        except ApiError as error:
+            if error.denied:
+                raise
             time.sleep(sra.RETRY_DELAY_SECONDS)
             return self._send(*request)
 
@@ -246,6 +249,12 @@ def run(api):
         try:
             reason, head = skip_reason(api, node)
         except ApiError as error:
+            if error.denied:
+                denied = True
+                log(number, f"not updated, GitHub refused a read; run stopped ({error})")
+                print(f"::error::GitHub refused the request on pull request #{int(number)} "
+                      "(token or rate limit); see the log.")
+                break
             unreadable += 1
             log(number, f"not updated, could not be read ({error})")
             continue

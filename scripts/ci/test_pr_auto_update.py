@@ -12,10 +12,12 @@ import re
 import threading
 import unittest
 from unittest import mock
+import urllib.error
 import urllib.parse
 
 from docker_ci_support import ROOT, workflow
 import pr_auto_update as pau
+import stale_pr_alert as spa
 from test_stale_pr_alert import FakeReads, ago, check_run, head_of, pull
 
 REPO = "example/repo"
@@ -265,6 +267,87 @@ class RunTests(unittest.TestCase):
         self.assertTrue(pau.is_dependabot({"__typename": "Bot", "login": "dependabot[bot]"}))
         self.assertFalse(pau.is_dependabot({"__typename": "User", "login": "dependabot"}))
         self.assertFalse(pau.is_dependabot(None))
+
+
+class ReadFailureTests(unittest.TestCase):
+    """The real `_send`, `_read` and `run`; only the connection is replaced."""
+
+    def go(self, failing, failure, listing_fails=False):
+        """Run over two pull requests that are due an update.
+
+        `failing` is `checks` or `compare`: that read of #7 gets `failure`, an HTTP status
+        or a GraphQL reply. Returns the exit code (or the exception), the requests made,
+        the sleeps and the output.
+        """
+        reads = FakeReads([pull(n, GREEN, behind_days=[1]) for n in (7, 8)])
+        requests = []
+
+        def answer(request, timeout):
+            route = request.full_url.removeprefix(f"{pau.API_ROOT}/")
+            payload = json.loads(request.data) if request.data else {}
+            query, variables = payload.get("query"), payload.get("variables", {})
+            if query == spa.PULL_REQUESTS_QUERY:
+                name, failed = "list", listing_fails
+            elif query == spa.CHECKS_QUERY:
+                name = f"checks {variables['number']}"
+                failed = failing == "checks" and variables["number"] == 7
+            elif query == pau.UPDATE_MUTATION:
+                name, failed = f"rebase {variables['id']}", False
+            else:
+                route = route.removeprefix(f"repos/{REPO}/").partition("?")[0]
+                name = f"compare {int(route.rpartition('...')[2], 16)}"
+                failed = failing == "compare" and head_of(7) in route
+            requests.append(name)
+            if failed and isinstance(failure, int):
+                raise urllib.error.HTTPError(request.full_url, failure, "", {}, io.BytesIO())
+            if failed:
+                reply = failure
+            elif query == pau.UPDATE_MUTATION:
+                reply = {"data": {}}
+            elif query:
+                reply = {"data": reads.graphql_reply(query, variables)}
+            else:
+                reply = reads.compare_reply(route)
+            return io.BytesIO(json.dumps(reply).encode())
+
+        api = pau.Api(REPO, TOKEN, READ_TOKEN)
+        with mock.patch.object(api._opener, "open", side_effect=answer), \
+                mock.patch.object(pau.time, "sleep") as sleep, \
+                mock.patch("sys.stdout", io.StringIO()) as output:
+            try:
+                result = pau.run(api)
+            except pau.ApiError as error:
+                result = error
+        return result, requests, sleep.call_count, output.getvalue()
+
+    def test_a_denied_read_stops_the_run_without_a_retry(self):
+        limited = {"data": None, "errors": [PRIMARY_RATE_LIMIT]}
+        forbidden = {"data": None, "errors": [{"type": "FORBIDDEN", "message": "no access"}]}
+        for failing, failure in (("checks", 401), ("checks", 403), ("checks", 429),
+                                 ("checks", limited), ("checks", forbidden), ("compare", 429)):
+            code, requests, sleeps, output = self.go(failing, failure)
+            made = ["list", "checks 7", "compare 7"][:2 if failing == "checks" else 3]
+            self.assertEqual((1, made, 0), (code, requests, sleeps), (failing, failure))
+            self.assertRegex(output, r"(?m)^PR #7: not updated, GitHub refused a read; run stopped \(")
+            self.assertEqual(["::error::GitHub refused the request on pull request #7 "
+                              "(token or rate limit); see the log."],
+                             [line for line in output.splitlines() if line.startswith("::")])
+            self.assertNotIn("PR #8", output)
+
+    def test_another_failed_read_is_retried_once_and_the_next_pull_request_is_rebased(self):
+        for status in (404, 500):
+            code, requests, sleeps, output = self.go("compare", status)
+            self.assertEqual((1, 1), (code, sleeps), status)
+            self.assertEqual(["list", "checks 7", "compare 7", "compare 7",
+                              "checks 8", "compare 8", "rebase PR_8"], requests, status)
+            self.assertIn("PR #7: not updated, could not be read", output)
+
+    def test_a_denied_listing_fails_the_run_without_a_retry(self):
+        for failure in (429, {"data": None, "errors": [PRIMARY_RATE_LIMIT]}):
+            result, requests, sleeps, _ = self.go(None, failure, listing_fails=True)
+            self.assertIsInstance(result, pau.ApiError, failure)
+            self.assertTrue(result.denied, failure)
+            self.assertEqual((["list"], 0), (requests, sleeps), failure)
 
 
 class TokenTests(unittest.TestCase):
