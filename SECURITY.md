@@ -167,29 +167,31 @@ channels above.
 
 ## Published v1.x tools and GHSA-f7vh-h5g3-7jrh
 
-Every published `vouchfx` tool in the v1.x series bundles the
-`Aspire.Hosting` and `Aspire.Hosting.AppHost` DLLs at the 13.4.x release
-pinned at its release tag, and every 13.4.x release is inside the advisory's
-range. Releases up to and including v1.2.1 bundle 13.4.2; the published
-packages for v1.0.4, v1.1.0, v1.2.0 and v1.2.1 were inspected. v1.4.0, the
-first release that includes the Aspire 13.4.6 update recorded in `CHANGELOG.md`,
-bundles 13.4.6, a patch update that does not fix this advisory; later v1.x
-releases bundle the 13.4.x release pinned at their tag. The tool bundles no
-Aspire dashboard binaries. 13.4.2 and 13.4.6 are inside
-[GHSA-f7vh-h5g3-7jrh](https://github.com/advisories/GHSA-f7vh-h5g3-7jrh)
-(NuGet `Aspire.Hosting` and `Aspire.Hosting.AppHost`, vulnerable range
-`< 13.6.5`, first and only patched version 13.6.5, severity high). The
-advisory describes a macOS Aspire dashboard cookie leak via a YARP link.
+Every `vouchfx` tool published up to and including v1.4.0, and the
+`v1.5.0-rc.1` pre-release, bundles the `Aspire.Hosting` and
+`Aspire.Hosting.AppHost` DLLs at a 13.4.x release, and every 13.4.x release is
+inside the advisory's range. Releases up to and including v1.2.1 bundle 13.4.2;
+the published packages for v1.0.4, v1.1.0, v1.2.0 and v1.2.1 were inspected.
+v1.4.0, the first release that includes the Aspire 13.4.6 update recorded in
+`CHANGELOG.md`, bundles 13.4.6, a patch update that does not fix this advisory,
+and so does `v1.5.0-rc.1`. The tool bundles no Aspire dashboard binaries. The
+versions bundled by v1.4.0 and earlier, and by `v1.5.0-rc.1`, are inside the
+advisory's range (NuGet `Aspire.Hosting` and `Aspire.Hosting.AppHost`,
+vulnerable range `< 13.6.5`, first and only patched version 13.6.5, severity
+high). Current source has moved to 13.6.5 and removed the NuGet audit
+suppression for
+[GHSA-f7vh-h5g3-7jrh](https://github.com/advisories/GHSA-f7vh-h5g3-7jrh).
+The advisory describes a macOS Aspire dashboard cookie leak via a YARP link.
 
-The fix is not yet adopted in v1.x. Aspire 13.6.0 and 13.6.5 require
-YamlDotNet 18.1.0 or later. The engine ships YamlDotNet 18.1.2 from 1.5.0, so
-YamlDotNet no longer blocks that update. The Aspire update itself is a separate
-change that has not been made, and this suppression stays until it is. Aspire
-13.5.0 to 13.5.4 are not patched either, so v1.x stays on the 13.4.x patch
-line. The decision was made on 11 November 2026.
+Current source pins Aspire 13.6.5, the patched release.
+`Aspire.Hosting.Elasticsearch` stays at 13.3.0, because NuGet has no later
+release of it. No published release contains the fix yet; the first release
+cut from current source will bundle 13.6.5. v1.x was held
+on the 13.4.x patch line from 11 November 2026, and the owner lifted that hold
+on 23 December 2026.
 
-The affected path is judged unreachable. This is an inference from the code,
-not a tested result. The reasons:
+In the releases listed above, the affected path is judged unreachable. This is
+an inference from the code, not a tested result. The reasons:
 
 - The only production construction site of the Aspire host
   (`HeadlessTopology`) sets `DisableDashboard = true`. That flag can only be
@@ -203,20 +205,13 @@ not a tested result. The reasons:
 
 Scanners that read the tool's `deps.json` or inspect the bundled DLLs will
 flag the bundled `Aspire.Hosting` or `Aspire.Hosting.AppHost` 13.4.x against
-this advisory. That finding is expected for every v1.x tool; it does not mean
-the dashboard is running.
+this advisory. That finding is expected for v1.4.0 and earlier, and for
+`v1.5.0-rc.1`; it does not mean the dashboard is running.
 
-The repository builds with a single NuGet audit suppression for this advisory
-in the root `Directory.Build.props`, approved by the maintainer on
-11 November 2026. A guard test fails CI if any other audit suppression
-or audit-level override is added to the repository's build files or
-workflows, if a production Aspire host is constructed
-outside `HeadlessTopology` or the dashboard is not disabled, if a YARP
-package is referenced, or if `AddYarp` is called in engine source. The
-suppression is removed when Aspire reaches 13.6.5 or later. The Aspire 13.6.5
-update is not yet made, and the repository's Dependabot alert stays open until
-it is. Dependabot holds Aspire minor and major updates and YamlDotNet major
-updates.
+The repository builds with no NuGet audit suppression and no audit-level
+override. A guard test fails CI if either is added to the repository's build
+files or workflows. Dependabot holds Aspire minor and major updates and
+YamlDotNet major updates.
 
 What to do:
 
@@ -224,7 +219,8 @@ What to do:
   upgrade it to 13.6.5 or later; vouchfx does not constrain its version.
 - vouchfx passes no Aspire dependency to consumers of its library packages.
 - Treat a scanner finding for the bundled `Aspire.Hosting` or
-  `Aspire.Hosting.AppHost` 13.4.x as known, with the basis above.
+  `Aspire.Hosting.AppHost` 13.4.x in v1.4.0 and earlier, or in
+  `v1.5.0-rc.1`, as known, with the basis above.
 
 This notice records the library version inside the published packages and the
 basis for the judgement. Report newly discovered issues through the private

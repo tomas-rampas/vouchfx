@@ -404,7 +404,7 @@ directory. Core `1.0.0` introduced bundled matching native tools for installed d
 supported platforms; these need no warmed NuGet cache. Source AppHosts retain their restore/metadata
 fallback, and the version they probe is the `Aspire.Hosting` version that pinned ref restored: a
 workflow whose `vouchfx-ref` is a commit of current source looks for `aspire.hosting.orchestration.<rid>`
-13.4.6 when the embedded path is missing, while `vouchfx-ref: v1.2.1` still looks for 13.4.2. See [version-specific installation prerequisites](getting-started.md#installing-vouchfx).
+13.6.5 when the embedded path is missing, while `vouchfx-ref: v1.2.1` still looks for 13.4.2. See [version-specific installation prerequisites](getting-started.md#installing-vouchfx).
 Current source targets `net10.0`. `global.json` selects SDK 10.0.100 or a later 10.0 feature
 band (`rollForward: latestFeature`) and executables set `RollForward=Major`, so building that
 source needs the .NET 10 SDK and running it needs a .NET 10 or newer runtime. A published global

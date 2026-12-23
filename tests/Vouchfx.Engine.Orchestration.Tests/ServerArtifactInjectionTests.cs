@@ -170,7 +170,7 @@ public sealed class ServerArtifactInjectionTests : IDisposable
         ContainerFileSystemCallbackAnnotation annotation, IResource model)
     {
         var entries = await annotation.Callback(
-            new ContainerFileSystemCallbackContext { Model = model, ServiceProvider = null! },
+            new ContainerFileSystemCallbackContext { Model = model, Services = null! },
             CancellationToken.None);
         return entries.OfType<ContainerFile>().ToList();
     }

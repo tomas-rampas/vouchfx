@@ -140,9 +140,9 @@ public sealed class AspireVersionLockstepGuardTests
     }
 
     [Theory]
-    [InlineData("<Project Sdk=\"Aspire.AppHost.Sdk/13.4.6\" />", "13.4.6")]
-    [InlineData("<Project Sdk=\"Microsoft.NET.Sdk;Aspire.AppHost.Sdk/13.4.6\" />", "13.4.6")]
-    [InlineData("<Project><Sdk Name=\"Aspire.AppHost.Sdk\" Version=\"13.4.6\" /></Project>", "13.4.6")]
+    [InlineData("<Project Sdk=\"Aspire.AppHost.Sdk/13.6.5\" />", "13.6.5")]
+    [InlineData("<Project Sdk=\"Microsoft.NET.Sdk;Aspire.AppHost.Sdk/13.6.5\" />", "13.6.5")]
+    [InlineData("<Project><Sdk Name=\"Aspire.AppHost.Sdk\" Version=\"13.6.5\" /></Project>", "13.6.5")]
     [InlineData("<Project><Import Project=\"Sdk.props\" Sdk=\"Aspire.AppHost.Sdk\" Version=\"13.6.5\" /></Project>", "13.6.5")]
     [InlineData("<Project><Import Project=\"Sdk.props\" Sdk=\"Microsoft.NET.Sdk\" Version=\"10.0.0\" /></Project>", null)]
     public void GivenProjectXml_WhenAppHostSdkVersionsAreRead_ThenEverySpellingIsSeen(string xml, string? expected)
@@ -201,7 +201,7 @@ public sealed class AspireVersionLockstepGuardTests
             }
         }
 
-        // The attribute form: <Project Sdk="Aspire.AppHost.Sdk/13.4.6">, possibly one of several SDKs.
+        // The attribute form: <Project Sdk="Aspire.AppHost.Sdk/13.6.5">, possibly one of several SDKs.
         var projectSdk = document.Root is { } project ? AttributeValue(project, "Sdk") : null;
         foreach (var entry in (projectSdk ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries))
         {

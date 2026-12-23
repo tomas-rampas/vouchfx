@@ -228,6 +228,12 @@ class PublicationTests(unittest.TestCase):
         with patch.object(gate, "MAX_ARCHIVE_BYTES", 32):
             self.refused([(LIB_XML, documentation())], "package exceeds")
 
+    def test_archive_limit_equals_the_distribution_check_ceiling(self):
+        spec = importlib.util.spec_from_file_location("check_distribution", SCRIPT.with_name("check_distribution.py"))
+        distribution = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(distribution)
+        self.assertEqual(distribution.MAX_PACKAGE_BYTES, gate.MAX_ARCHIVE_BYTES)
+
     def test_xml_tree_depth_and_node_count_are_bounded(self):
         with patch.object(gate, "MAX_XML_DEPTH", 4):
             self.refused([(LIB_XML, documentation("<a><b><c>text</c></b></a>"))], "XML tree exceeds")

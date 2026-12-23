@@ -14,8 +14,8 @@ namespace Vouchfx.Engine.Compilation.Tests;
 /// takes a <c>YamlNode</c>), and the CLI refuses external providers built against another assembly
 /// major. The rule is major 18 for the rest of the v1.x series, lifted from 16 in 1.5.0 by owner
 /// decision of 2026-12-22, and never below 18.1.2, the first release patched for
-/// GHSA-r5w3-c3gf-w53h. This guard no longer stands in the way of an update to Aspire 13.6.5, which
-/// needs YamlDotNet 18.1.0 or later; that update is separate work. The check reads source pins only,
+/// GHSA-r5w3-c3gf-w53h. Aspire 13.6.5, the current pin, needs YamlDotNet
+/// 18.1.0 or later. The check reads source pins only,
 /// like <c>MySqlConnectorPinGuardTests</c>. It reads the <c>Version</c> and the <c>VersionOverride</c>
 /// of every <c>PackageVersion</c>, <c>PackageReference</c> and <c>GlobalPackageReference</c> whose ids,
 /// decoded and split at <c>;</c>, include YamlDotNet, in every MSBuild file that

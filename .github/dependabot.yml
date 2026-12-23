@@ -131,34 +131,32 @@ updates:
       # suppresses security updates on every code path. Whether an update-types hold also
       # blocks a NuGet security update pull request is unconfirmed. Observed, and not
       # settling it: on 15 November 2026 a security update moving Aspire.Hosting and
-      # Aspire.Hosting.AppHost from 13.4.6 to 13.6.5 was raised while the Aspire.* minor and
-      # major hold below was in place. Assume a hold may also block the security update pull
-      # request, and do not rely on a held package's security fix arriving that way. The route
-      # for a held package is a manual look at the repository's Dependabot alerts: an update
+      # Aspire.Hosting.AppHost from the then-current pin to 13.6.5 was raised while the
+      # Aspire.* minor and major hold below was in place. Assume a hold may also block the
+      # security update pull request, and do not rely on a held package's security fix
+      # arriving that way. The route for a held package is a manual look at the
+      # repository's Dependabot alerts: an update
       # that could not be produced shows there as an error, not as a pull request. No
       # scheduled workflow performs that check. The backstop that does not depend on
       # Dependabot is NuGet audit: NuGetAuditMode resolves to all here. That is the SDK default,
       # not a repository setting (Directory.Build.props does not set it), measured with SDK
       # 10.0.116, the latestFeature roll-forward of the 10.0.100 pin, via dotnet msbuild
       # -getProperty. So transitive packages are audited too, and
-      # with TreatWarningsAsErrors a new advisory fails restore in CI. The one advisory
-      # suppressed in Directory.Build.props (GHSA-f7vh-h5g3-7jrh) is the exception. Security
-      # updates also have their own fixed limit of 10 open pull requests; beyond that only
+      # with TreatWarningsAsErrors a new advisory fails restore in CI. No advisory is suppressed:
+      # the suppression for GHSA-f7vh-h5g3-7jrh was removed with the move to Aspire 13.6.5.
+      # Security updates also have their own fixed limit of 10 open pull requests; beyond that only
       # the alerts remain.
-      # Aspire is held at the 13.4.x patch line until a separate, manual update to 13.6.5.
-      # 13.5.x is unpatched for GHSA-f7vh-h5g3-7jrh, and 13.6.5 is the only patched release.
-      # Aspire 13.6.0 and 13.6.5 require YamlDotNet 18.1.0 or later; engine 1.5.0 moved
-      # YamlDotNet to 18.1.2, so that no longer blocks the update. Patch updates within
-      # 13.4.x still flow.
+      # Aspire is held at the 13.6.x patch line. The pin moved to 13.6.5 by owner decision of
+      # 23 December 2026. Minor and major updates are held; patch updates within 13.6.x still flow.
       # AspireVersionLockstepGuardTests fails an Aspire patch pull request until
       # VouchfxDcpVersion (Directory.Packages.props) and every Aspire.AppHost.Sdk
-      # version are moved on the same branch. Dependabot may attempt a security update to
-      # 13.6.5 (see the security note above), as a pull request that needs the same lockstep
-      # edits or as an update error on the alert. Until the manual update is made, the
-      # repository's Dependabot alert stays open. The advisory is suppressed in NuGet audit
-      # in Directory.Build.props; lift this hold when that entry is removed. The hold also
-      # covers Aspire.Hosting.Elasticsearch (pinned 13.3.0, see Directory.Packages.props),
-      # so its move to 13.4.x is a manual edit.
+      # version are moved on the same branch.
+      # A Dependabot security update for a package pinned in lockstep moves only some of the
+      # lockstep packages, so the lockstep guard fails. It is superseded by a manual full update
+      # of the whole set: it is never merged and never patched in place.
+      # The hold also covers Aspire.Hosting.Elasticsearch, which stays at 13.3.0 because NuGet
+      # has no later release of it (measured 23 December 2026; see Directory.Packages.props),
+      # so moving it to a later minor is a manual edit.
       - dependency-name: "Aspire.*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       # YamlDotNet stays on major 18 for the rest of the v1.x engine series (lifted from 16 in

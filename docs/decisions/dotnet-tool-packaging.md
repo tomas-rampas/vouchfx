@@ -67,8 +67,12 @@ bits only in its selected bundle; archives/installers preserve those bits during
   NOTICE checksum; the original notice and manifest are preserved unchanged and checked against
   the restored package instead.
 - NuGet.org documents a [250 MB maximum](https://learn.microsoft.com/en-us/nuget/nuget-org/nuget-org-faq).
-  This repository enforces **250,000,000 bytes**, a conservative decimal ceiling. Exceeding it
-  requires a reviewed distribution strategy; required native files must not be removed.
+  Its gallery refuses a request above 262,144,000 bytes (`maxAllowedContentLength` in the
+  gallery's `Web.config`, 250 x 1024 x 1024). This repository enforces **260,000,000 bytes**
+  in both `scripts/check_distribution.py` and `scripts/check_sdk_xml.py`,
+  below that, raised from 250,000,000 on 23 December 2026 when Aspire 13.6.5 added Hex1b and the
+  package reached 253,207,335 bytes. Exceeding the ceiling requires a reviewed distribution
+  strategy; required native files must not be removed.
 - The release workflow launches the candidate CLI and native DCP on all four advertised RIDs,
   verifies installer payloads, and runs a real Linux topology with an empty alternate cache,
   hidden build cache and fixtures outside the checkout. It requires executed passing scenarios

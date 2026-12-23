@@ -26,7 +26,9 @@ PLANNING = "Vouchfx.Engine.Planning"
 # net10.0 (VouchfxProviderContractTargetFramework in Directory.Build.props).
 LIBRARY_FRAMEWORK = "net10.0"
 TOOL_SETTINGS = "tools/net10.0/any/DotnetToolSettings.xml"
-MAX_ARCHIVE_BYTES = 250_000_000
+# The same ceiling as MAX_PACKAGE_BYTES in check_distribution.py, which gives the reason. Both apply
+# to the tool package in the release, so the lower one would win; a unit test keeps them equal.
+MAX_ARCHIVE_BYTES = 260_000_000
 MAX_ENTRIES = 10_000
 MAX_ENTRY_BYTES = 256_000_000
 MAX_EXPANDED_BYTES = 1_000_000_000
