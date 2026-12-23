@@ -7,8 +7,8 @@
 // The staged directories live in a TempDirectoryLedger (see that type's header comment): taking
 // the teardown snapshot and refusing anything staged later are one operation under one lock, so
 // a start hook that still fires after cleanup (per Aspire's DcpExecutor source, read at 13.4.2 and
-// re-read unchanged in this respect at 13.4.6, a cancelled StartAsync can return while DCP is
-// still creating containers in the background) refuses rather than leaving a directory nothing
+// re-read unchanged in this respect in the Aspire 13.4.6 release that engine v1.4.0 bundles, a
+// cancelled StartAsync can return while DCP is still creating containers in the background) refuses rather than leaving a directory nothing
 // will remove.
 //
 // Four parts, none needing Docker:
@@ -89,7 +89,7 @@ public sealed class AzureServiceBusTempDirectoryLeakTests
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Aspire.Hosting 13.4.6 moved <c>WithHttpHealthCheck</c>'s URL resolution
+    /// Aspire.Hosting 13.4.6, the release that engine v1.4.0 bundles, moved <c>WithHttpHealthCheck</c>'s URL resolution
     /// (<c>endpoint.Url</c>) out of its <c>OnResourceEndpointsAllocated</c> subscription, where it
     /// sat in 13.4.2, into a new <c>OnBeforeResourceStarted</c> subscription on the same resource.
     /// That subscription is registered before EnvironmentMapper's own hook, and the event is
@@ -97,13 +97,22 @@ public sealed class AzureServiceBusTempDirectoryLeakTests
     /// throws "The endpoint `health` is not allocated" before the engine's hook ever runs.
     /// </para>
     /// <para>
-    /// A real run never meets that state. In 13.4.6's <c>DcpExecutor</c>, each container's
+    /// A real run never meets that state. In the <c>DcpExecutor</c> of engine v1.4.0's Aspire (13.4.6), each container's
     /// endpoints are allocated (<c>TryAddWorkloadAllocatedEndpoints</c>, then
     /// <c>ResourceEndpointsAllocatedEvent</c>) before <c>CreateRenderedResourcesAsync</c> reaches
     /// <c>OnResourceStartingContext</c>, which is what raises the event. This helper reproduces
     /// that ordering instead of bypassing Aspire's subscriber, so the publication still runs every
     /// subscriber a real start runs. Nothing listens on the port: the health-check service is
     /// never started here, so the address is never probed.
+    /// </para>
+    /// <para>
+    /// Aspire.Hosting 13.6.5, the current pin, resolves no URL on that event. <c>WithHttpHealthCheck</c>
+    /// subscribes only to <c>OnResourceEndpointsAllocated</c>, to check that the endpoint exists, and
+    /// its health check resolves the URL when the check runs. Publishing the event against an
+    /// unallocated endpoint therefore no longer throws, and these tests no longer need this helper:
+    /// measured on 23 December 2026, every test in this class passes with the allocation removed.
+    /// It is kept so that the event is still published with the endpoint allocated, in the order
+    /// described above.
     /// </para>
     /// </remarks>
     private static void AllocateHealthEndpointAsDcpWould(IResource resource)

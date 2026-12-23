@@ -224,8 +224,10 @@ public sealed class YamlKeyAliasGuardTests
         Assert.Equal(2, refusal.Column);
     }
 
-    // YamlDotNet 16.3.0's scanner throws exceptions that are not YamlException for some
-    // malformed input: ArgumentOutOfRangeException for a \U escape above U+10FFFF,
+    // YamlDotNet 18.1.2's scanner throws exceptions that are not YamlException for some
+    // malformed input (asserted by YamlDocumentParserTests
+    // .Parse_ScannerThrowsANonYamlException_FailsAsTheLoadDoes_NotInTheKeyAliasScan). The types
+    // were seen on YamlDotNet 16.3.0, not repeated on 18.1.2: ArgumentOutOfRangeException for a \U escape above U+10FFFF,
     // ArgumentNullException for a %TAG directive with an empty prefix, and ArgumentException
     // for an empty verbatim tag. The scan must leave such a document to the load that follows.
     public static TheoryData<string> ScannerThrowsANonYamlException => new()
@@ -261,7 +263,7 @@ public sealed class YamlKeyAliasGuardTests
     [Fact]
     public void TryFindRefusedKeyAlias_QuadraticScalarKeyDocument_IsRefusedPromptly()
     {
-        // Measured on the pinned YamlDotNet 16.3.0: YamlStream.Load takes about 14 s on this
+        // Measured on YamlDotNet 16.3.0, not repeated on 18.1.2: YamlStream.Load took about 14 s on this
         // 1.2 MB document, hashing a 500,000-character scalar once for each of 50,000 keys.
         var yaml = BuildRepeatedScalarKeys(500_000, 50_000);
         var watch = Stopwatch.StartNew();

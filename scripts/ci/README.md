@@ -18,7 +18,20 @@ the resume command.
 repository and `vouchfx-ref` is empty, which fails a call from another repository and
 falls back to `github.sha` for a call from the engine repository.
 
-The same file pins how the Docker lane is called. `docker-integration.yml` has only
+`classify_changes.py` decides whether a pull request changes documentation only. The
+`changes` job in `build.yml` and the identical one in `dotnet-compatibility.yml` run it,
+and the .NET jobs are skipped when it writes `docs_only=true`. It compares the merge
+commit with its first parent through Git, without an API call or a token, and lists both
+sides of a rename. The rule fails safe: an event other than `pull_request`, a HEAD that is
+not a merge commit, a Git error, an undecodable path and an empty list all give `false`,
+and the jobs compare with `!= 'true'`, so a missing answer skips none of them either.
+The documentation files that .NET tests read are listed in the script and always cause a full
+run. Nothing detects a new reader automatically: when a .NET test starts reading another
+documentation file, add the file to that list. `test_classify_changes.py` covers the path
+rules, each failure and real temporary repositories with a merge commit; it needs only
+Python and Git. `test_docker_ci_contract.py` pins the job conditions.
+
+`test_docker_ci_contract.py` also pins how the Docker lane is called. `docker-integration.yml` has only
 the `workflow_call` trigger with one required `reviewed_sha` input, maps no secrets,
 grants `contents: read`, and runs one job with no `if` or `needs` that checks out
 `reviewed_sha` and stops unless HEAD is that commit. In `build.yml`, the
@@ -135,6 +148,13 @@ release on both paths, the manual move to an older release and the routing of ea
 release to its tag. The test image has no `gh` or `jq`, so the fixture `gh` stands
 in for the draft check's `--jq` filter and the jq expression itself is not run.
 Nothing here runs on GitHub: how a real release run behaves is not tested.
+
+`stale_pr_alert.py` keeps the one `stale-pr-alert` issue up to date, and
+`pr_auto_update.py` rebases pull requests that are behind `main`, have a required check
+result and no failing one. Their tests,
+`test_stale_pr_alert.py` and `test_pr_auto_update.py`, use an in-memory GitHub API and
+pin the triggers, permissions and token handling of `stale-pr-alert.yml` and
+`pr-auto-update.yml`. No test makes a real update: that needs the token and a run on `main`.
 
 Run from the repository root with Python 3.12, Bash, yq 4.53.2 and ShellCheck 0.11.0:
 

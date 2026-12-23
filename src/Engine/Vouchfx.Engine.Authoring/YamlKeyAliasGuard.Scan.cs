@@ -48,10 +48,17 @@ internal static partial class YamlKeyAliasGuard
     /// </summary>
     /// <remarks>
     /// <para>
-    /// YamlDotNet 16.3.0 <c>YamlStream.Load</c> hashes a mapping key when it inserts it, and
-    /// the hash of a collection recurses through every element with no depth limit and no
-    /// memoisation. Inside a key, at any depth, an alias is therefore legal only when its
-    /// anchor is already defined in the current document and sits on a scalar:
+    /// Observed on YamlDotNet 16.3.0, not repeated on 18.1.2: <c>YamlStream.Load</c> hashes a
+    /// mapping key when it inserts it, and the hash of a collection recurses through every element
+    /// with no depth limit and no memoisation, so it can overflow the stack. The account of the
+    /// loader in the list below comes from 16.3.0 too.
+    /// </para>
+    /// <para>
+    /// This guard is a REQUIRED control on YamlDotNet 18.1.2, not a redundant one. The upstream
+    /// fix for advisory GHSA-r5w3-c3gf-w53h does not replace it: everything this guard refuses
+    /// must still be refused here, before the stream load. Inside a key, at any depth, it accepts
+    /// an alias only when its anchor is already defined in the current document and sits on a
+    /// scalar:
     /// </para>
     /// <list type="bullet">
     /// <item><description>
@@ -197,10 +204,11 @@ internal static partial class YamlKeyAliasGuard
         catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException
             or TypeInitializationException))
         {
-            // A malformed document. Besides YamlException, YamlDotNet 16.3.0's scanner throws
+            // A malformed document. Besides YamlException, the scanner throws other exception types
+            // for some malformed input. Measured on YamlDotNet 16.3.0, not repeated on 18.1.2:
             // ArgumentOutOfRangeException for a \U escape above U+10FFFF, ArgumentNullException
             // for a %TAG directive with an empty prefix and ArgumentException for an empty
-            // verbatim tag (measured). Every such failure belongs to the load that follows, which
+            // verbatim tag. Every such failure belongs to the load that follows, which
             // meets the same text. The exclusions follow EventStreamJson.FromLine: a host
             // condition or a type initialiser's failure is not a malformed document.
             return false;

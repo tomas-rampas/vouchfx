@@ -125,31 +125,73 @@ This notice records the library version inside that published package and the
 advisory's own conditions. Report newly discovered issues through the private
 channels above.
 
+## Published v1.x tools before 1.5.0 and GHSA-r5w3-c3gf-w53h
+
+[GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)
+(CVE-2026-142212, severity high, CVSS 3.1 score 7.5) affects the NuGet
+`YamlDotNet` package below 18.1.2, and 18.1.2 is the first patched version.
+The impact is
+availability only. A self-aliasing anchored sequence used as a mapping key
+makes `YamlStream.Load` overflow the stack, which ends the process. The 16.x
+line has no fix.
+
+Every release from v1.0.0 up to and including v1.4.0 bundles `YamlDotNet`
+16.3.0 (assembly version 16.0.0.0), and so does the `v1.5.0-rc.1` pre-release.
+Engine 1.5.0 ships `YamlDotNet` 18.1.2 (assembly version 18.0.0.0). The
+library packages that reference it, `Vouchfx.Sdk` and `Vouchfx.Engine.Authoring`
+among them, up to 1.4.0 and in 1.5.0-rc.1,
+depend on `YamlDotNet` 16.3.0, so a project that references them inherits it
+and may see NU1903 when it restores. The remedy is the 1.5.0 packages.
+
+The engine's own mitigation is a key-alias guard, which refuses this input
+before the library loads the stream. It runs before every YAML stream load in
+the engine and exists from `v1.5.0-rc.1`. v1.4.0 and earlier have neither the
+guard nor the patched library, so there is no fix for them other than moving
+to 1.5.0. The guard stays in 1.5.0 as a required control. An external provider
+that calls `YamlStream.Load` on its own input was never covered by the guard,
+and upgrading does not make untrusted input safe for such a provider.
+
+What to do:
+
+- Move to 1.5.0 when it is released.
+- Until you move, do not validate, plan or run suites, or use Compose inputs,
+  from a source you do not trust.
+- Scanners will flag the bundled `YamlDotNet` 16.3.0 in v1.4.0 and earlier,
+  and in the `v1.5.0-rc.1` pre-release. That finding is accurate for those
+  releases, and the fix is 1.5.0. In `v1.5.0-rc.1` the key-alias guard covers
+  the engine's own YAML loads, but the bundled library is still 16.3.0.
+
+This notice records the library version inside the published packages and the
+advisory's own conditions. Report newly discovered issues through the private
+channels above.
+
 ## Published v1.x tools and GHSA-f7vh-h5g3-7jrh
 
-Every published `vouchfx` tool in the v1.x series bundles the
-`Aspire.Hosting` and `Aspire.Hosting.AppHost` DLLs at the 13.4.x release
-pinned at its release tag, and every 13.4.x release is inside the advisory's
-range. Releases up to and including v1.2.1 bundle 13.4.2; the published
-packages for v1.0.4, v1.1.0, v1.2.0 and v1.2.1 were inspected. v1.4.0, the
-first release that includes the Aspire 13.4.6 update recorded in `CHANGELOG.md`,
-bundles 13.4.6, a patch update that does not fix this advisory; later v1.x
-releases bundle the 13.4.x release pinned at their tag. The tool bundles no
-Aspire dashboard binaries. 13.4.2 and 13.4.6 are inside
-[GHSA-f7vh-h5g3-7jrh](https://github.com/advisories/GHSA-f7vh-h5g3-7jrh)
-(NuGet `Aspire.Hosting` and `Aspire.Hosting.AppHost`, vulnerable range
-`< 13.6.5`, first and only patched version 13.6.5, severity high). The
-advisory describes a macOS Aspire dashboard cookie leak via a YARP link.
+Every `vouchfx` tool published up to and including v1.4.0, and the
+`v1.5.0-rc.1` pre-release, bundles the `Aspire.Hosting` and
+`Aspire.Hosting.AppHost` DLLs at a 13.4.x release, and every 13.4.x release is
+inside the advisory's range. Releases up to and including v1.2.1 bundle 13.4.2;
+the published packages for v1.0.4, v1.1.0, v1.2.0 and v1.2.1 were inspected.
+v1.4.0, the first release that includes the Aspire 13.4.6 update recorded in
+`CHANGELOG.md`, bundles 13.4.6, a patch update that does not fix this advisory,
+and so does `v1.5.0-rc.1`. The tool bundles no Aspire dashboard binaries. The
+versions bundled by v1.4.0 and earlier, and by `v1.5.0-rc.1`, are inside the
+advisory's range (NuGet `Aspire.Hosting` and `Aspire.Hosting.AppHost`,
+vulnerable range `< 13.6.5`, first and only patched version 13.6.5, severity
+high). Current source has moved to 13.6.5 and removed the NuGet audit
+suppression for
+[GHSA-f7vh-h5g3-7jrh](https://github.com/advisories/GHSA-f7vh-h5g3-7jrh).
+The advisory describes a macOS Aspire dashboard cookie leak via a YARP link.
 
-The fix is not available in v1.x. Aspire 13.6.0 and 13.6.5 require
-YamlDotNet 18.1.0 or later, and YamlDotNet is held at 16.x for the whole v1.x
-series because `IStepBinder<T>.Bind(YamlNode, ...)` is part of the frozen
-provider contract. Aspire 13.5.0 to 13.5.4 work with YamlDotNet 16.3.0 but are
-not patched, so v1.x stays on the 13.4.x patch line. The decision was made on
-11 November 2026. Moving to 13.6.5 is a v2 engine change.
+Current source pins Aspire 13.6.5, the patched release.
+`Aspire.Hosting.Elasticsearch` stays at 13.3.0, because NuGet has no later
+release of it. No published release contains the fix yet; the first release
+cut from current source will bundle 13.6.5. v1.x was held
+on the 13.4.x patch line from 11 November 2026, and the owner lifted that hold
+on 23 December 2026.
 
-The affected path is judged unreachable. This is an inference from the code,
-not a tested result. The reasons:
+In the releases listed above, the affected path is judged unreachable. This is
+an inference from the code, not a tested result. The reasons:
 
 - The only production construction site of the Aspire host
   (`HeadlessTopology`) sets `DisableDashboard = true`. That flag can only be
@@ -163,20 +205,12 @@ not a tested result. The reasons:
 
 Scanners that read the tool's `deps.json` or inspect the bundled DLLs will
 flag the bundled `Aspire.Hosting` or `Aspire.Hosting.AppHost` 13.4.x against
-this advisory. That finding is expected for every v1.x tool; it does not mean
-the dashboard is running.
+this advisory. That finding is expected for v1.4.0 and earlier, and for
+`v1.5.0-rc.1`; it does not mean the dashboard is running.
 
-The repository builds with a single NuGet audit suppression for this advisory
-in the root `Directory.Build.props`, approved by the maintainer on
-11 November 2026. A guard test fails CI if any other audit suppression
-or audit-level override is added to the repository's build files or
-workflows, if a production Aspire host is constructed
-outside `HeadlessTopology` or the dashboard is not disabled, if a YARP
-package is referenced, or if `AddYarp` is called in engine source. The
-suppression is removed when Aspire reaches 13.6.5 or later. Dependabot will
-still attempt a security update to 13.6.5 (a pull request that cannot pass, or
-an update error on the alert); it cannot succeed while YamlDotNet is held, and
-the repository's Dependabot alert stays open.
+The repository builds with no NuGet audit suppression and no audit-level
+override. A guard test fails CI if either is added to the repository's build
+files or workflows. Dependabot holds Aspire and YamlDotNet major updates.
 
 What to do:
 
@@ -184,7 +218,8 @@ What to do:
   upgrade it to 13.6.5 or later; vouchfx does not constrain its version.
 - vouchfx passes no Aspire dependency to consumers of its library packages.
 - Treat a scanner finding for the bundled `Aspire.Hosting` or
-  `Aspire.Hosting.AppHost` 13.4.x as known, with the basis above.
+  `Aspire.Hosting.AppHost` 13.4.x in v1.4.0 and earlier, or in
+  `v1.5.0-rc.1`, as known, with the basis above.
 
 This notice records the library version inside the published packages and the
 basis for the judgement. Report newly discovered issues through the private

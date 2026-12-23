@@ -17,9 +17,11 @@ namespace Vouchfx.Engine.Compilation.Tests;
 /// <c>.Authoring</c> and <c>.Compilation</c>) and the two provider templates
 /// (<c>Example.Steps.Echo</c> and <c>Example.Steps.Hello</c>) target <c>net10.0</c>. They all take
 /// <c>VouchfxProviderContractTargetFramework</c> from the root <c>Directory.Build.props</c>, so the
-/// decision lives in one place. Providers already built for <c>net8.0</c> against earlier packages
-/// still load in the .NET 10 host. This guard pins the property and the projects that use it, so a
-/// project cannot drift to another framework unnoticed.
+/// decision lives in one place. A <c>net8.0</c> target does not itself stop a provider loading in
+/// the .NET 10 host, but the contract is a separate matter: a provider with a binder built against
+/// <c>Vouchfx.Sdk</c> 1.4.0 or earlier (or 1.5.0-rc.1) references YamlDotNet 16, is refused by
+/// engine 1.5.0 and must be rebuilt against <c>Vouchfx.Sdk</c> 1.5.0. This guard pins the property
+/// and the projects that use it, so a project cannot drift to another framework unnoticed.
 /// </para>
 /// <para>
 /// This is a bounded text check over MSBuild XML. It reads the root <c>Directory.Build.props</c>,

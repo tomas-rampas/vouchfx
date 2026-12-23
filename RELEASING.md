@@ -669,10 +669,12 @@ after publication:
 - Set `site/facts-fallback.json` (`engine_release`, `sdk_version`) to the newest **published**
   release (for example `v1.2.1` and `1.2.1`). It is used only when the live fact fetch fails, so it
   must never name an unpublished version.
-- Name the first release that bundles a new Aspire patch line where the docs say "up to and including
-  v1.2.1": `SECURITY.md` (the Aspire advisory section), the `CHANGELOG.md` Aspire entry, blueprint
-  section 5.7 and the `NuGetAuditSuppress` comment in `Directory.Build.props`. Check that the
-  `scripts/check_distribution.py` and `Vouchfx.Dcp.targets` comments still match the pinned Aspire.
+- Name the first release that bundles a new Aspire patch line in `SECURITY.md` (the Aspire advisory
+  section, which says "up to and including v1.4.0", "v1.4.0 and earlier", "No published release
+  contains the fix yet" and "the first release cut from current source will bundle 13.6.5"), the
+  `CHANGELOG.md` Aspire entry and blueprint section 5.7 ("Earlier v1.x releases still bundle
+  13.4.x"). Check that the `scripts/check_distribution.py` and `Vouchfx.Dcp.targets` comments still
+  match the pinned Aspire.
 - Update texts that say "once published": `SECURITY.md` and `docs/getting-started.md` (the
   `SslCa` advice for 1.2.1). Re-read the vouchfx-mcp paragraph in `docs/getting-started.md`: it
   states the exact-pin rule and names no version, so it needs an edit only if that rule changes.
@@ -692,10 +694,10 @@ after publication:
   (the current receipts used `sdk:8.0`).
 - Re-check the landing page (`site/index.html`) for statements that were worded around an unpublished
   release.
-- Open the Actions tab and confirm that `CI`, `.NET compatibility` and `Scheduled run alerts` show no
-  "disabled" notice, and that no "Scheduled run alert" issue is open. GitHub disables scheduled
+- Open the Actions tab and confirm that no scheduled workflow shows a "disabled" notice, and that no
+  "Scheduled run alert" issue is open. GitHub disables scheduled
   workflows after 60 days without repository activity, and the watchdog that raises those issues is
-  itself scheduled. Re-enable all three together if any is disabled.
+  itself scheduled. Re-enable every disabled one.
 
 ### Checking a candidate: `validate` and `rehearse`
 
@@ -1201,10 +1203,10 @@ prerequisite. At topology start, `DcpPathResolver` selects the executing RID's
 bundle beside the host assembly before stale build-machine cache metadata.
 `ASPIRE_DCP_PATH` remains an explicit override for an existing DCP installation
 (the directory containing `dcp`). The bundled tree is
-`dcp/<VouchfxDcpVersion>/<rid>/tools/`. That property is 13.4.6 on current source, in lockstep
-with `Aspire.Hosting` and `Aspire.AppHost.Sdk`; published releases through v1.2.1 bundle 13.4.2, and
-a release cut from current source bundles 13.4.6. `AspireVersionLockstepGuardTests` fails the
-unit-test run when `VouchfxDcpVersion`, the `Aspire.Hosting*` package versions (except
+`dcp/<VouchfxDcpVersion>/<rid>/tools/`. That property is 13.6.5 on current source, in lockstep
+with `Aspire.Hosting` and `Aspire.AppHost.Sdk`; published releases through v1.2.1 bundle 13.4.2,
+v1.4.0 bundles 13.4.6, and a release cut from current source bundles 13.6.5.
+`AspireVersionLockstepGuardTests` fails the unit-test run when `VouchfxDcpVersion`, the `Aspire.Hosting*` package versions (except
 `Aspire.Hosting.Elasticsearch`) and the `Aspire.AppHost.Sdk` versions diverge.
 
 **Legacy published rc.6:** this older package does not bundle DCP and requires

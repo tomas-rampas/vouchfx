@@ -59,7 +59,7 @@ internal static class SchemaResources
     // ── YAML→JSON expansion budget (issue #505) ──────────────────────────────
     //
     // ConvertYamlToJsonDocument is a two-step bridge, and only the SECOND step can blow
-    // up. Measured on the pinned YamlDotNet 16.3.0 with a chain of anchored sequences,
+    // up. Measured on YamlDotNet version 16.3.0, not repeated on 18.1.2, with a chain of anchored sequences,
     // ten aliases per level, from a document of levels+1 lines:
     //
     //     levels=3   jsonChars =      8,052       95 ms   WS =  28 MB

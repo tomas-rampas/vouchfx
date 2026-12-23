@@ -10,9 +10,12 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 SUPPORTED_RIDS = {"win-x64", "linux-x64", "osx-x64", "osx-arm64"}
-# NuGet.org documents a 250 MB maximum. Use decimal MB conservatively and explicitly.
+# NuGet.org documents a 250 MB maximum; its gallery refuses a request above 262,144,000 bytes
+# (maxAllowedContentLength in the gallery's Web.config, 250 x 1024 x 1024). The ceiling is
+# 260,000,000 bytes, below that, raised from 250,000,000 on 23 December 2026 when Aspire 13.6.5
+# added Hex1b and the package reached 253,207,335 bytes.
 # https://learn.microsoft.com/en-us/nuget/nuget-org/nuget-org-faq
-MAX_PACKAGE_BYTES = 250_000_000
+MAX_PACKAGE_BYTES = 260_000_000
 
 
 class InvalidDistribution(ValueError):
@@ -62,8 +65,8 @@ def validate_bundle(names, read, open_file, prefix, version, expected_rids, nuge
                 if checksum["algorithm"] == "SHA256":
                     hashes[filename] = checksum["checksumValue"].lower()
         # Upstream macOS/Windows manifests omit dcptun_c. The osx-arm64
-        # manifest (checked in 13.4.2 and 13.4.6) also has a wrong NOTICE hash, even in the
-        # original NuGet package.
+        # manifest has also had a wrong NOTICE hash, even in the original NuGet package:
+        # in 13.4.2, and in the 13.4.6 that engine v1.4.0 bundles. It matches in 13.6.5.
         # Native hashes remain strict; --nuget-cache verifies EVERY original file,
         # including licences, notices and upstream manifests, byte for byte.
         if executable not in hashes:
@@ -106,8 +109,10 @@ def validate_package(path, version, nuget_cache=None):
     size = path.stat().st_size
     if size > MAX_PACKAGE_BYTES:
         raise InvalidDistribution(
-            f"Tool package is {size} bytes; ceiling is {MAX_PACKAGE_BYTES} bytes (decimal 250 MB). "
-            "Use a reviewed distribution strategy; do not remove native helpers, licences or notices.")
+            f"Tool package is {size} bytes; ceiling is {MAX_PACKAGE_BYTES} bytes. NuGet.org documents a 250 MB "
+            "maximum; its gallery refuses a request above 262144000 bytes (maxAllowedContentLength in the "
+            "gallery's Web.config, 250 x 1024 x 1024). docs/decisions/dotnet-tool-packaging.md records why "
+            "the ceiling has this value. Use a reviewed distribution strategy; do not remove native helpers, licences or notices.")
     with zipfile.ZipFile(path) as package:
         names = {name for name in package.namelist() if not name.endswith("/")}
         validate_bundle(names, package.read, package.open, "tools/net10.0/any/", version, SUPPORTED_RIDS, nuget_cache)

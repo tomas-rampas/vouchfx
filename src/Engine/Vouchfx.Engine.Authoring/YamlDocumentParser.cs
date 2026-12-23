@@ -77,12 +77,17 @@ public static class YamlDocumentParser
         // capture; the steps sequence) and RETAIN each step mapping BY REFERENCE as
         // StepSpec.RawNode rather than copying it.
         //
-        // MEASURED on the pinned YamlDotNet 16.3.0, with the amplifying shape from #505 —
+        // MEASURED on YamlDotNet 16.3.0, not repeated on 18.1.2, with the amplifying shape from #505 —
         // anchored sequences, ten aliases per level, shared only in value position: at ELEVEN
         // levels (a nominal expansion of 10^11 nodes, versus the seven levels that already cost
         // the JSON bridge 13.8 s and 367 MB) YamlStream.Load plus this method complete in under
         // 1 ms at a 25 MB working set. That holds only while no mapping key reaches the shared
-        // structure: Load hashes every key as it inserts it, and a sequence hashes by walking
+        // structure. The event-level pre-scan below is a REQUIRED control on YamlDotNet 18.1.2,
+        // not a redundant one: the upstream fix for advisory GHSA-r5w3-c3gf-w53h does not
+        // replace it, and everything the pre-scan refuses must still be refused here, before
+        // the stream load. The account of Load that follows also comes from 16.3.0, not
+        // repeated on 18.1.2:
+        // Load hashes every key as it inserts it, and a sequence hashes by walking
         // all of its elements with no limit and no memoisation, so an alias to a collection
         // inside a key would overflow the stack (uncatchable) or cost time exponential in the
         // sharing depth. An alias inside a key whose anchor is not defined before it is worse
@@ -816,7 +821,7 @@ public static class YamlDocumentParser
     /// arrives from YamlDotNet as a scalar string ("8080"/"true"), which is exactly the
     /// literal text a container's environment variable needs; no numeric/boolean coercion is
     /// applied here (the YAML-scalar-coercion gotcha this parser is elsewhere careful about).
-    /// This includes YAML's explicit null: MEASURED against the pinned YamlDotNet 16.3.0
+    /// This includes YAML's explicit null: MEASURED against the pinned YamlDotNet 18.1.2
     /// representation model, <c>FOO: ~</c> reads back as the literal one-character text
     /// <c>~</c> for a service and a dependency alike; this reader refuses neither. It is the
     /// JSON Schema layer — whose <c>env</c> value type is

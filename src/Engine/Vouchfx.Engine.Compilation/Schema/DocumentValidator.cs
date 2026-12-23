@@ -530,10 +530,11 @@ public static class DocumentValidator
                 }
 
                 // `Value` is `string?` on YamlScalarNode. A genuinely null key is not reachable
-                // through the RepresentationModel this method walks — YamlDotNet 16.3.0 reads an
-                // explicit `~:` back as the one-character TEXT "~" (the same representation quirk
-                // $defs/dependency's own `topics[].name` description records), and an empty key
-                // (`"":`) reads back as "" — so this coalesce is a nullability contract, not a
+                // through the RepresentationModel this method walks. Measured on
+                // YamlDotNet version 16.3.0, not repeated on 18.1.2: an explicit `~:` key reads
+                // back as the one-character TEXT "~" (the same representation quirk
+                // $defs/dependency's own `topics[].name` description records) and an empty key
+                // (`"":`) reads back as "", so this coalesce is a nullability contract, not a
                 // reachable branch. Coalescing to "" rather than skipping keeps this method's
                 // behaviour identical to the schema's own, which would report such a key as an
                 // empty pointer segment too, so the deferral below still matches.

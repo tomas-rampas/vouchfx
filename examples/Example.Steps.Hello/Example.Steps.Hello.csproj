@@ -8,9 +8,12 @@
          This worked example uses 'Example.Steps.Hello' to model the rule correctly. -->
     <RootNamespace>Example.Steps.Hello</RootNamespace>
     <!-- A provider targets the contract's framework (net10.0 from 1.5.0), set once in the
-         root Directory.Build.props. Providers built for net8.0 against earlier SDK
-         packages still load in the net10.0 CLI, and `vouchfx providers install` selects
-         net10.0 package assets and falls back to net8.0 assets. -->
+         root Directory.Build.props. A net8.0 target does not itself stop a provider
+         loading in the net10.0 CLI, but a provider with a binder built against
+         Vouchfx.Sdk 1.4.0 or earlier (or 1.5.0-rc.1) references YamlDotNet 16 and is
+         refused by engine 1.5.0; it must be rebuilt against Vouchfx.Sdk 1.5.0.
+         `vouchfx providers install` selects net10.0 package assets and falls back to
+         net8.0 assets. -->
     <TargetFramework>$(VouchfxProviderContractTargetFramework)</TargetFramework>
   </PropertyGroup>
 

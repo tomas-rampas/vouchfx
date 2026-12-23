@@ -82,8 +82,8 @@ internal static class HttpRestBodyConversion
     // and long before it binds any step. SchemaComposer.Validate calls
     // SchemaResources.ConvertYamlToJsonDocument, whose step 2 re-serialises the object
     // graph with `new SerializerBuilder().JsonCompatible().Build()`; that serialiser's
-    // MaximumRecursion default is 50. Measured on YamlDotNet 16.3.0 against exactly that
-    // builder: 49 nesting levels convert cleanly, 50 throw
+    // MaximumRecursion default is 50. Measured on YamlDotNet 16.3.0, not repeated on 18.1.2,
+    // against exactly that builder: 49 nesting levels convert cleanly, 50 throw
     // MaximumRecursionLevelReachedException. Validate wraps the call in `catch (Exception)`
     // and returns SchemaValidationResult.Invalid("Failed to parse YAML: ..."), so a body
     // deep enough to breach that ceiling ALREADY produced a clean, reported diagnostic

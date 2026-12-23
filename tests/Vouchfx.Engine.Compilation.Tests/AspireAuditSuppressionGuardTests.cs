@@ -10,11 +10,24 @@ using Xunit.Abstractions;
 namespace Vouchfx.Engine.Compilation.Tests;
 
 /// <summary>
-/// Fails when the NuGet audit suppression for GHSA-f7vh-h5g3-7jrh in the root
-/// <c>Directory.Build.props</c> outlives its reason, when it is joined by a second
-/// suppression, or when the premise that justifies it stops being true.
+/// Keeps the Aspire host headless and NuGet audit unweakened. Fails when the NuGet audit
+/// suppression for GHSA-f7vh-h5g3-7jrh in the root <c>Directory.Build.props</c> outlives its
+/// reason, when it is joined by a second suppression, or when the premise that justifies it
+/// stops being true.
 /// </summary>
 /// <remarks>
+/// <para>
+/// That suppression was removed when the Aspire pin reached 13.6.5, the first patched release.
+/// The headless-host checks are standing rules and run whether or not it is present:
+/// <c>HeadlessTopology</c> is the only Aspire construction site, with the check that no
+/// <c>&lt;Using&gt;</c> item names a <c>DistributedApplication</c> type, which supports it;
+/// <c>DisableDashboard</c> is only ever assigned <c>true</c>, in production and in test sources; no
+/// Aspire dashboard package is referenced; and every Aspire host imports the shared DCP targets.
+/// Four checks stay tied to the suppression and, while it is absent, return without asserting
+/// anything: the <c>Aspire.Hosting</c> pin against the first patched release, the
+/// version-override check, no YARP package reference and no <c>AddYarp</c> call. The tests that keep
+/// NuGet audit from being weakened still apply.
+/// </para>
 /// <para>
 /// This is a bounded source and text check, not proof that the advisory is unreachable, and it does
 /// not evaluate MSBuild. It reads every <c>*.props</c>, <c>*.targets</c>, <c>*.csproj</c>,
@@ -84,10 +97,10 @@ namespace Vouchfx.Engine.Compilation.Tests;
 /// <c>#if</c> leaves out under every one of the symbol sets this guard parses with (the
 /// configuration, <c>TRACE</c> and the target framework symbols) is not scanned, so a symbol a
 /// project adds through <c>DefineConstants</c> can hide code from it. Code the build generates (a
-/// source generator's output, a file written under <c>obj</c>) is not parsed either. The suppression is
+/// source generator's output, a file written under <c>obj</c>) is not parsed either. The suppression was
 /// justified by the engine building its only Aspire topology with <c>DisableDashboard = true</c>
 /// and by nothing referencing YARP. Both are inferences from the code, and these tests only
-/// confirm the inferred facts still hold. A file that is not tracked but sits in the working
+/// confirmed, while it was present, that the inferred facts still held. A file that is not tracked but sits in the working
 /// tree is scanned too, which can only make the guard stricter. MSBuild element and attribute
 /// names are matched without regard to case, which is at least as strict as MSBuild. Package ids
 /// are decoded, and an <c>Include</c> or <c>Update</c> that lists several with <c>;</c> is split,
@@ -109,10 +122,10 @@ namespace Vouchfx.Engine.Compilation.Tests;
 /// <para>
 /// Accepted limits. This guard targets accidental or careless weakening of the audit. Indirection
 /// written to get past it is a matter for review, not for this test: further forms of that kind are
-/// recorded here as limits and do not get new rules. The decision to keep the suppression rests on
+/// recorded here as limits and do not get new rules. The decision to keep the suppression rested on
 /// the premise checks (<c>DisableDashboard</c> is only ever assigned <c>true</c>, no YARP package is
 /// referenced and nothing calls <c>AddYarp</c>, the engine has a single Aspire construction site, and
-/// the <c>Aspire.Hosting</c> pin is below the first patched release); the other checks keep the audit
+/// the <c>Aspire.Hosting</c> pin was below the first patched release); the other checks keep the audit
 /// itself from being weakened.
 /// </para>
 /// <list type="bullet">
@@ -807,7 +820,7 @@ public sealed class AspireAuditSuppressionGuardTests
     public void GivenTheCentralFile_WhenHostingOverridesAreListed_ThenOnlyItsPackageVersionPinIsExempt()
     {
         var document = XDocument.Parse(
-            "<Project><ItemGroup><PackageVersion Include=\"Aspire.Hosting\" Version=\"13.4.6\" />"
+            "<Project><ItemGroup><PackageVersion Include=\"Aspire.Hosting\" Version=\"13.6.0\" />"
             + "<GlobalPackageReference Include=\"Aspire.Hosting.AppHost\" Version=\"13.6.5\" /></ItemGroup></Project>");
 
         Assert.Equal("<GlobalPackageReference> Aspire.Hosting.AppHost Version=13.6.5", Assert.Single(HostingOverrides(document, centralFile: true)));
@@ -855,8 +868,7 @@ public sealed class AspireAuditSuppressionGuardTests
         Assert.Fail(
             $"{PackagesPropsName} pins {HostingPackageId} {version}, which is {FirstPatchedVersion} or "
             + $"later and therefore patched for {AdvisoryId}. Delete the NuGetAuditSuppress item for "
-            + $"{AdvisoryUrl} from {RootPropsName}, and lift the Aspire.* hold in "
-            + ".github/dependabot.yml.");
+            + $"{AdvisoryUrl} from {RootPropsName}.");
     }
 
     [Fact]
@@ -944,13 +956,8 @@ public sealed class AspireAuditSuppressionGuardTests
     }
 
     [Fact]
-    public void GivenSuppressionIsPresent_WhenSourceIsParsed_ThenHeadlessTopologyIsTheOnlyAspireConstructionSite()
+    public void GivenTheHeadlessHost_WhenSourceIsParsed_ThenHeadlessTopologyIsTheOnlyAspireConstructionSite()
     {
-        if (!RootSuppressionIsPresent())
-        {
-            return;
-        }
-
         foreach (var configuration in SourceConfigurations.Value)
         {
             var sites = FindConstructionSites(configuration.Files);
@@ -964,10 +971,10 @@ public sealed class AspireAuditSuppressionGuardTests
                 .ToList();
             Assert.True(
                 outside.Count == 0,
-                $"The {AdvisoryId} suppression is justified by {TopologyRelativePath} being the only place that builds "
-                + $"an Aspire application, with the dashboard disabled. Another construction site was found in the "
+                $"The engine runs Aspire headless, with no dashboard, and {TopologyRelativePath} is the only place that "
+                + $"may build an Aspire application. Another construction site was found in the "
                 + $"{configuration.Name} build: [{string.Join("; ", outside)}]. Route it through HeadlessTopology, or "
-                + "re-assess the advisory path and get a maintainer decision.");
+                + "get a maintainer decision.");
 
             var topologySites = sites
                 .Where(s => string.Equals(s.File, TopologyRelativePath, StringComparison.Ordinal))
@@ -985,54 +992,43 @@ public sealed class AspireAuditSuppressionGuardTests
     }
 
     [Fact]
-    public void GivenSuppressionIsPresent_WhenSourceIsParsed_ThenDisableDashboardIsOnlyEverAssignedTrue()
+    public void GivenTheHeadlessHost_WhenSourceIsParsed_ThenDisableDashboardIsOnlyEverAssignedTrue()
     {
-        if (!RootSuppressionIsPresent())
-        {
-            return;
-        }
-
         foreach (var configuration in SourceConfigurations.Value)
         {
             var (badAssignments, optionsWithoutTrue, topologyTrueAssignments) = InspectDashboardAssignments(configuration.Files);
 
             Assert.True(
                 badAssignments.Count == 0,
-                $"The {AdvisoryId} suppression is justified by DisableDashboard only ever being set to the literal true. "
+                "The engine runs Aspire headless, with no dashboard: DisableDashboard may only be set to the literal true. "
                 + $"Found other assignments in the {configuration.Name} build: [{string.Join("; ", badAssignments)}]. "
-                + "Restore the literal true, or re-assess the advisory path and get a maintainer decision.");
+                + "Restore the literal true.");
             Assert.True(
                 optionsWithoutTrue.Count == 0,
-                $"Every DistributedApplicationOptions must set DisableDashboard = true in its initialiser, because the "
-                + $"{AdvisoryId} suppression depends on it. Missing in the {configuration.Name} build at: "
+                "Every DistributedApplicationOptions must set DisableDashboard = true in its initialiser, because the "
+                + $"engine runs Aspire headless, with no dashboard. Missing in the {configuration.Name} build at: "
                 + $"[{string.Join("; ", optionsWithoutTrue)}].");
             Assert.True(
                 topologyTrueAssignments > 0,
                 $"{TopologyRelativePath} no longer contains a DisableDashboard = true assignment that compiles in the "
                 + $"{configuration.Name} build (comments, strings and code that #if leaves out of that build do not "
-                + "count). Re-assess whether the advisory path is still unreachable, then either restore the setting "
-                + "in both the Debug and Release builds or remove the suppression.");
+                + "count). The engine runs Aspire headless, with no dashboard: restore the setting in both the Debug "
+                + "and Release builds.");
         }
     }
 
     [Fact]
-    public void GivenSuppressionIsPresent_WhenTestSourceIsParsed_ThenDisableDashboardIsOnlyEverAssignedTrue()
+    public void GivenTheHeadlessHost_WhenTestSourceIsParsed_ThenDisableDashboardIsOnlyEverAssignedTrue()
     {
-        if (!RootSuppressionIsPresent())
-        {
-            return;
-        }
-
         foreach (var configuration in TestConfigurations.Value)
         {
             var (badAssignments, _, _) = InspectDashboardAssignments(configuration.Files);
 
             Assert.True(
                 badAssignments.Count == 0,
-                $"The {AdvisoryId} suppression is justified by DisableDashboard only ever being set to the literal true, "
-                + $"in test sources too. Found other assignments under tests in the {configuration.Name} build: "
-                + $"[{string.Join("; ", badAssignments)}]. Restore the literal true, or re-assess the advisory path and get "
-                + "a maintainer decision.");
+                "Aspire hosts run headless, with no dashboard, in test sources too: DisableDashboard may only be set to "
+                + $"the literal true. Found other assignments under tests in the {configuration.Name} build: "
+                + $"[{string.Join("; ", badAssignments)}]. Restore the literal true.");
         }
     }
 
@@ -1056,13 +1052,8 @@ public sealed class AspireAuditSuppressionGuardTests
     }
 
     [Fact]
-    public void GivenSuppressionIsPresent_WhenPackagesAreScanned_ThenNoAspireDashboardPackageIsReferenced()
+    public void GivenTheHeadlessHost_WhenPackagesAreScanned_ThenNoAspireDashboardPackageIsReferenced()
     {
-        if (!RootSuppressionIsPresent())
-        {
-            return;
-        }
-
         var dashboard = new List<string>();
         foreach (var (file, document) in MsBuildDocuments.Value)
         {
@@ -1071,20 +1062,15 @@ public sealed class AspireAuditSuppressionGuardTests
 
         Assert.True(
             dashboard.Count == 0,
-            $"The {AdvisoryId} suppression assumes no Aspire.Dashboard.* package is restored: Vouchfx.Dcp.targets skips the "
-            + "SDK's default references so no dashboard package enters the restore graph. This check backs up NuGet audit. "
-            + $"Found: [{string.Join("; ", dashboard)}]. "
-            + "Remove the reference, or re-assess the advisory path and get a maintainer decision.");
+            "The engine runs Aspire headless, with no dashboard, so no Aspire.Dashboard.* package may be restored: "
+            + "Vouchfx.Dcp.targets skips the SDK's default references to keep it out of the restore graph. This check "
+            + $"backs up NuGet audit. Found: [{string.Join("; ", dashboard)}]. "
+            + "Remove the reference, or get a maintainer decision.");
     }
 
     [Fact]
-    public void GivenSuppressionIsPresent_WhenProjectsAreScanned_ThenEveryAspireHostImportsTheDcpTargets()
+    public void GivenTheHeadlessHost_WhenProjectsAreScanned_ThenEveryAspireHostImportsTheDcpTargets()
     {
-        if (!RootSuppressionIsPresent())
-        {
-            return;
-        }
-
         var hosts = new List<string>();
         var missing = new List<string>();
         foreach (var (file, document) in MsBuildDocuments.Value.Where(d => IsProjectFile(d.File)))
@@ -1117,19 +1103,14 @@ public sealed class AspireAuditSuppressionGuardTests
         Assert.True(
             missing.Count == 0,
             $"Every project file that itself uses {AppHostSdkName} or sets IsAspireHost must import {DcpTargetsName} unconditionally. "
-            + "Without it the SDK's default references restore Aspire.Dashboard.Sdk, which the "
-            + $"{AdvisoryId} suppression assumes is never restored. This check backs up NuGet audit. "
+            + "Without it the SDK's default references restore Aspire.Dashboard.Sdk, and the engine runs Aspire "
+            + "headless, with no dashboard. This check backs up NuGet audit. "
             + $"Missing in: [{string.Join("; ", missing)}].");
     }
 
     [Fact]
-    public void GivenSuppressionIsPresent_WhenMsBuildItemsAreScanned_ThenNoUsingItemNamesAnAspireApplicationType()
+    public void GivenTheHeadlessHost_WhenMsBuildItemsAreScanned_ThenNoUsingItemNamesAnAspireApplicationType()
     {
-        if (!RootSuppressionIsPresent())
-        {
-            return;
-        }
-
         var usings = new List<string>();
         foreach (var (file, document) in MsBuildDocuments.Value)
         {
@@ -1146,8 +1127,8 @@ public sealed class AspireAuditSuppressionGuardTests
         Assert.True(
             usings.Count == 0,
             "A <Using> item would import a DistributedApplication type into every file without a using directive this "
-            + $"guard's syntax checks can see. Found: [{string.Join("; ", usings)}]. Remove it, or re-assess the advisory "
-            + "path and get a maintainer decision.");
+            + "guard's syntax checks can see, including the check that HeadlessTopology is the only place that builds "
+            + $"the headless Aspire host. Found: [{string.Join("; ", usings)}]. Remove it, or get a maintainer decision.");
     }
 
     [Fact]
