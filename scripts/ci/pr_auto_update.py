@@ -151,6 +151,19 @@ class Api:
             return self._send(*request)
 
     @staticmethod
+    def _stops_the_run(kind, message):
+        """Whether one GraphQL error is about the token or a rate limit, not one pull request.
+
+        The workflow-file refusal and an UNPROCESSABLE refusal quote names from the pull
+        request, so their message is not searched for the words "rate limit".
+        """
+        if kind in RATE_LIMIT_TYPES:
+            return True
+        if WORKFLOW_REFUSAL.search(message):
+            return False
+        return kind == "FORBIDDEN" or (kind != "UNPROCESSABLE" and bool(RATE_LIMIT_MESSAGE.search(message)))
+
+    @staticmethod
     def _data(reply):
         errors = reply.get("errors")
         if errors:
@@ -158,10 +171,7 @@ class Api:
             # GitHub also answers FORBIDDEN for one pull request whose rebase would rewrite a
             # workflow file, which this token may not do. That is not a refused token.
             types = [e.get("type") for e in errors]
-            denied = any(e.get("type") in RATE_LIMIT_TYPES
-                         or RATE_LIMIT_MESSAGE.search(str(e.get("message")))
-                         or (e.get("type") == "FORBIDDEN"
-                             and not WORKFLOW_REFUSAL.search(str(e.get("message")))) for e in errors)
+            denied = any(Api._stops_the_run(e.get("type"), str(e.get("message"))) for e in errors)
             raise ApiError("GraphQL: " + "; ".join(str(e.get("message")) for e in errors),
                            refused=all(types), denied=denied)
         return reply["data"]

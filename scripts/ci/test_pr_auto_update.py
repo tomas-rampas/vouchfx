@@ -166,14 +166,18 @@ class RunTests(unittest.TestCase):
             self.assertNotIn("PR #8", output.getvalue())
 
     def test_a_refused_workflow_file_rebase_is_one_refusal_and_the_run_goes_on(self):
-        message = ("refusing to allow a Personal Access Token to create or update workflow "
-                   "`.github/workflows/build.yml` without `workflow` scope")
-        api = FakeApi([pull(n, GREEN, behind_days=[1]) for n in (7, 8)])
-        api.failures[7] = {"data": None, "errors": [{"type": "FORBIDDEN", "message": message}]}
-        with mock.patch("sys.stdout", io.StringIO()) as output:
-            self.assertEqual(0, pau.run(api))
-        self.assertEqual([8], [number for number, _ in api.rebased])
-        self.assertIn("PR #7: not updated, branch left as it is", output.getvalue())
+        # A refusal quotes names from the pull request: "rate limit" in one does not stop the run.
+        refusals = [("FORBIDDEN", "refusing to allow a Personal Access Token to create or update workflow "
+                                  f"`.github/workflows/{name}` without `workflow` scope")
+                    for name in ("build.yml", "rate limit.yml")]
+        refusals.append(("UNPROCESSABLE", 'Required status check "Rate limit tests" is expected'))
+        for kind, message in refusals:
+            api = FakeApi([pull(n, GREEN, behind_days=[1]) for n in (7, 8)])
+            api.failures[7] = {"data": None, "errors": [{"type": kind, "message": message}]}
+            with mock.patch("sys.stdout", io.StringIO()) as output:
+                self.assertEqual(0, pau.run(api), message)
+            self.assertEqual([8], [number for number, _ in api.rebased], message)
+            self.assertIn("PR #7: not updated, branch left as it is", output.getvalue())
 
     def test_a_rate_limited_comment_stops_the_run_and_fails_it(self):
         api = FakeApi([pull(n, GREEN, behind_days=[1], author=DEPENDABOT) for n in (7, 8)])
