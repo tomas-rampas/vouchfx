@@ -7,7 +7,7 @@
 // The staged directories live in a TempDirectoryLedger (see that type's header comment): taking
 // the teardown snapshot and refusing anything staged later are one operation under one lock, so
 // a start hook that still fires after cleanup (per Aspire's DcpExecutor source, read at 13.4.2 and
-// re-read unchanged in this respect in the Aspire release engine v1.4.0 bundles, 13.4.6, a
+// re-read unchanged in this respect in the Aspire 13.4.6 release that engine v1.4.0 bundles, a
 // cancelled StartAsync can return while DCP is still creating containers in the background) refuses rather than leaving a directory nothing
 // will remove.
 //
@@ -89,7 +89,7 @@ public sealed class AzureServiceBusTempDirectoryLeakTests
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Aspire.Hosting 13.4.6, the release engine v1.4.0 bundles, moved <c>WithHttpHealthCheck</c>'s URL resolution
+    /// Aspire.Hosting 13.4.6, the release that engine v1.4.0 bundles, moved <c>WithHttpHealthCheck</c>'s URL resolution
     /// (<c>endpoint.Url</c>) out of its <c>OnResourceEndpointsAllocated</c> subscription, where it
     /// sat in 13.4.2, into a new <c>OnBeforeResourceStarted</c> subscription on the same resource.
     /// That subscription is registered before EnvironmentMapper's own hook, and the event is
