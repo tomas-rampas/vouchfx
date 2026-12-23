@@ -173,7 +173,7 @@ public sealed class YamlDocumentParserTests
         Assert.Contains("alias 'a' inside a mapping key brings the scalar text repeated through aliases in keys, tags included, past 1048576 characters", ex.Message, StringComparison.Ordinal);
     }
 
-    // YamlDotNet 16.3.0's scanner throws exceptions that are not YamlException for some
+    // YamlDotNet 18.1.2's scanner throws exceptions that are not YamlException for some
     // malformed input (a \U escape above U+10FFFF, a %TAG directive with an empty prefix, an
     // empty verbatim tag). The key-alias scan must stay out of the way: Parse fails exactly as
     // YamlStream.Load does on the same text, from the load and not from the scan.
@@ -1707,7 +1707,7 @@ public sealed class YamlDocumentParserTests
 
     /// <summary>
     /// EDGE-001, second half — an explicitly-null value ('FOO: ~'), and WHERE its rejection
-    /// lives. MEASURED against the pinned YamlDotNet 16.3.0 representation model: a '~'
+    /// lives. MEASURED against the pinned YamlDotNet 18.1.2 representation model: a '~'
     /// scalar reads back as the LITERAL one-character text "~", for the service path and the
     /// dependency path alike — this parser rejects neither, it retains both verbatim, exactly
     /// as it retains every other raw scalar. The rejection EDGE-001 requires is the JSON
@@ -1751,6 +1751,36 @@ public sealed class YamlDocumentParserTests
         Assert.NotNull(dependencyEnv);
         Assert.Equal("~", serviceEnv!["FOO"]);
         Assert.Equal("~", dependencyEnv!["FOO"]);
+    }
+
+    /// <summary>
+    /// A topic written as <c>name: ~</c> is retained by this parser as the literal one-character
+    /// text "~", so the topic is still there, named "~". The schema, not the parser, rejects it.
+    /// </summary>
+    [Fact]
+    public void Parse_AsbTopic_ExplicitNullName_IsRetainedAsLiteralTilde()
+    {
+        const string yaml = """
+            environment:
+              dependencies:
+                bus:
+                  type: azureservicebus
+                  topics:
+                    - name: ~
+            steps:
+              - id: noop
+                type: script.csharp
+            """;
+
+        var extra = YamlDocumentParser.Parse(yaml).Environment!.Dependencies!["bus"].Extra;
+
+        Assert.NotNull(extra);
+        var topics = Assert.IsType<YamlDotNet.RepresentationModel.YamlSequenceNode>(
+            extra!.Children[new YamlDotNet.RepresentationModel.YamlScalarNode("topics")]);
+        var topic = Assert.IsType<YamlDotNet.RepresentationModel.YamlMappingNode>(Assert.Single(topics.Children));
+        var name = Assert.IsType<YamlDotNet.RepresentationModel.YamlScalarNode>(
+            topic.Children[new YamlDotNet.RepresentationModel.YamlScalarNode("name")]);
+        Assert.Equal("~", name.Value);
     }
 
     /// <summary>

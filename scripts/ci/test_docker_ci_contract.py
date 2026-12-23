@@ -26,6 +26,9 @@ SCRATCH = Path(tempfile.mkdtemp(prefix="vouchfx-docker-ci-contract-"))
 STUB = Path(__file__).with_name("pull_stub.py")
 COMPATIBILITY_WORKFLOW = ROOT / ".github/workflows/dotnet-compatibility.yml"
 CONCURRENCY_GROUP = "${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}"
+# `!= 'true'`, never `== 'false'`: an empty output (the classifier failed) must run the job.
+NOT_DOCS_ONLY = "needs.changes.outputs.docs_only != 'true'"
+DOTNET_JOB_IF = "${{ !cancelled() && " + NOT_DOCS_ONLY + " }}"
 DOCKER_JOB_IF = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
 
 
@@ -219,24 +222,76 @@ source "$1"
         self.assertEqual([{"cron": "47 6 * * *"}], compatibility["on"]["schedule"])
         self.assertIn("workflow_dispatch", compatibility["on"])
         # The Docker, memory and TLS lanes are run only from build.yml; repeating them
-        # here would run each twice on the same runtime.
-        self.assertEqual(["compatibility", "roll-forward"], sorted(compatibility["jobs"]))
+        # here would run each twice on the same runtime. `changes` only classifies the diff.
+        self.assertEqual(["changes", "compatibility", "roll-forward"], sorted(compatibility["jobs"]))
         self.assertEqual(["main"], compatibility["on"]["pull_request"]["branches"])
         self.assertEqual(["main"], compatibility["on"]["push"]["branches"])
-        for always_job in ["build", "windows-unit", "memory-leak", "tls-transport", "docs-build"]:
+        for always_job in ["changes", "docs-build", "site-tools-tests"]:
             with self.subTest(job=always_job):
                 self.assertNotIn("if", data["jobs"][always_job])
+                self.assertNotIn("needs", data["jobs"][always_job])
+        for dotnet_job in ["build", "windows-unit", "tls-transport"]:
+            with self.subTest(job=dotnet_job):
+                self.assertEqual("changes", data["jobs"][dotnet_job]["needs"])
+                self.assertEqual(DOTNET_JOB_IF, data["jobs"][dotnet_job]["if"])
+        # Without a status function the implicit success() covers the whole `needs` chain, so a
+        # failed `changes` job would skip this required check, and a skipped check is satisfied.
         self.assertEqual("build", data["jobs"]["memory-leak"]["needs"])
+        self.assertEqual("${{ !cancelled() && needs.build.result == 'success' }}", data["jobs"]["memory-leak"]["if"])
         badge_concurrency = data["jobs"]["coverage-badge"]["concurrency"]
         self.assertEqual("coverage-badge-main", badge_concurrency["group"])
         self.assertIs(False, badge_concurrency["cancel-in-progress"])
         for per_pr_job in ["compatibility", "roll-forward"]:
             with self.subTest(job=per_pr_job):
-                self.assertNotIn("if", compatibility["jobs"][per_pr_job])
+                self.assertEqual("changes", compatibility["jobs"][per_pr_job]["needs"])
+                self.assertEqual(DOTNET_JOB_IF, compatibility["jobs"][per_pr_job]["if"])
         self.assertNotIn("if", step(PULL_NAME, docker))
         self.assertNotIn("continue-on-error", step(PULL_NAME, docker))
-        self.assertNotIn("paths", data["on"]["push"])
-        self.assertNotIn("paths", data["on"]["pull_request"])
+        # A workflow skipped by a path filter never reports its required checks, which blocks the
+        # pull request; a job skipped by its own `if` reports `skipped`, which satisfies them.
+        for filtered in [data, compatibility]:
+            for event in ["push", "pull_request"]:
+                self.assertNotIn("paths", filtered["on"][event])
+                self.assertNotIn("paths-ignore", filtered["on"][event])
+
+    def test_documentation_only_classifier_jobs_are_identical_and_fail_safe(self):
+        data = workflow()
+        job = data["jobs"]["changes"]
+        # Job outputs do not cross workflows, so each workflow carries its own copy.
+        self.assertEqual(job, workflow(COMPATIBILITY_WORKFLOW)["jobs"]["changes"])
+        self.assertEqual({"name", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"}, set(job))
+        self.assertEqual("ubuntu-latest", job["runs-on"])
+        self.assertLessEqual(job["timeout-minutes"], 10)
+        self.assertEqual({"contents": "read"}, job["permissions"])
+        self.assertEqual({"docs_only": "${{ steps.classify.outputs.docs_only }}"}, job["outputs"])
+        checkout, classify = job["steps"]
+        self.assertRegex(checkout["uses"], r"\Aactions/checkout@[0-9a-f]{40}\Z")
+        # Depth 2 fetches both parents of the merge commit.
+        self.assertEqual({"fetch-depth": 2, "persist-credentials": False}, checkout["with"])
+        self.assertEqual("classify", classify["id"])
+        self.assertEqual("python3 -B scripts/ci/classify_changes.py", classify["run"])
+        for current in job["steps"]:
+            # A failed step leaves the output empty, which skips no job under this rule.
+            self.assertIs(True, current["continue-on-error"])
+            self.assertNotIn("if", current)
+        self.assertIn("python -B -m unittest discover -s scripts/ci -p test_classify_changes.py -v",
+                      [s.get("run") for s in data["jobs"]["workflow-contract"]["steps"]])
+
+    def test_tls_gate_is_skipped_only_for_documentation_and_otherwise_requires_success(self):
+        gate = workflow()["jobs"]["tls-transport-gate"]
+        self.assertEqual(["changes", "tls-transport"], gate["needs"])
+        self.assertEqual("${{ always() && " + NOT_DOCS_ONLY + " }}", gate["if"])
+        self.assertNotIn("continue-on-error", gate)
+        (only,) = gate["steps"]
+        self.assertEqual({"TRANSPORT_RESULT": "${{ needs.tls-transport.result }}"}, only["env"])
+        self.assertNotIn("if", only)
+        self.assertNotIn("continue-on-error", only)
+        for result, expected in [("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1), ("", 1)]:
+            with self.subTest(result=result):
+                completed = subprocess.run([BASH, "--noprofile", "--norc", "-e", "-c", only["run"]],
+                                           env=dict(os.environ, TRANSPORT_RESULT=result),
+                                           capture_output=True, timeout=10)
+                self.assertEqual(expected, completed.returncode)
 
     def test_all_solution_test_lanes_bound_cross_project_contention(self):
         compatibility = ROOT / ".github/workflows/dotnet-compatibility.yml"

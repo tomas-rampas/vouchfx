@@ -1,10 +1,12 @@
-# The source targets net10.0, the published provider SDK libraries included from 1.5.0
-# (providers built for net8.0 against earlier packages still load in the net10.0
-# host). The lanes below build the example provider with
-# -p:VouchfxProviderContractTargetFramework=net8.0 and load that net8.0 output, so
-# a provider built for net8.0 is proved to load in the net10.0 host and after
-# roll-forward. tests/Vouchfx.Cli.Tests/Vouchfx.Cli.Tests.csproj (line 18) adds the
-# published JsonRpc lib/net8.0 DLL. The
+# The source targets net10.0, the published provider SDK libraries included from 1.5.0.
+# The lanes below build the example provider from current source with
+# -p:VouchfxProviderContractTargetFramework=net8.0 and load that net8.0 output, so a
+# net8.0 build against the current contract is proved to load in the net10.0 host and
+# after roll-forward. This says nothing about providers built against earlier SDK
+# packages: a net8.0 target does not itself stop a provider loading, but a provider
+# with a binder built against Vouchfx.Sdk 1.4.0 or earlier (or 1.5.0-rc.1) references
+# YamlDotNet 16 and is refused by engine 1.5.0; it must be rebuilt against
+# Vouchfx.Sdk 1.5.0. The
 # .NET 10 lane installs ONE SDK major into an isolated directory and removes every
 # other shared framework, so no preinstalled runtime can satisfy a build, test host
 # or the packed tool. .NET 8 and .NET 9 cannot run net10.0 code, so that lane holds
@@ -19,8 +21,11 @@
 # that SDK needs the .NET 10 runtime.
 #
 # Layout: the Docker-free compatibility lane and the roll-forward lane run on
-# every pull request to `main`, every push to `main`, daily and on manual
-# dispatch. This workflow holds no Docker, memory or TLS lane: build.yml runs
+# every pull request to `main` that is not documentation-only, every push to
+# `main`, daily and on manual dispatch. The `changes` job classifies the pull
+# request with the rule build.yml uses (scripts/ci/classify_changes.py; build.yml's
+# header explains it), and any failure to classify runs both lanes.
+# This workflow holds no Docker, memory or TLS lane: build.yml runs
 # the Docker suites (daily and on dispatch), the provider-closure memory gate and
 # the reusable TLS acceptance on the same .NET 10 runtime, so repeating them here
 # would only double the hosted minutes. This workflow exercises the source and
@@ -52,8 +57,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Keep this job identical to the one in build.yml: job outputs do not cross
+  # workflows. A failed step leaves `docs_only` empty, and the lanes compare with
+  # `!= 'true'`, so an empty output runs them.
+  changes:
+    name: Classify the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD is the merge commit of the pull request; depth 2 adds both its parents.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether only documentation changed
+        id: classify
+        continue-on-error: true
+        run: python3 -B scripts/ci/classify_changes.py
+
   compatibility:
     name: .NET ${{ matrix.dotnet }} compatibility
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -202,6 +234,8 @@ jobs:
   # framework-dependent tool can start only by rolling forward.
   roll-forward:
     name: .NET ${{ matrix.dotnet }} roll-forward
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

@@ -687,7 +687,7 @@ public sealed class EnvironmentSchemaTests
     /// <remarks>
     /// Corrected rationale (feat/close-remaining-surfaces, Part B): the
     /// original comment claimed "ParseEnvMap requires a non-null scalar" and
-    /// "throws" on '~' — false. With the pinned YamlDotNet 16.3.0
+    /// "throws" on '~' — false. With the pinned YamlDotNet 18.1.2
     /// representation model, a YAML '~' scalar is read back as the LITERAL,
     /// ONE-CHARACTER TEXT '~', not as a null value (verified directly against
     /// <c>YamlScalarNode.Value</c>), so <c>ParseEnvMap</c> does NOT throw —
@@ -1458,7 +1458,7 @@ public sealed class EnvironmentSchemaTests
     /// explicit-null-named topic entry "exactly as it does an absent 'name'"
     /// — false, and a DIFFERENT defect from the genuinely-true absent-name
     /// case <see cref="Topics_ItemMissingName_IsRejected"/> closes. With the
-    /// pinned YamlDotNet 16.3.0 representation model, a YAML '~' scalar is
+    /// pinned YamlDotNet 18.1.2 representation model, a YAML '~' scalar is
     /// read back as the LITERAL, ONE-CHARACTER TEXT '~', not as a null value
     /// (verified directly against <c>YamlScalarNode.Value</c>) — so
     /// <c>ParseAsbTopics</c>' pattern <c>YamlScalarNode { Value: { } name }</c>

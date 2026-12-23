@@ -20,7 +20,7 @@ provider directory loading before registry freeze, alongside bundled project ref
 Provider code executes in the default assembly context without sandboxing. You add a project, reference `Vouchfx.Sdk`,
 implement the contract interfaces, and mark your provider class `[StepProvider]`. Target
 `net10.0`, the contract target framework from 1.5.0: `vouchfx providers install` selects
-`net10.0` assets and falls back to `net8.0` ones, and a provider built for `net8.0` against an earlier SDK package still loads into the current .NET 10 CLI. The
+`net10.0` assets and falls back to `net8.0` ones. A `net8.0` target does not by itself stop a provider loading in the current .NET 10 CLI, but a provider built against `Vouchfx.Sdk` 1.4.0 or earlier references YamlDotNet 16 and is refused by engine 1.5.0; rebuild it against `Vouchfx.Sdk` 1.5.0. The
 engine's reflective `StepKindRegistry` (frozen at startup) discovers it.
 
 The contract surface exposed by this package:
@@ -103,7 +103,7 @@ the runtime APIs actually used, rather than automatically requiring the SDK's re
 
 ## Status
 
-Stable `Vouchfx.Sdk` packages are available on NuGet.org. To use the `1.0.0` provider-contract baseline, install with `dotnet add package Vouchfx.Sdk --version 1.0.0`. The frozen v1 interfaces are stable for the whole `v1.x` series.
+Stable `Vouchfx.Sdk` packages are available on NuGet.org. To use the `1.0.0` provider-contract baseline, install with `dotnet add package Vouchfx.Sdk --version 1.0.0`. A provider built against `Vouchfx.Sdk` 1.0.0 loads on engines 1.2.0 to 1.4.0 that support its target framework; engine 1.5.0 needs a provider built against `Vouchfx.Sdk` 1.5.0. The frozen v1 interfaces are stable for the whole `v1.x` series.
 
 ## Contributing a provider
 

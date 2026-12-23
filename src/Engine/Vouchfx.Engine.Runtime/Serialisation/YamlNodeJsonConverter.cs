@@ -149,7 +149,7 @@ internal sealed class YamlNodeJsonConverter : JsonConverter<YamlNode>
                 break;
 
             default:
-                // Defensive: no other concrete YamlNode subtypes exist in YamlDotNet 16,
+                // Defensive: no other node type is expected here (an alias node is resolved during the load),
                 // but guard against future additions rather than throwing.
                 writer.WriteNullValue();
                 break;

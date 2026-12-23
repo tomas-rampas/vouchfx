@@ -8,7 +8,7 @@ vouchfx providers emit source fragments that the engine compiles into the suite.
 
 ### Getting Started
 
-**Install the Provider SDK.** Reference the [`Vouchfx.Sdk`](https://www.nuget.org/packages/Vouchfx.Sdk) NuGet package in a class library that targets `net10.0`, the contract target framework from 1.5.0 (`vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones, and a provider built for `net8.0` against an earlier SDK package still loads into the .NET 10 CLI). This package is the frozen v1 contract — all interfaces and types you need to implement. Stable SDK packages are published on NuGet.org; the snippets below use the `1.0.0` provider-contract baseline.
+**Install the Provider SDK.** Reference the [`Vouchfx.Sdk`](https://www.nuget.org/packages/Vouchfx.Sdk) NuGet package in a class library that targets `net10.0`, the contract target framework from 1.5.0 (`vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones). A `net8.0` target does not by itself stop a provider loading in the .NET 10 CLI, but a provider built against `Vouchfx.Sdk` 1.4.0 or earlier references YamlDotNet 16 and is refused by engine 1.5.0; rebuild it against `Vouchfx.Sdk` 1.5.0. This package is the frozen v1 contract — all interfaces and types you need to implement. Stable SDK packages are published on NuGet.org; the snippets below use the `1.0.0` provider-contract baseline. A provider built against `Vouchfx.Sdk` 1.0.0 loads on engines 1.2.0 to 1.4.0 that support its target framework; engine 1.5.0 needs a provider built against `Vouchfx.Sdk` 1.5.0.
 
 ```xml
 <PackageReference Include="Vouchfx.Sdk" Version="1.0.0" />
@@ -147,6 +147,8 @@ Reference the `Vouchfx.Sdk` NuGet package plus `Vouchfx.Sdk.Testing` in your tes
 <PackageReference Include="Vouchfx.Sdk.Testing" Version="1.0.0" />
 ```
 
+A provider built against `Vouchfx.Sdk` 1.0.0 loads on engines 1.2.0 to 1.4.0 that support its target framework; engine 1.5.0 needs a provider built against `Vouchfx.Sdk` 1.5.0.
+
 You can then exercise your provider's `Bind`, `Validate`, and `Emit` stages directly using the public `Vouchfx.Sdk.Testing.Contexts` implementations:
 
 ```csharp
@@ -262,6 +264,8 @@ If you want to contribute to the vouchfx engine itself (rather than writing a pr
 
 The Docker integration suites no longer run on pull requests or pushes; they run daily on `main` and on manual dispatch, and the release workflow runs them as a gate on every release run. If your change touches orchestration, topology or the engine, run them on your branch before merging. [This repository's own CI layout](docs/ci-integration.md#this-repositorys-own-ci-layout) explains how.
 
+A pull request that changes only documentation skips the blocking .NET build, test, memory-leak and TLS jobs, the .NET compatibility lanes and the dependency vulnerability scan; the documentation gate, the workflow contract, the site tools tests and the advisory forward analyser build still run. A few documentation files, `CHANGELOG.md` and `mkdocs.yml` among them, still trigger a full run because .NET tests read them. The [same section](docs/ci-integration.md#this-repositorys-own-ci-layout) lists what counts as documentation.
+
 All contributions must honour the hard invariants in [`CLAUDE.md`](CLAUDE.md). Documentation prose is British English.
 
 ### The emitted-code baseline
@@ -291,6 +295,23 @@ VOUCHFX_REGEN_EMITTED_CODE=1 dotnet test tests/Vouchfx.Engine.Runtime.Tests \
 then review the golden diff and commit it with the change that caused it. Regeneration is refused when `CI` or `GITHUB_ACTIONS` is set, like the other golden gates. The gate runs a suite's `<name>.setup.(sh|ps1)` script first when it has one, as `ExamplesCompileTests` does, so the files that suite declares exist.
 
 Fixed diagnostic formatting, Core provider diff separators and public schema descriptions use ASCII. Diff tables use `|`, `-` and `+`; a literal pipe in a cell is shown as `\u007c`. Preserve Unicode in authored or observed values. Generated CSX comments and frozen SDK `Source` constants retain their existing bytes.
+
+## Handling a security advisory and stale pull requests
+
+A new advisory for a pinned package makes NuGet audit fail the restore on `main` and on every open pull request at once. For maintainers:
+
+1. **Fix `main` first.** When NuGet audit fails the restore on `main`, merge the package update there before you work on any other pull request. No other branch can pass until it contains that fix.
+2. **Then update every open pull request**, in this order: security fixes first, then pull requests whose only problem is being behind `main`, then the rest; oldest first within each group. Rebase a branch, do not merge `main` into it. For a Dependabot pull request, comment `@dependabot rebase` and do not push to its branch. Once anyone else has pushed to a Dependabot branch, Dependabot refuses to rebase it. Then either comment `@dependabot recreate`, which discards those edits, or rebase the branch by hand.
+3. **Replace a partial security update of a lockstep package.** Some packages are pinned together at one version, such as the `Aspire.*` packages. A Dependabot security update that moves only some of them is superseded by a manual update of the full set. Do not merge it or patch it in place; close it with a link to the full update.
+4. **Read the stale pull request alert.** `stale-pr-alert.yml` keeps one open issue, labelled `stale-pr-alert`. It lists each open, non-draft pull request that targets `main` and has been stuck for more than 3 days. Pull requests with another base are not listed. `failing: <check names>` means that those required checks need a fix. The age of such an entry counts from the newest result on the current head, so a re-run or a rebase restarts it. `behind` means that the branch needs a rebase, often because the automatic one met a conflict. A `behind` entry can also be one whose required check failed less than 3 days ago, so look at its checks. The issue closes when the list is empty.
+
+   After each push to `main`, `pr-auto-update.yml` rebases up to 10 pull requests that are behind, have a required check result and no failing one. It asks Dependabot to rebase its own. It does not touch drafts, forks or pull requests that target another branch. It does not resolve conflicts and never merges a pull request. GitHub refuses a rebase that would rewrite a workflow file, because the token has no `workflows` permission. Rebase such a pull request by hand and do not add that permission. A rebased pull request with auto-merge enabled then merges by itself once its checks pass. The rebase is a force-push, so a contributor's next local `git push` is rejected until they fetch. Mark a pull request as a draft to opt it out. Each merge restarts CI on every pull request that the run updates.
+
+Before the first scheduled run of the alert, create its label with `gh label create stale-pr-alert`. Creating an issue with a missing label can fail.
+
+The auto-update workflow reads a fine-grained personal access token from `PR_AUTOUPDATE_TOKEN`, a secret of the `pr-auto-update` environment; without it the workflow does nothing and succeeds. A maintainer creates that environment with a deployment branch policy that allows only `main` and with no required reviewers. Store the token as a secret of that environment, never as a repository secret, which any branch of this repository could read. If the environment does not exist yet, GitHub creates an unprotected one on the first run. The secret is absent there, so the workflow does nothing and succeeds. Set the branch policy first, even if the environment already exists, and store the token only after that. `gh api repos/tomas-rampas/vouchfx/environments/pr-auto-update --jq .deployment_branch_policy` must not print `null`.
+
+Limit the token to this repository only, with the repository permissions `contents: write` and `pull-requests: write` and nothing else (GitHub adds read access to metadata itself), and give it an expiry date. The token acts as its owner, including any ruleset bypass the owner has. After you create it, start the workflow by hand while a pull request that is not a draft and not Dependabot's is behind with passing checks, and look for the line `PR #<number>: rebased` in the log. A token that cannot read check results or cannot write fails the run. If the read is refused, do not widen the token. To rotate it, create a new token with the same scope before the old one expires, replace the environment secret, start the workflow by hand to check it, then revoke the old token. Revoke and replace it at once if it may have leaked.
 
 ## Licence
 
