@@ -1,22 +1,54 @@
 # .github/workflows/build.yml — vouchfx CI pipeline
 #
+# Documentation-only pull requests
+# --------------------------------
+#  When every file a pull request changes is a documentation input, the blocking
+#  .NET jobs (`build`, `windows-unit`, `memory-leak`, `tls-transport` and its gate)
+#  are skipped by a job-level `if`.  GitHub reports such a job as `skipped`, which
+#  satisfies a required check.  Do not use a workflow-level `paths` or
+#  `paths-ignore` filter instead: a filtered workflow never reports its required
+#  checks, so the pull request could not be merged.
+#
+#  On every other event, and when the classifier gives no answer, this rule skips
+#  no job; each job's own conditions still apply (the Docker lane runs only daily
+#  and on dispatch).  If the `changes` job itself fails, the jobs that carry
+#  `!cancelled()` or `always()` are still evaluated, but `integration`,
+#  `vuln-scan` and `coverage-badge` are skipped, because their implicit success()
+#  covers the whole `needs` chain.
+#
+#  scripts/ci/classify_changes.py holds the rule.  Two decisions in it:
+#   * README.md IS a documentation input: no .NET test reads the repository's own
+#     copy, and the packages carry their own READMEs from under src/.  The Python
+#     tests that read it run in `workflow-contract`, which is never skipped.
+#   * CHANGELOG.md is NOT: HostProviderAdmissionTests compares its newest version
+#     heading with the engine version, so skipping the tests could merge a change
+#     that turns main red.  mkdocs.yml, docs/telemetry.md and
+#     docs/language-reference.md are excluded for the same reason.
+#
 # Jobs
 # ----
+#  changes      Classifies the changed files for the rule above.  Its steps never
+#               fail the job; without an answer, this rule skips no job.
+#
 #  build        Blocking gate: restore → build (0-warning) → format → unit tests.
 #               Docker-dependent Aspire integration tests are EXCLUDED via the
 #               `requires!=docker` trait filter; they run in the `integration`
 #               job.
 #
+#               Skipped on a documentation-only pull request.
+#
 #  windows-unit Blocking Windows gate: restore → build (0-warning) → unit tests.
 #               Uses the same `requires!=docker` filter; Docker stays on Linux.
 #               Uploads per-project TRX results even when a step fails.
+#               Skipped on a documentation-only pull request.
 #
 #  memory-leak  BLOCKING permanent gate: runs the 5,000-iteration
 #               provider-closure memory-leak harness over the full Core-provider
 #               client closure (Npgsql, Confluent.Kafka, MongoDB.Driver,
 #               StackExchange.Redis, HttpClient).  Docker-independent — the
 #               closure script touches client types in-memory only, never
-#               connects.  Runs on every pull request and push, and also on the daily
+#               connects.  Runs on every push and on every pull request that is not
+#               documentation-only, and also on the daily
 #               06:17 UTC schedule to catch regressions introduced by dependency
 #               upgrades between pushes.
 #               Exit non-zero iff NetDelta > threshold-bytes (2 MB) or context
@@ -42,6 +74,7 @@
 #  tls-transport / tls-transport-gate
 #               Blocking: the reusable TLS transport acceptance workflow on
 #               Windows and Linux; the gate job requires both hosted platforms.
+#               Both are skipped on a documentation-only pull request.
 #
 #  workflow-contract Blocking workflow lint and actual Docker pre-pull regressions.
 #               Uses fixture commands only; it never pulls or starts containers.
@@ -59,7 +92,8 @@
 #               and a newer major on the image cannot be selected instead.
 #
 #  vuln-scan    ADVISORY, NON-BLOCKING dependency-vulnerability scan
-#               (continue-on-error: true).  Surfaces known-vulnerable
+#               (continue-on-error: true).  Needs `build`, so it is skipped with
+#               it on a documentation-only pull request.  Surfaces known-vulnerable
 #               transitive packages via `dotnet list package --vulnerable
 #               --include-transitive` for the solution and for each project
 #               outside it (the worked example and the isolated TLS acceptance
@@ -120,8 +154,35 @@ env:
 
 # ── Blocking gate ─────────────────────────────────────────────────────────────
 jobs:
+  # Keep this job identical to the one in dotnet-compatibility.yml: job outputs do
+  # not cross workflows.  A failed step leaves `docs_only` empty, and the jobs below
+  # compare with `!= 'true'`, so an empty output runs them.
+  changes:
+    name: Classify the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD is the merge commit of the pull request; depth 2 adds both its parents.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether only documentation changed
+        id: classify
+        continue-on-error: true
+        run: python3 -B scripts/ci/classify_changes.py
+
   tls-transport:
     name: TLS transport
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     uses: ./.github/workflows/tls-transport-acceptance.yml
     with:
       reviewed_sha: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -129,8 +190,10 @@ jobs:
   tls-transport-gate:
     name: TLS transport acceptance (Windows and Linux)
     runs-on: ubuntu-latest
-    needs: tls-transport
-    if: always()
+    needs: [changes, tls-transport]
+    # Skipped only for a documentation-only pull request.  A transport job that was
+    # skipped for any other reason, failed or was cancelled still turns this red.
+    if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
     steps:
       - name: Require both hosted platforms
         env:
@@ -178,6 +241,9 @@ jobs:
       - name: Exercise DCP capture artefact contracts
         run: python -B -m unittest discover -s scripts/ci -p test_dcp_capture_artifacts.py -v
 
+      - name: Check which pull requests may skip the .NET jobs
+        run: python -B -m unittest discover -s scripts/ci -p test_classify_changes.py -v
+
       - name: Check scheduled-run alert logic and workflow security contract
         run: python -B -m unittest discover -s scripts/ci -p test_scheduled_run_alerts.py -v
         
@@ -187,6 +253,8 @@ jobs:
   build:
     name: Build & unit tests
     runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     # The job is green in about 15 minutes. Two earlier failures were the hosted runner
     # losing communication mid-test, which leaves no log.
     # This bound ends a stuck job sooner; it does not preserve the log once the runner is
@@ -389,6 +457,8 @@ jobs:
   windows-unit:
     name: Windows build & unit tests
     runs-on: windows-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     defaults:
       run:
         shell: pwsh
@@ -448,6 +518,10 @@ jobs:
     name: Memory-leak regression gate (provider closure)
     runs-on: ubuntu-latest
     needs: build
+    # Follows `build` alone.  Without a status function the implicit success() covers
+    # the whole `needs` chain, so a failed `changes` job would skip this required
+    # check, and a skipped check counts as satisfied.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
 
     steps:
       - name: Checkout
@@ -503,15 +577,15 @@ jobs:
   # A job that calls a reusable workflow reports as "<caller> / <called job>", and a
   # skipped caller reports under its own name only, so this job carries the required
   # name.  It is skipped exactly when the lane is skipped (pull requests, pushes, and
-  # a scheduled or dispatched run whose `build` job failed), which is the conclusion
-  # the check had before the lane moved into its own workflow.  Whenever the lane
-  # did start, it passes only if the lane succeeded: a failed or cancelled lane
-  # fails the check.  A cancelled run is different: a lane that was still waiting
-  # for `build` when the run was cancelled is reported as cancelled, not skipped,
-  # even where its `if:` would have been false.  So on a cancelled run, including a
-  # superseded pull-request or push run, the check reports failure where it used to
-  # report cancelled, like the TLS gate; the step's error message says which result
-  # it saw.
+  # a scheduled or dispatched run whose `changes` or `build` job failed), which is
+  # the conclusion the check had before the lane moved into its own workflow.
+  # Whenever the lane did start, it passes only if the lane succeeded: a failed or
+  # cancelled lane fails the check.  A cancelled run is different: a lane that was
+  # still waiting for `build` when the run was cancelled is reported as cancelled,
+  # not skipped, even where its `if:` would have been false.  So on a cancelled run,
+  # including a superseded pull-request or push run, the check reports failure where
+  # it used to report cancelled, like the TLS gate; the step's error message says
+  # which result it saw.
   integration-gate:
     name: Integration tests — Docker / Aspire
     runs-on: ubuntu-latest
