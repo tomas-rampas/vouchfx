@@ -13,21 +13,22 @@ branch is unchanged and stale_pr_alert.py reports it once it has been behind for
 enough. At most MAX_UPDATES pull requests are updated in one run, lowest number first; an
 attempt counts unless GitHub explicitly refused it.
 
-A write that GitHub rejects because of the token or a rate limit (HTTP 401, 403 or 429, or a
-FORBIDDEN or RATE_LIMITED error) stops the run. The exception is the FORBIDDEN refusal of a
-rebase that would rewrite a workflow file: that is one pull request's refusal, and the run
-goes on. A pull request that cannot be read is logged and passed over. A stopped run and an
-unreadable pull request both make the run fail.
+A write that GitHub rejects because of the token or a rate limit stops the run: HTTP 401, 403
+or 429, or a GraphQL error that is FORBIDDEN, is typed RATE_LIMIT or RATE_LIMITED, or says
+"rate limit" in its message. The exception is the FORBIDDEN refusal of a rebase that would
+rewrite a workflow file: that is one pull request's refusal, and the run goes on. A pull
+request that cannot be read is logged and passed over. A stopped run and an unreadable pull
+request both make the run fail.
 
 A head with no required check result may be waiting for a writer to approve its workflows.
 A push made with the personal access token would start them without that approval.
 
 PR_AUTOUPDATE_TOKEN is a fine-grained personal access token, used only for the two writes: a
 push made with the workflow's own token would start no CI run. Every read uses the workflow's
-own token (GH_TOKEN), because the personal token cannot read check runs. Each token is sent
-only in the Authorization header, only to api.github.com, and redirects are refused so that
-it cannot follow one. Without the personal token the script does nothing and succeeds. No
-pull request code is checked out or executed.
+own token (GH_TOKEN), because the personal token may be refused when reading check runs.
+Each token is sent only in the Authorization header, only to api.github.com, and redirects
+are refused so that it cannot follow one. Without the personal token the script does nothing
+and succeeds. No pull request code is checked out or executed.
 """
 
 import http.client
@@ -56,6 +57,9 @@ DEPENDABOT_COMMENT = "@dependabot rebase"
 # Dependabot obeys only people who can write to the repository, so only their comment counts.
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 WORKFLOW_REFUSAL = re.compile(r"refusing to allow .* to create or update workflow", re.I)
+# GitHub documents that a secondary rate limit can arrive as HTTP 200, and names no type for it.
+RATE_LIMIT_TYPES = ("RATE_LIMIT", "RATE_LIMITED")
+RATE_LIMIT_MESSAGE = re.compile(r"rate limit", re.I)
 
 UPDATE_MUTATION = """
 mutation($id: ID!, $head: GitObjectID!) {
@@ -90,8 +94,9 @@ class ApiError(SystemExit):
     """A failed API call. A SystemExit, so an uncaught one fails the job.
 
     `refused` means that GitHub answered and said no, so a write did not happen. `denied`
-    means that it said no to the token. The message can quote GitHub: it is kept on one
-    line, without the runner's `##[` command prefix.
+    means that it rejected the token or reported a rate limit, so further writes are
+    pointless. The message can quote GitHub: it is kept on one line, without the runner's
+    `##[` command prefix.
     """
 
     def __init__(self, message, refused=False, denied=False):
@@ -153,7 +158,8 @@ class Api:
             # GitHub also answers FORBIDDEN for one pull request whose rebase would rewrite a
             # workflow file, which this token may not do. That is not a refused token.
             types = [e.get("type") for e in errors]
-            denied = any(e.get("type") == "RATE_LIMITED"
+            denied = any(e.get("type") in RATE_LIMIT_TYPES
+                         or RATE_LIMIT_MESSAGE.search(str(e.get("message")))
                          or (e.get("type") == "FORBIDDEN"
                              and not WORKFLOW_REFUSAL.search(str(e.get("message")))) for e in errors)
             raise ApiError("GraphQL: " + "; ".join(str(e.get("message")) for e in errors),

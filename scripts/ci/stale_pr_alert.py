@@ -222,8 +222,8 @@ def behind_since(client, head):
     """Committer date of the oldest `main` commit the head lacks, or None when up to date.
 
     This takes the committer date to be when `main` got the commit, which holds because
-    `main` accepts only squash and rebase merges. A merge commit on `main` would bring in
-    older commits and make the age too old.
+    `required_linear_history` keeps merge commits out of `main`. An admin bypass or a direct
+    update of `main` can make the age too old.
     """
     if not behind_by(client, head):
         return None

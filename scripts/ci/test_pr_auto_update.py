@@ -23,6 +23,10 @@ TOKEN = "github_pat_EXAMPLE123"
 READ_TOKEN = "ghs_123_eyJh.eyJp-c3_M.c2ln"      # the shape of the workflow's own token
 GREEN = [check_run(conclusion="SUCCESS")]
 DEPENDABOT = ("Bot", "dependabot")
+# What GitHub sends, with HTTP 200, for an exhausted limit and for a secondary one.
+PRIMARY_RATE_LIMIT = {"type": "RATE_LIMIT", "code": "graphql_rate_limit",
+                      "message": "API rate limit already exceeded for user ID 1."}
+SECONDARY_RATE_LIMIT_MESSAGE = "You have exceeded a secondary rate limit"
 
 
 class FakeApi(pau.Api):
@@ -148,8 +152,11 @@ class RunTests(unittest.TestCase):
     def test_a_refused_token_stops_the_run_and_fails_it(self):
         forbidden = {"data": None, "errors": [{"type": "FORBIDDEN", "message": "no access"}]}
         http_403 = pau.ApiError("POST graphql failed: HTTP 403", refused=True, denied=True)
-        limited = {"data": None, "errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}
-        for failure in (forbidden, http_403, limited):
+        limited = {"errors": [PRIMARY_RATE_LIMIT]}
+        other_spelling = {"data": None, "errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}
+        type_alone = {"data": None, "errors": [{"type": "RATE_LIMIT", "message": "slow down"}]}
+        secondary = {"data": None, "errors": [{"message": SECONDARY_RATE_LIMIT_MESSAGE}]}
+        for failure in (forbidden, http_403, limited, other_spelling, type_alone, secondary):
             api = FakeApi([pull(n, GREEN, behind_days=[1]) for n in (7, 8)])
             api.failures[7] = failure
             with mock.patch("sys.stdout", io.StringIO()) as output:
@@ -270,6 +277,19 @@ class TokenTests(unittest.TestCase):
             code, output, calls = self.main(token)
             self.assertEqual((0, 0), (code, calls), repr(token))
             self.assertTrue(output.startswith("::notice::"), output)
+
+    def test_main_without_the_workflow_token_fails_before_any_request(self):
+        env = {"GITHUB_REPOSITORY": REPO, pau.TOKEN_VARIABLE: TOKEN}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("sys.stdout", io.StringIO()) as output, \
+                mock.patch.object(pau.time, "sleep"), \
+                mock.patch.object(pau.urllib.request.OpenerDirector, "open",
+                                  side_effect=OSError) as calls, \
+                self.assertRaises(SystemExit) as caught:
+            pau.main()
+        self.assertEqual(0, calls.call_count)
+        self.assertIn("GH_TOKEN", str(caught.exception))
+        self.assertNotIn(TOKEN, str(caught.exception) + output.getvalue())
 
     def test_a_malformed_token_is_refused_without_being_shown(self):
         with self.assertRaises(SystemExit) as caught:
@@ -393,12 +413,23 @@ class HttpTests(unittest.TestCase):
             self.api.rebase("PR_7", head_of(7))
         self.assertEqual(3, len(self.requests))
 
+    def test_a_repeated_read_still_uses_the_workflow_token(self):
+        self.replies[f"/repos/{REPO}/x"] = (502, "")
+        with self.assertRaises(pau.ApiError):
+            self.api.get("x")
+        self.assertEqual([f"Bearer {READ_TOKEN}"] * 2, [sent for _, _, sent, _ in self.requests])
+
     def test_only_a_4xx_or_typed_graphql_errors_count_as_a_refusal(self):
         typed, untyped = '{"type": "UNPROCESSABLE", "message": "conflict"}', '{"message": "oops"}'
         for reply, refused, denied in (
                 ((401, ""), True, True), ((403, ""), True, True), ((422, ""), True, False),
                 ((429, ""), True, True),
+                ((200, json.dumps({"errors": [PRIMARY_RATE_LIMIT]})), True, True),
+                ((200, '{"errors": [{"type": "RATE_LIMIT", "message": "slow down"}]}'), True, True),
                 ((200, '{"errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}'), True, True),
+                # Untyped, so not a named refusal, but it still stops the run.
+                ((200, json.dumps({"errors": [{"message": SECONDARY_RATE_LIMIT_MESSAGE}]})), False, True),
+                ((200, '{"errors": [{"message": "API Rate Limit exceeded"}]}'), False, True),
                 ((502, ""), False, False), ((200, "not json"), False, False),
                 ((200, f'{{"errors": [{typed}]}}'), True, False),
                 ((200, f'{{"errors": [{untyped}]}}'), False, False),
