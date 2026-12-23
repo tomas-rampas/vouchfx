@@ -573,6 +573,9 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
                             WaitBehavior.StopOnResourceUnavailable,
                             gateCts.Token)
                         .ConfigureAwait(false);
+
+                    topology.StartupReadiness.ReportGatePassed(
+                        resourceName, mapped.DependencyNamesByHealthGate);
                 }
                 catch (OrchestrationException)
                 {
@@ -602,6 +605,7 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
                     if (!cancellationToken.IsCancellationRequested)
                     {
                         await topology.FlushDiagnosticsAsync(ex).ConfigureAwait(false);
+                        topology.AttachLastHealthCheckError(ex, resourceName);
                     }
 
                     // Classify the gate failure as an Environment error (§12.1).
@@ -616,6 +620,11 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
                     };
                 }
             }
+
+            // Every gate has passed. From here on a failed health check means that something which was
+            // ready has stopped being ready, not that it is still booting, so it is logged - during
+            // discovery, the probe and the seed too.
+            topology.StartupReadiness.MarkStartupCompleted();
 
             // ----------------------------------------------------------------
             // Step 4: Resolve endpoints and connection strings from the running topology.

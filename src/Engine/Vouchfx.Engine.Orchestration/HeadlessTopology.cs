@@ -17,8 +17,9 @@ namespace Vouchfx.Engine.Orchestration;
 /// <list type="bullet">
 ///   <item>The application is built with <c>DisableDashboard = true</c>; the dashboard requires
 ///   environment variables that are only injected by <c>aspire run</c>.</item>
-///   <item><c>Microsoft.Extensions.Diagnostics.HealthChecks</c> log entries below
-///   <see cref="LogLevel.Warning"/> are suppressed — they are cosmetic startup noise.</item>
+///   <item><c>Microsoft.Extensions.Diagnostics.HealthChecks</c> log entries are suppressed
+///   entirely until start-up completes, because a failed attempt then only means that a
+///   dependency is still booting. Afterwards <see cref="LogLevel.Warning"/> and above pass.</item>
 ///   <item>Resources are added via <c>AddContainer(name, image)</c> /
 ///   <c>AddProject(name, csprojPath)</c> string overloads only.
 ///   The generic <c>AddProject&lt;T&gt;()</c> variant is forbidden (compile-time coupling that
@@ -51,6 +52,7 @@ public sealed class HeadlessTopology : IAsyncDisposable
 {
     private readonly DistributedApplication _app;
     private readonly DcpFlightRecorder? _recorder;
+    private readonly StartupReadinessReporter _readiness;
 
     // #438: the ledger of host-filesystem directories a configureResources callback creates as
     // bind-mount sources for a container this instance started (today: EnvironmentMapper's
@@ -70,10 +72,13 @@ public sealed class HeadlessTopology : IAsyncDisposable
 
     private bool _disposed;
 
-    private HeadlessTopology(DistributedApplication app, DcpFlightRecorder? recorder)
+    private HeadlessTopology(
+        DistributedApplication app, DcpFlightRecorder? recorder, StartupReadinessReporter readiness)
     {
         _app = app;
         _recorder = recorder;
+        _readiness = readiness;
+        _readiness.BindLogger(app.Services.GetRequiredService<ILoggerFactory>());
 
         // #438: a mapped topology registers its temp-directory ledger in the builder's services
         // (EnvironmentMapper's Configure), so the topology that owns the app attaches it here,
@@ -219,7 +224,7 @@ public sealed class HeadlessTopology : IAsyncDisposable
         TempDirectoryLedger? tempDirectoriesToClean = null,
         TempDirectoryLedger? aspireStoreDirectories = null)
     {
-        var topology = new HeadlessTopology(app, recorder: null)
+        var topology = new HeadlessTopology(app, recorder: null, new StartupReadinessReporter())
         {
             _aspireStoreDirectories = aspireStoreDirectories,
         };
@@ -256,6 +261,12 @@ public sealed class HeadlessTopology : IAsyncDisposable
     /// </param>
     /// <param name="cancellationToken">Propagated to <see cref="DistributedApplication.StartAsync"/>.</param>
     /// <returns>A started <see cref="HeadlessTopology"/> that must be disposed when the test ends.</returns>
+    /// <remarks>
+    /// Health-check log entries stay hidden until start-up is reported complete, and this method
+    /// cannot report it: it returns before any health gate has been awaited.
+    /// <see cref="SuiteTopology"/> and <see cref="StubTopology"/> report it after their last gate.
+    /// Any other caller never does, so health-check errors stay hidden for that topology's lifetime.
+    /// </remarks>
     public static async Task<HeadlessTopology> StartAsync(
         string? appHostAssemblyName = null,
         Action<IDistributedApplicationBuilder>? configureResources = null,
@@ -295,8 +306,9 @@ public sealed class HeadlessTopology : IAsyncDisposable
         // fault it captures clears before anyone can switch a diagnostic on.
         var recorder = DcpFlightRecorder.CreateUnlessDisabled();
 
-        // Suppress HealthChecks log noise below Warning (§4 hard invariant), and Aspire's own
-        // BELOW-WARNING lifecycle banners on the Aspire.Hosting.DistributedApplication category.
+        // Hold back HealthChecks entries until start-up completes (§4 hard invariant; the rule
+        // lives in StartupReadinessReporter.Register), and suppress Aspire's own BELOW-WARNING
+        // lifecycle banners on the Aspire.Hosting.DistributedApplication category.
         //
         // Stated as a property, not as a roster, and the roster this comment used to carry is
         // exactly why: it enumerated the category's contents as "only the version banner,
@@ -305,7 +317,7 @@ public sealed class HeadlessTopology : IAsyncDisposable
         // category, measured off a live capture. An enumeration nothing checks is a claim of
         // completeness, and this one was already false when it was written.
         //
-        // The property the filter actually relies on: everything that category emits BELOW
+        // The property the banner filter actually relies on: everything that category emits BELOW
         // Warning is lifecycle chatter with no diagnostic value here, and one item of it is
         // lifecycle chatter — "Application host directory is: <path>" now names the
         // relocated installation for a packaged host; source/custom hosts keep Aspire's
@@ -322,14 +334,13 @@ public sealed class HeadlessTopology : IAsyncDisposable
         // recorder is a private, in-memory, bounded sink that no console reads. Its own rules are
         // PROVIDER-SCOPED, so the console keeps exactly today's levels — DcpFlightRecorder.Register
         // holds those three rules and why each one is there.
+        var readiness = new StartupReadinessReporter();
         builder.Services.AddLogging(lb =>
         {
+            readiness.Register(lb);
             lb.AddFilter(
-                    "Microsoft.Extensions.Diagnostics.HealthChecks",
-                    LogLevel.Warning)
-                .AddFilter(
-                    "Aspire.Hosting.DistributedApplication",
-                    LogLevel.Warning);
+                "Aspire.Hosting.DistributedApplication",
+                LogLevel.Warning);
 
             if (recorder is not null)
             {
@@ -445,7 +456,7 @@ public sealed class HeadlessTopology : IAsyncDisposable
         // golden evidence and then discard it on exactly the fault this exists to capture.
         // SuiteTopology and StubTopology own the far end of the window; a caller that uses
         // HeadlessTopology directly drops it at DisposeAsync.
-        return new HeadlessTopology(app, recorder)
+        return new HeadlessTopology(app, recorder, readiness)
         {
             _aspireStoreDirectories = aspireStoreDirectories,
         };
@@ -672,6 +683,36 @@ public sealed class HeadlessTopology : IAsyncDisposable
     /// as StartAsync returning — see StartAsync's own remarks. Idempotent.
     /// </remarks>
     internal void DropDiagnostics() => _recorder?.Dispose();
+
+    /// <summary>
+    /// What this start reports about readiness. The caller that awaits the health gates reports
+    /// each one that passes, and the end of start-up, through it.
+    /// </summary>
+    internal StartupReadinessReporter StartupReadiness => _readiness;
+
+    /// <summary>
+    /// Attaches the last health-check error of <paramref name="resourceName"/> to
+    /// <paramref name="failure"/>, so that <c>OrchestrationErrorClassifier.Classify</c> can add it
+    /// to the environment-error detail.
+    /// </summary>
+    /// <remarks>
+    /// Best effort and never throws: a snapshot that cannot be read must not replace the gate
+    /// failure the caller is already carrying.
+    /// </remarks>
+    internal void AttachLastHealthCheckError(Exception failure, string resourceName)
+    {
+        try
+        {
+            if (_app.ResourceNotifications.TryGetCurrentState(resourceName, out var current))
+            {
+                StartupReadinessReporter.AttachLastError(failure, current.Snapshot.HealthReports);
+            }
+        }
+        catch (Exception)
+        {
+            // See the remarks: the gate failure is the one worth reporting.
+        }
+    }
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => DisposeCoreAsync(TimeSpan.FromSeconds(15));

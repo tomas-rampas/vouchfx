@@ -345,13 +345,13 @@ Scenario 'getting-started-hello-world': PASS  (pass=1 fail=0 envError=0 inconclu
 
 The scenario's `total` is its wall-clock time from `scenario-started` to `scenario-completed`, which includes script compilation and the engine's in-scenario staging, so it is far larger than the single step's 19 ms; topology startup falls outside it.
 
-(Before the scenario line, you may see Aspire/topology startup messages such as "Distributed application started.")
+(Before the scenario line, you may see topology start-up messages. A suite that declares managed dependencies logs one entry for each once its health gates have passed, such as `Dependency 'orders-db' is ready.`; this example declares only a service, so it prints none. Failed health-check attempts are not printed while the topology is starting.)
 
 On an interactive terminal, the verdict is colour-coded and prefixed with a shape glyph: `[+]` for PASS, `[x]` for FAIL, `[!]` for ENV_ERROR, or `[?]` for INCONCLUSIVE. When output is piped (as in CI), glyphs and colours are omitted and you see plain text as shown above. Read the numeric process exit code immediately after the command: `$?` in Bash, or `$LASTEXITCODE` in PowerShell. PowerShell's `$?` is a Boolean success flag.
 
 **If something goes wrong:**
 
-- **ENV_ERROR — HealthGate timeout:** the `whoami` container failed to become healthy. Check that Docker is running and can pull `traefik/whoami`. Run `docker pull traefik/whoami:v1.11.0` to warm the cache. Note that a cold image pull can trip a shorter internal DCP per-resource startup window (120 seconds is our outer gate, but DCP has internal timeouts — so pre-pulling and warming images helps on first run).
+- **ENV_ERROR — HealthGate timeout:** the `whoami` container failed to become healthy. When a health check had reported an error, the message includes the most recent one after `last health-check error:`. Check that Docker is running and can pull `traefik/whoami`. Run `docker pull traefik/whoami:v1.11.0` to warm the cache. Note that a cold image pull can trip a shorter internal DCP per-resource startup window (120 seconds is our outer gate, but DCP has internal timeouts — so pre-pulling and warming images helps on first run).
 - **FAIL — assertion error:** a step assertion failed (e.g., the HTTP status was 500, not 200). You will see a diff of expected vs. actual beneath the step line. Verify the service is running and the path `/api` is correct.
 - **INCONCLUSIVE — timeout or unmet condition:** the step took longer than its timeout, or a capture expression did not match the response. Unlikely on localhost; more common with slow networks or overloaded machines.
 

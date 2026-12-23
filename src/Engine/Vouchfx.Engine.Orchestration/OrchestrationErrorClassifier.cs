@@ -370,8 +370,8 @@ public static class OrchestrationErrorClassifier
     }
 
     /// <summary>
-    /// Appends the #420 known-fault note and the DCP flight-recorder capture summary to
-    /// <paramref name="detail"/>, when either applies.
+    /// Appends the #420 known-fault note, the DCP flight-recorder capture summary and the last
+    /// health-check error to <paramref name="detail"/>, each when it applies.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -408,11 +408,19 @@ public static class OrchestrationErrorClassifier
     /// carrying neither is returned untouched, which is every classification this repository made
     /// before the recorder existed.
     /// </para>
+    /// <para>
+    /// <strong>The last health-check error follows the same pattern.</strong> The gate catches in
+    /// <c>SuiteTopology</c> and <c>StubTopology</c> attach it after their flush. It comes last, is
+    /// bounded by <see cref="StartupReadinessReporter.MaxLastErrorLength"/>, and is text from a
+    /// health check rather than engine-authored text, which is why it must never be read by
+    /// <see cref="ClassifyMessage"/>.
+    /// </para>
     /// </remarks>
     private static string Annotate(string detail, string message, Exception exception)
     {
         var annex = DcpCapture.BuildAnnex(
             message, exception, System.OperatingSystem.IsWindows());
-        return annex.Length == 0 ? detail : detail + " | " + annex;
+        var annotated = annex.Length == 0 ? detail : detail + " | " + annex;
+        return StartupReadinessReporter.AppendLastError(annotated, exception);
     }
 }
