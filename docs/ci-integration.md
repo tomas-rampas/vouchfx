@@ -715,6 +715,11 @@ Documentation inputs are everything under `docs/`, `site/` and `overrides/`,
 One such file is enough: a mixed pull request skips none of these jobs. Neither does a pull request
 whose changed files cannot be read, nor a push, the daily run or a manual dispatch.
 
+Each of the two workflows has its own `changes` job. If that job itself fails, the build, test,
+memory-leak, TLS and compatibility jobs still run. In `build.yml`, the Docker suite, the dependency
+vulnerability scan and the coverage badge don't: they're skipped for that run, even on the daily run
+or a manual dispatch.
+
 The Docker integration suite does not run on pull requests or pushes. Its steps live in the reusable
 workflow `.github/workflows/docker-integration.yml`, which the `integration` job in `build.yml` calls
 at the commit under test; the job's `if:` keeps it to the daily run on `main`, scheduled for
@@ -739,9 +744,9 @@ release run the job is expected to be shown as `Docker integration / Aspire topo
 Failures no longer depend on someone watching the Actions tab for those daily runs.
 `scheduled-run-alerts.yml` opens one issue per workflow, titled "Scheduled run alert", when a
 scheduled run of `CI` or `.NET compatibility` fails, is cancelled or times out. The issue lists the
-jobs that did not succeed and the jobs that were skipped (the Docker suite is skipped when the build
-job fails, so it gave no result that day; the lane and its gate are then both listed as skipped).
-Each further occurrence adds a comment, and a later scheduled run that succeeds and is the newest one
+jobs that did not succeed and the jobs that were skipped (the Docker suite is skipped when the
+`changes` or build job fails, so it gave no result that day; the lane and its gate are then both
+listed as skipped). Each further occurrence adds a comment, and a later scheduled run that succeeds and is the newest one
 closes the issue. A break within 30 days of a close reopens the same issue, so an open issue means
 the workflow is currently broken. The repository owner is added to the issue's assignees (whoever
 else is assigned stays) so that they are notified whatever their watch settings.
