@@ -246,6 +246,12 @@ jobs:
 
       - name: Check scheduled-run alert logic and workflow security contract
         run: python -B -m unittest discover -s scripts/ci -p test_scheduled_run_alerts.py -v
+
+      - name: Check stale pull request alert logic and workflow contract
+        run: python -B -m unittest discover -s scripts/ci -p test_stale_pr_alert.py -v
+
+      - name: Check pull request auto-update logic and token contract
+        run: python -B -m unittest discover -s scripts/ci -p test_pr_auto_update.py -v
         
       - name: Pin failure-diagnostics capture allowlist
         run: python -B -m unittest discover -s scripts/ci -p test_failure_diagnostics_capture.py -v

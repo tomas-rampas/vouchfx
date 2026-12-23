@@ -51,7 +51,7 @@
 # (GitHub documents scheduled-run notifications, but not a disable notice, so do not rely
 # on it alone), and docs/ci-integration.md and RELEASING.md, which tell maintainers to
 # check the Actions tab for disabled workflows before a release (RELEASING.md has a
-# checklist line). Re-enable all three workflows together.
+# checklist line). Re-enable every disabled workflow.
 #
 # Security: workflow_run workflows run from the default branch with a repository token
 # (and secrets) whatever the triggering run was. So no job here checks out or executes

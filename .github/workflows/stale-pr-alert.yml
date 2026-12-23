@@ -1,0 +1,44 @@
+# .github/workflows/stale-pr-alert.yml — one issue that lists the stuck pull requests
+#
+# Once a day this workflow lists every open, non-draft pull request to `main` that has had a
+# failing required check, or has been behind it, for more than 3 days. The list is the body of
+# one open issue labelled `stale-pr-alert`: created when the first pull request qualifies,
+# rewritten on each run and closed when none is left. CONTRIBUTING.md says how to act on it.
+#
+# Security: no pull request code is checked out or executed. The one checkout is the default
+# branch commit, without persisted credentials, and `issues` is the only write permission.
+# scripts/ci/stale_pr_alert.py holds the logic; scripts/ci/test_stale_pr_alert.py pins this
+# file's contract.
+name: Stale pull request alert
+
+on:
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read        # the checkout, and comparing each head with main
+  pull-requests: read   # list the open pull requests
+  checks: read          # results of the required checks (check runs)
+  statuses: read        # results of the required checks (commit statuses)
+  issues: write         # create, update, label and close the one alert issue
+
+concurrency:
+  group: stale-pr-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: List stale pull requests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create, update or close the alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B scripts/ci/stale_pr_alert.py
