@@ -9,7 +9,7 @@
 #
 # The TRUE reason (corrected — the original text here claimed ParseAsbTopics
 # "silently drops" this shape "exactly as it does an absent 'name'", which is
-# false): with the pinned YamlDotNet 16.3.0 representation model, a YAML '~'
+# false): with the pinned YamlDotNet 18.1.2 representation model, a YAML '~'
 # scalar is read back as the LITERAL, ONE-CHARACTER TEXT '~', not as a null
 # value. ParseAsbTopics' pattern 'YamlScalarNode { Value: { } name }' MATCHES
 # on '~' and KEEPS the topic, literally named '~' — never what an author

@@ -86,7 +86,7 @@
   <ItemGroup Label="JSON / Schema / YAML (§5.7)">
     <PackageVersion Include="JsonPath.Net" Version="3.2.1" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
-    <PackageVersion Include="YamlDotNet" Version="16.3.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <ItemGroup Label="Azure Service Bus emulator (mq-publish/expect.azureservicebus)">
     <!-- Azure.Messaging.ServiceBus: ServiceBusClient, ServiceBusSender,

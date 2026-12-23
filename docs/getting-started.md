@@ -31,8 +31,7 @@ dotnet --list-runtimes
 source use runtime `RollForward=Major`, so they also run on a newer major runtime when .NET 10
 is absent, but never on .NET 8 or 9. From 1.5.0 the provider SDK packages (`Vouchfx.Sdk`,
 `Vouchfx.Sdk.Testing` and the engine libraries they depend on) target `net10.0` only, so a
-provider that references them targets `net10.0`; providers already built for `net8.0` against
-earlier packages keep working. Older published tools retain
+provider that references them targets `net10.0`. A `net8.0` target does not by itself stop a provider built against earlier packages loading in the .NET 10 CLI, but one built against `Vouchfx.Sdk` 1.4.0 or earlier references YamlDotNet 16 and is refused by engine 1.5.0 until it is rebuilt against `Vouchfx.Sdk` 1.5.0. Older published tools retain
 their original runtime requirements: releases up to v1.2.1 target .NET 8, and the .NET 10 requirement
 applies to v1.4.0 and later and to builds of current source.
 
@@ -48,7 +47,7 @@ The runtime used by vouchfx and the runtime used by your application are separat
 | Run a global tool built from current source | A .NET 10 runtime, or a newer major runtime when .NET 10 is absent. A machine with only .NET 8 or 9 cannot run it. Older published packages retain their original runtime policy. |
 | Run a self-contained archive or native installer | Uses its bundled runtime; no machine-wide .NET installation is required for the CLI. |
 | Build vouchfx from source | SDK 10.0.100 or a later 10.0 feature band, as `global.json` selects. |
-| Build an external provider | Reference `Vouchfx.Sdk` 1.5.0 or later and target `net10.0`, the contract target framework from 1.5.0. `vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones, so a provider package built for either installs, and a `net8.0` provider built against an earlier SDK loads into the .NET 10 CLI. |
+| Build an external provider | Reference `Vouchfx.Sdk` 1.5.0 or later and target `net10.0`, the contract target framework from 1.5.0. `vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones, so a provider package built for either installs, and a `net8.0` target does not by itself stop a provider loading in the .NET 10 CLI, but a provider built against `Vouchfx.Sdk` 1.4.0 or earlier is refused by engine 1.5.0 and must be rebuilt against `Vouchfx.Sdk` 1.5.0. |
 | Test an application packaged as a container image | The image supplies the application's runtime, independently of vouchfx's runtime. |
 | Test an application through `environment.services[].project` | Install the SDK/runtime required by that application and ensure the application's SDK selection allows its target framework. |
 

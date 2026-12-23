@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Net;
-using System.Security.Cryptography;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NuGet.Frameworks;
@@ -109,9 +108,11 @@ public sealed class ProviderAcquisitionTests
     }
 
     // Provider packages are resolved for net10.0, the contract framework from 1.5.0, with a
-    // fallback to lib/net8.0 assets so providers built against earlier SDK packages stay
-    // installable. A package carrying only lib/net10.0 assets and one carrying only
-    // lib/net8.0 assets are both accepted.
+    // fallback to lib/net8.0 assets, so a net8.0 target does not itself stop a provider being
+    // installed or loaded. That is separate from the contract: a provider with a binder built
+    // against Vouchfx.Sdk 1.4.0 or earlier (or 1.5.0-rc.1) references YamlDotNet 16, is refused
+    // by engine 1.5.0 and must be rebuilt against Vouchfx.Sdk 1.5.0. A package carrying only
+    // lib/net10.0 assets and one carrying only lib/net8.0 assets are both accepted.
     [Theory]
     [InlineData("net10.0")]
     [InlineData("net8.0")]
@@ -479,53 +480,23 @@ public sealed class ProviderAcquisitionTests
     {
         var feed = Temp(); var root = Temp(); var id = "Vouchfx.Community.JsonRpc";
         var binary = Path.Combine(AppContext.BaseDirectory, "fixtures", "jsonrpc", id + ".dll");
-        // The published provider is a real net8.0 binary: pack it as lib/net8.0 to exercise the net8.0 fallback.
+        // The published provider is a real net8.0 binary, so it is packed as lib/net8.0.
         Package(feed, id, "1.0.0", binary, framework: "net8.0");
-        Assert.Equal(0, (await Cli("providers", "install", id, "--source", feed, "--directory", root)).Exit);
-        var installed = Assert.Single(new ProviderStore(root).List());
-        Assert.Equal(SHA256.HashData(File.ReadAllBytes(binary)), SHA256.HashData(File.ReadAllBytes(Path.Combine(installed.Directory, id + ".dll"))));
+        // Install resolution skips host-incompatible packages, so it reports the dependency graph rather than the assembly.
+        var install = await Cli("providers", "install", id, "--source", feed, "--directory", root);
+        Assert.True(install.Exit == ExitCodes.EnvironmentError, install.Output);
+        Assert.Contains("Provider dependency graph has incompatible version ranges, host assemblies or lib assets", install.Output);
+        Assert.Empty(new ProviderStore(root).List());
+        Assert.Empty(Directory.GetFileSystemEntries(Transactions(root)));
+        // The same binary placed by hand is refused at load, naming the conflict and the remedy.
+        var providers = PublishedProviderTests.CopyPublishedProvider(Temp());
         var suite = Path.Combine(Temp(), "rpc.e2e.yaml");
         File.WriteAllText(suite, "steps:\n  - id: rpc\n    type: rpc.json-rpc\n    url: http://127.0.0.1:1/\n    method: sum\n    capture: { result: '$.result.sum' }\n");
-        var validation = await Cli("validate", suite, "--providers", root, "--no-default-providers", "--isolate-compile", "--json");
-        Assert.True(validation.Exit == 0, validation.Output);
-        // One Close() ends the listener (no Stop() before it): see LoopbackHttpListener.
-        using var bound = LoopbackHttpListener.Start();
-        var listener = bound.Listener; var port = bound.Port;
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        var serve = Task.Run(async () =>
-        {
-            var context = await listener.GetContextAsync().WaitAsync(cancellation.Token);
-            using var request = await System.Text.Json.JsonDocument.ParseAsync(context.Request.InputStream, cancellationToken: cancellation.Token);
-            var response = System.Text.Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"id\":" + request.RootElement.GetProperty("id").GetRawText() + ",\"result\":{\"sum\":42}}");
-            context.Response.ContentType = "application/json";
-            await context.Response.OutputStream.WriteAsync(response, cancellation.Token); context.Response.Close();
-        }, cancellation.Token);
-        File.WriteAllText(suite, $$"""
-            steps:
-              - id: acquired-rpc
-                type: rpc.json-rpc
-                url: http://127.0.0.1:{{port}}/
-                method: sum
-                capture: { answer: '$.result.sum' }
-              - id: captured-value
-                type: script.csharp
-                code: 'if (Vars["answer"].ToString() != "42") throw new Exception("missing capture");'
-            """);
-        try
-        {
-            var run = await Cli("run", suite, "--providers", root, "--no-default-providers", "--isolate-compile", "--no-telemetry", "--fail-on-inconclusive", "--fail-on-env-error");
-            Assert.True(run.Exit == 0, run.Output);
-            Assert.Contains("pass=2 fail=0", run.Output);
-        }
-        finally
-        {
-            // Cancel first so a pending GetContextAsync ends as OperationCanceledException, then close once.
-            // ObjectDisposedException: Cancel() and the close can both land before the server reaches
-            // GetContextAsync(), whose BeginGetContext then throws it. A server fault before teardown
-            // already fails the run assertion above.
-            cancellation.Cancel(); bound.Dispose();
-            try { await serve; } catch (Exception exception) when (exception is OperationCanceledException or HttpListenerException or ObjectDisposedException) { }
-        }
+        var validation = await Cli("validate", suite, "--providers", providers, "--no-default-providers", "--isolate-compile", "--json");
+        Assert.True(validation.Exit == ExitCodes.EnvironmentError, validation.Output);
+        PublishedProviderTests.AssertRefusedForOlderYamlDotNet(validation.Output);
+        // Nothing was installed in this store, so the calls below only show that list and uninstall exit 0
+        // on an empty store. They do not prove that the CLI can uninstall an installed provider.
         Assert.Equal(0, (await Cli("providers", "list", "--directory", root, "--offline", "--json")).Exit);
         Assert.Equal(0, (await Cli("providers", "uninstall", id, "--directory", root)).Exit);
         Assert.Empty(new ProviderStore(root).List());

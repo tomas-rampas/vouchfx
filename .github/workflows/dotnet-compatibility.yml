@@ -1,10 +1,12 @@
-# The source targets net10.0, the published provider SDK libraries included from 1.5.0
-# (providers built for net8.0 against earlier packages still load in the net10.0
-# host). The lanes below build the example provider with
-# -p:VouchfxProviderContractTargetFramework=net8.0 and load that net8.0 output, so
-# a provider built for net8.0 is proved to load in the net10.0 host and after
-# roll-forward. tests/Vouchfx.Cli.Tests/Vouchfx.Cli.Tests.csproj (line 18) adds the
-# published JsonRpc lib/net8.0 DLL. The
+# The source targets net10.0, the published provider SDK libraries included from 1.5.0.
+# The lanes below build the example provider from current source with
+# -p:VouchfxProviderContractTargetFramework=net8.0 and load that net8.0 output, so a
+# net8.0 build against the current contract is proved to load in the net10.0 host and
+# after roll-forward. This says nothing about providers built against earlier SDK
+# packages: a net8.0 target does not itself stop a provider loading, but a provider
+# with a binder built against Vouchfx.Sdk 1.4.0 or earlier (or 1.5.0-rc.1) references
+# YamlDotNet 16 and is refused by engine 1.5.0; it must be rebuilt against
+# Vouchfx.Sdk 1.5.0. The
 # .NET 10 lane installs ONE SDK major into an isolated directory and removes every
 # other shared framework, so no preinstalled runtime can satisfy a build, test host
 # or the packed tool. .NET 8 and .NET 9 cannot run net10.0 code, so that lane holds

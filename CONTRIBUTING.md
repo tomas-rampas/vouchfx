@@ -8,7 +8,7 @@ vouchfx providers emit source fragments that the engine compiles into the suite.
 
 ### Getting Started
 
-**Install the Provider SDK.** Reference the [`Vouchfx.Sdk`](https://www.nuget.org/packages/Vouchfx.Sdk) NuGet package in a class library that targets `net10.0`, the contract target framework from 1.5.0 (`vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones, and a provider built for `net8.0` against an earlier SDK package still loads into the .NET 10 CLI). This package is the frozen v1 contract — all interfaces and types you need to implement. Stable SDK packages are published on NuGet.org; the snippets below use the `1.0.0` provider-contract baseline.
+**Install the Provider SDK.** Reference the [`Vouchfx.Sdk`](https://www.nuget.org/packages/Vouchfx.Sdk) NuGet package in a class library that targets `net10.0`, the contract target framework from 1.5.0 (`vouchfx providers install` selects `net10.0` assets and falls back to `net8.0` ones). A `net8.0` target does not by itself stop a provider loading in the .NET 10 CLI, but a provider built against `Vouchfx.Sdk` 1.4.0 or earlier references YamlDotNet 16 and is refused by engine 1.5.0; rebuild it against `Vouchfx.Sdk` 1.5.0. This package is the frozen v1 contract — all interfaces and types you need to implement. Stable SDK packages are published on NuGet.org; the snippets below use the `1.0.0` provider-contract baseline. A provider built against `Vouchfx.Sdk` 1.0.0 loads on engines 1.2.0 to 1.4.0 that support its target framework; engine 1.5.0 needs a provider built against `Vouchfx.Sdk` 1.5.0.
 
 ```xml
 <PackageReference Include="Vouchfx.Sdk" Version="1.0.0" />
@@ -146,6 +146,8 @@ Reference the `Vouchfx.Sdk` NuGet package plus `Vouchfx.Sdk.Testing` in your tes
 <PackageReference Include="Vouchfx.Sdk" Version="1.0.0" />
 <PackageReference Include="Vouchfx.Sdk.Testing" Version="1.0.0" />
 ```
+
+A provider built against `Vouchfx.Sdk` 1.0.0 loads on engines 1.2.0 to 1.4.0 that support its target framework; engine 1.5.0 needs a provider built against `Vouchfx.Sdk` 1.5.0.
 
 You can then exercise your provider's `Bind`, `Validate`, and `Emit` stages directly using the public `Vouchfx.Sdk.Testing.Contexts` implementations:
 

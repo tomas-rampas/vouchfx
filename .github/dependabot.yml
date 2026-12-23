@@ -145,24 +145,27 @@ updates:
       # suppressed in Directory.Build.props (GHSA-f7vh-h5g3-7jrh) is the exception. Security
       # updates also have their own fixed limit of 10 open pull requests; beyond that only
       # the alerts remain.
-      # Aspire is held at the 13.4.x patch line for the v1.x series. 13.5.x is
-      # unpatched for GHSA-f7vh-h5g3-7jrh. Aspire 13.6.0 and 13.6.5 require YamlDotNet
-      # 18.1.0 or later, which the YamlDotNet hold below rules out, and 13.6.5 is the only
-      # patched release. Patch updates within 13.4.x still flow.
+      # Aspire is held at the 13.4.x patch line until a separate, manual update to 13.6.5.
+      # 13.5.x is unpatched for GHSA-f7vh-h5g3-7jrh, and 13.6.5 is the only patched release.
+      # Aspire 13.6.0 and 13.6.5 require YamlDotNet 18.1.0 or later; engine 1.5.0 moved
+      # YamlDotNet to 18.1.2, so that no longer blocks the update. Patch updates within
+      # 13.4.x still flow.
       # AspireVersionLockstepGuardTests fails an Aspire patch pull request until
       # VouchfxDcpVersion (Directory.Packages.props) and every Aspire.AppHost.Sdk
       # version are moved on the same branch. Dependabot may attempt a security update to
-      # 13.6.5 (see the security note above), as a pull request that cannot pass or as an
-      # update error on the alert; it cannot succeed while YamlDotNet is held, and the
+      # 13.6.5 (see the security note above), as a pull request that needs the same lockstep
+      # edits or as an update error on the alert. Until the manual update is made, the
       # repository's Dependabot alert stays open. The advisory is suppressed in NuGet audit
       # in Directory.Build.props; lift this hold when that entry is removed. The hold also
       # covers Aspire.Hosting.Elasticsearch (pinned 13.3.0, see Directory.Packages.props),
       # so its move to 13.4.x is a manual edit.
       - dependency-name: "Aspire.*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
-      # YamlDotNet types are part of the frozen Vouchfx.Sdk v1 surface (IStepBinder<T>.Bind
-      # takes a YamlNode). A new assembly major makes the CLI refuse external providers built
-      # against YamlDotNet 16 (ProviderLoadException). Held for the whole v1.x engine series.
+      # YamlDotNet stays on major 18 for the rest of the v1.x engine series (lifted from 16 in
+      # 1.5.0 by owner decision of 2026-12-22, for advisory GHSA-r5w3-c3gf-w53h). Its types are
+      # part of the frozen Vouchfx.Sdk v1 surface (IStepBinder<T>.Bind takes a YamlNode), and
+      # the CLI refuses external providers built against another YamlDotNet major
+      # (ProviderLoadException), so a new major is held.
       - dependency-name: "YamlDotNet"
         update-types: ["version-update:semver-major"]
       # Npgsql majors above 8 are held: Npgsql 10 reads PostgreSQL date/time as
