@@ -210,8 +210,7 @@ this advisory. That finding is expected for v1.4.0 and earlier, and for
 
 The repository builds with no NuGet audit suppression and no audit-level
 override. A guard test fails CI if either is added to the repository's build
-files or workflows. Dependabot holds Aspire minor and major updates and
-YamlDotNet major updates.
+files or workflows. Dependabot holds Aspire and YamlDotNet major updates.
 
 What to do:
 
