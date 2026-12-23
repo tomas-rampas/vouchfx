@@ -149,6 +149,13 @@ release to its tag. The test image has no `gh` or `jq`, so the fixture `gh` stan
 in for the draft check's `--jq` filter and the jq expression itself is not run.
 Nothing here runs on GitHub: how a real release run behaves is not tested.
 
+`stale_pr_alert.py` keeps the one `stale-pr-alert` issue up to date, and
+`pr_auto_update.py` rebases pull requests that are behind `main`, have a required check
+result and no failing one. Their tests,
+`test_stale_pr_alert.py` and `test_pr_auto_update.py`, use an in-memory GitHub API and
+pin the triggers, permissions and token handling of `stale-pr-alert.yml` and
+`pr-auto-update.yml`. No test makes a real update: that needs the token and a run on `main`.
+
 Run from the repository root with Python 3.12, Bash, yq 4.53.2 and ShellCheck 0.11.0:
 
 ```sh

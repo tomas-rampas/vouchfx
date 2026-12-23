@@ -1,0 +1,56 @@
+# .github/workflows/pr-auto-update.yml — keep pull requests up to date with main
+#
+# The ruleset requires a branch to be up to date before it merges, so each merge makes every
+# other pull request stale. After each push to main this workflow rebases the open pull
+# requests that are behind, have a required check result and no failing one (Dependabot is
+# asked to rebase its own). It updates at most 10 in one run, and a newer push cancels an
+# older run.
+#
+# Security: the API step holds a fine-grained personal access token, because a push made
+# with the workflow's own token starts no CI run. Therefore:
+#   - only a push to main or a manual run on main starts the job, never a pull request event;
+#   - the one checkout is that main commit, without persisted credentials, and no pull request
+#     code is checked out or executed;
+#   - only the step that calls the API receives the token. Without a token it does nothing;
+#   - the token is a secret of the `pr-auto-update` environment, whose deployment branch
+#     policy allows only main, so a workflow on another branch cannot read it. Until the
+#     maintainer creates it, GitHub creates an unprotected one on the first run; it holds no
+#     secret, so the workflow does nothing and succeeds;
+#   - the workflow's own token can only read.
+# CONTRIBUTING.md states the token's scope and rotation. scripts/ci/pr_auto_update.py holds
+# the logic; scripts/ci/test_pr_auto_update.py pins this file's contract.
+name: Pull request auto-update
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-auto-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Update pull requests that are behind
+    if: github.ref == 'refs/heads/main'
+    environment: pr-auto-update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the pull requests that are behind
+        env:
+          PR_AUTOUPDATE_TOKEN: ${{ secrets.PR_AUTOUPDATE_TOKEN }}
+        run: |
+          if [ -z "${PR_AUTOUPDATE_TOKEN}" ]; then
+            echo "::notice::PR_AUTOUPDATE_TOKEN is not set; no pull request was updated."
+            exit 0
+          fi
+          python3 -I -B scripts/ci/pr_auto_update.py

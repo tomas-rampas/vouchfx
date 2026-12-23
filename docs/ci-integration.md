@@ -771,7 +771,11 @@ The state check catches a workflow that was disabled by hand. GitHub disables sc
 after 60 days without repository activity for the whole repository at once, so `CI`,
 `.NET compatibility` and the watchdog stop together and nothing in these workflows can report it.
 Check the Actions tab for disabled workflows (state `disabled_inactivity`) before a release, as the
-checklist in `RELEASING.md` says, and re-enable all three together.
+checklist in `RELEASING.md` says, and re-enable every workflow in that state.
+
+For a security advisory that breaks the restore, the stale pull request alert and the automatic
+update of pull requests, see
+[Handling a security advisory and stale pull requests](https://github.com/tomas-rampas/vouchfx/blob/main/CONTRIBUTING.md#handling-a-security-advisory-and-stale-pull-requests).
 
 To run the Docker suite on a branch before merging, open the Actions tab, choose the `CI` workflow,
 select **Run workflow** and pick the branch. Manual dispatch needs write access to this repository: a
