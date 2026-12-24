@@ -798,7 +798,7 @@ A dependency that did become ready has its own line in the output, `Dependency '
    ```bash
    vouchfx run ./tests --events ./events.jsonl
    ```
-   Read `message` in the `scenario-completed` record. It names the resource and includes the last health-check error when there is one. There are no `step-attempt` records, because no step runs when start-up fails.
+   Read `message` in the failed scenario's `scenario-completed` record. When a resource never became ready, `message` names that resource and includes the last health-check error if there is one. That scenario has no `step-attempt` records, because no step runs when start-up fails. With `--parallel`, the same file can hold `step-attempt` records from other scenarios whose topologies did start.
 
 2. **Verify all dependencies are declared in `environment.services` and `environment.dependencies`.** If a service tries to connect to a database not in the environment, the topology cannot satisfy it.
 
