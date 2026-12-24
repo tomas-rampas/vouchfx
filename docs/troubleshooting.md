@@ -778,6 +778,18 @@ A service or dependency failed to start or became unhealthy. Common causes:
 2. **A healthcheck endpoint is broken.** vouchfx health-gates ports; if the port is open but the healthcheck fails, Aspire retries indefinitely.
 3. **A container image does not exist or cannot be pulled.** `docker pull` fails silently in some Aspire configurations.
 
+**Read the last health-check error first.** vouchfx does not print failed health-check attempts while the topology is starting, because most of them only mean that a container is still booting. If a resource never becomes ready, the environment error names it (for a database dependency `pg`, the resource is `pgdb`) and includes the most recent health-check error once:
+
+```
+... | last health-check error: <text from the health check>
+```
+
+This part, including its `last health-check error:` label, is one line of at most 256 characters; a longer one is cut and ends in `...`. If this part is missing, usually no health check had reported an error for that resource, so check whether its container started at all.
+
+A dependency that did become ready has its own line in the output, `Dependency '<name>' is ready.`, so a declared dependency without one is where start-up stopped, or comes after that point. Services do not get a ready line.
+
+**A health-check error printed after start-up is a real event.** Once every dependency and service has become ready, health-check warnings and errors are printed at their original level. One that appears while steps are running means a resource that was ready has since failed a health check: it has stopped responding, or it answers with an error. Check that container's logs before you look at the failing step.
+
 **Fix:**
 
 1. **Run with the `--events` flag to inspect observations** to see which resource is stuck:

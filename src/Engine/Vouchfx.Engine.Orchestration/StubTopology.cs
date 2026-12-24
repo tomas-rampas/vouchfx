@@ -37,6 +37,10 @@ namespace Vouchfx.Engine.Orchestration;
 /// </remarks>
 public sealed class StubTopology : IAsyncDisposable
 {
+    // The one dependency gate. "web" is a service under test, so it gets no ready line.
+    private static readonly IReadOnlyDictionary<string, string> s_dependencyNamesByHealthGate =
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["appdb"] = "appdb" };
+
     private readonly HeadlessTopology _inner;
 
     // Retained database resource — used to call GetConnectionStringAsync without depending
@@ -230,6 +234,8 @@ public sealed class StubTopology : IAsyncDisposable
                 await app.ResourceNotifications
                     .WaitForResourceHealthyAsync("appdb", WaitBehavior.StopOnResourceUnavailable, healthCts1.Token)
                     .ConfigureAwait(false);
+
+                topology.StartupReadiness.ReportGatePassed("appdb", s_dependencyNamesByHealthGate);
             }
             catch (OrchestrationException)
             {
@@ -244,6 +250,7 @@ public sealed class StubTopology : IAsyncDisposable
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     await topology.FlushDiagnosticsAsync(ex).ConfigureAwait(false);
+                    topology.AttachLastHealthCheckError(ex, "appdb");
                 }
 
                 var info = OrchestrationErrorClassifier.Classify(ex, imageRef: null, resourceName: "appdb");
@@ -292,6 +299,7 @@ public sealed class StubTopology : IAsyncDisposable
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     await topology.FlushDiagnosticsAsync(ex).ConfigureAwait(false);
+                    topology.AttachLastHealthCheckError(ex, "web");
                 }
 
                 var containerNeverCreated = ResourceCreationEvidence.ContainerNeverCreated(app, "web");
@@ -299,6 +307,9 @@ public sealed class StubTopology : IAsyncDisposable
                     ex, imageRef: webImage, resourceName: "web", containerNeverCreated: containerNeverCreated);
                 throw new OrchestrationException(info, ex);
             }
+
+            // Both gates passed: from here on a failed health check is a real event.
+            topology.StartupReadiness.MarkStartupCompleted();
 
             sw.Stop();
             var timing = new StartupTiming(

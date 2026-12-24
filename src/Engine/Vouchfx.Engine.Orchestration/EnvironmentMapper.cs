@@ -93,6 +93,15 @@ public sealed record MappedTopology(
     internal Action<CancellationToken> VerifyServerArtifactAccess { get; init; } = static _ => { };
 
     /// <summary>
+    /// The declared dependency name behind each dependency gate in
+    /// <see cref="HealthGateResourceNames"/>. A gate name is not always the declared name
+    /// (<c>pg</c> gates on <c>pgdb</c>), and one dependency can have several gates (a Kafka broker
+    /// and its schema registry). Service gates have no entry.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string> DependencyNamesByHealthGate { get; init; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// A LIVE view of the endpoint <see cref="ResolveServices"/> will read from, per staged
     /// <c>svc::&lt;name&gt;</c> key — empty until <see cref="Configure"/> has run, because that is
     /// when the resources it references are built.
@@ -1659,13 +1668,17 @@ public static class EnvironmentMapper
         // §4 invariant: most-specific first — databases before servers before services.
         // ----------------------------------------------------------------
         var healthGateNames = new List<string>();
+        var dependencyNamesByHealthGate = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // Dependency-level gates — use the registration table for ordering.
         foreach (var (name, spec) in dependencies)
         {
             var entry = s_dependencyRegistry[spec.Type];
             foreach (var gate in entry.HealthGateNames(name, spec))
+            {
                 healthGateNames.Add(gate);
+                dependencyNamesByHealthGate[gate] = name;
+            }
         }
 
         // Service-level gates (after all dependency gates).
@@ -2422,6 +2435,7 @@ public static class EnvironmentMapper
             HealthGateResourceNames: healthGateNames,
             DependencyNames: dependencies.Keys.ToList())
         {
+            DependencyNamesByHealthGate = dependencyNamesByHealthGate,
             VerifyServerArtifactAccess = cancellationToken =>
             {
                 foreach (var (name, groups) in serviceArtifacts.Concat(dependencyArtifacts))
