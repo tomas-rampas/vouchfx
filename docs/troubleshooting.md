@@ -790,13 +790,15 @@ A dependency that did become ready has its own line in the output, `Dependency '
 
 **A health-check error printed after start-up is a real event.** Once every dependency and service has become ready, health-check warnings and errors are printed at their original level. One that appears while steps are running means a resource that was ready has since failed a health check: it has stopped responding, or it answers with an error. Check that container's logs before you look at the failing step.
 
+**A quiet console doesn't prove that a dependency is still up.** Aspire checks a healthy resource about every 30 seconds and stops checking a container that has exited. Run `docker ps -a` while the suite is still running to see the container's state.
+
 **Fix:**
 
-1. **Run with the `--events` flag to inspect observations** to see which resource is stuck:
+1. **Find the failed resource in the event stream:**
    ```bash
    vouchfx run ./tests --events ./events.jsonl
    ```
-   Then examine `events.jsonl` for `step-attempt` records showing stuck health-check attempts or failed container starts.
+   Read `message` in the failed scenario's `scenario-completed` record. When a resource never became ready, `message` names that resource and includes the last health-check error if there is one. That scenario has no `step-attempt` records, because no step runs when start-up fails. With `--parallel`, the same file can hold `step-attempt` records from other scenarios whose topologies did start.
 
 2. **Verify all dependencies are declared in `environment.services` and `environment.dependencies`.** If a service tries to connect to a database not in the environment, the topology cannot satisfy it.
 
