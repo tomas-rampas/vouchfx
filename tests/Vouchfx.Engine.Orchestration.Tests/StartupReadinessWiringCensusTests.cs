@@ -26,6 +26,9 @@ public sealed class StartupReadinessWiringCensusTests
 {
     private const string Wait = "WaitForResourceHealthyAsync";
 
+    // Ordinal order: 'St' sorts before 'Su'.
+    private static readonly string[] s_healthGatedCallers = { "StubTopology.cs", "SuiteTopology.cs" };
+
     [Theory]
     [InlineData("SuiteTopology.cs", "SuiteTopology", 1)]
     [InlineData("StubTopology.cs", "StubTopology", 2)]
@@ -129,7 +132,7 @@ public sealed class StartupReadinessWiringCensusTests
             "HeadlessTopology's constructor must call BindLogger once: without a logger the "
             + "reporter writes no ready line.");
 
-        var start = PublicStartAsync("HeadlessTopology.cs");
+        var start = MethodIn("HeadlessTopology.cs", "StartCoreAsync");
         Assert.Single(
             InvocationsOf(start, "Register"),
             i => i.Expression is MemberAccessExpressionSyntax
@@ -143,6 +146,50 @@ public sealed class StartupReadinessWiringCensusTests
         var creation = (ObjectCreationExpressionSyntax)handOver.Expression!;
         Assert.NotNull(creation.ArgumentList);
         Assert.Contains(creation.ArgumentList.Arguments, a => a.ToString() == "readiness");
+    }
+
+    /// <summary>
+    /// Holding health-check entries back is right only for a caller that reports the end of
+    /// start-up. The two that do ask for it; the public entry point must not, because its callers
+    /// have no public way to report it and would never see a health-check error.
+    /// </summary>
+    [Fact]
+    public void StartupControlledSuppression_IsRequestedOnlyBySuiteAndStubTopology()
+    {
+        const string internalEntryPoint = "StartForHealthGatedCallerAsync";
+        var source = Path.Combine(RepositoryRoot(), "src");
+
+        var callers = Directory
+            .EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !IsUnderBuildOutput(source, path))
+            .SelectMany(path => InvocationsOf(
+                CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot(), internalEntryPoint)
+                .Select(_ => Path.GetFileName(path)))
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(s_healthGatedCallers, callers);
+
+        foreach (var fileName in s_healthGatedCallers)
+        {
+            Assert.DoesNotContain(
+                InvocationsOf(Parse(fileName), "StartAsync"),
+                i => i.Expression is MemberAccessExpressionSyntax access
+                    && access.Expression.ToString().EndsWith("HeadlessTopology", StringComparison.Ordinal));
+        }
+
+        var publicStart = MethodIn("HeadlessTopology.cs", "StartAsync");
+        Assert.Contains(publicStart.Modifiers, m => m.IsKind(SyntaxKind.PublicKeyword));
+        AssertOnlyDelegatesToTheCore(publicStart, "false");
+
+        var healthGatedStart = MethodIn("HeadlessTopology.cs", internalEntryPoint);
+        Assert.Contains(healthGatedStart.Modifiers, m => m.IsKind(SyntaxKind.InternalKeyword));
+        AssertOnlyDelegatesToTheCore(healthGatedStart, "true");
+
+        var reporter = Assert.Single(
+            MethodIn("HeadlessTopology.cs", "StartCoreAsync")
+                .DescendantNodes()
+                .OfType<ObjectCreationExpressionSyntax>(),
+            o => o.Type.ToString() == nameof(StartupReadinessReporter));
+        Assert.Equal("(holdBackHealthChecks)", reporter.ArgumentList?.ToString());
     }
 
     [Fact]
@@ -168,6 +215,23 @@ public sealed class StartupReadinessWiringCensusTests
     // -----------------------------------------------------------------------
     // Rule helpers
     // -----------------------------------------------------------------------
+
+    private static void AssertOnlyDelegatesToTheCore(
+        MethodDeclarationSyntax entryPoint, string holdBackHealthChecks)
+    {
+        var call = Assert.Single(entryPoint.DescendantNodes().OfType<InvocationExpressionSyntax>());
+        Assert.Equal("StartCoreAsync", NameOf(call));
+
+        var holdBack = Assert.Single(
+            call.ArgumentList.Arguments,
+            a => a.NameColon?.Name.Identifier.Text == "holdBackHealthChecks");
+        Assert.Equal(holdBackHealthChecks, holdBack.Expression.ToString());
+
+        // Everything the caller supplied, the token included, is passed on as it came.
+        Assert.Equal(
+            entryPoint.ParameterList.Parameters.Select(p => p.Identifier.Text),
+            call.ArgumentList.Arguments.Where(a => a != holdBack).Select(a => a.Expression.ToString()));
+    }
 
     private static void AssertReportsReadyAfterTheWait(InvocationExpressionSyntax wait)
     {
@@ -230,7 +294,7 @@ public sealed class StartupReadinessWiringCensusTests
 
     /// <summary>
     /// The one <c>try</c> that returns a <paramref name="typeName"/>: everything between
-    /// <c>HeadlessTopology.StartAsync</c> returning and the topology reaching its caller.
+    /// <c>HeadlessTopology.StartForHealthGatedCallerAsync</c> returning and the topology reaching its caller.
     /// </summary>
     private static TryStatementSyntax PostStartTry(string fileName, string typeName)
     {
@@ -250,12 +314,20 @@ public sealed class StartupReadinessWiringCensusTests
         return candidates[0];
     }
 
-    private static MethodDeclarationSyntax PublicStartAsync(string fileName) =>
-        Parse(fileName)
-            .DescendantNodes()
+    private static MethodDeclarationSyntax MethodIn(string fileName, string methodName)
+    {
+        var candidates = Parse(fileName).DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.Text == "StartAsync"
-                && m.Modifiers.Any(SyntaxKind.PublicKeyword));
+            .Where(m => m.Identifier.Text == methodName)
+            .ToList();
+
+        Assert.True(
+            candidates.Count == 1,
+            $"expected exactly one {methodName} in {fileName}; found "
+            + candidates.Count.ToString(CultureInfo.InvariantCulture)
+            + " - re-aim this census rather than deleting it.");
+        return candidates[0];
+    }
 
     private static int? FirstInvocationPosition(SyntaxNode node, string methodName) =>
         InvocationsOf(node, methodName).FirstOrDefault()?.SpanStart;
@@ -280,6 +352,13 @@ public sealed class StartupReadinessWiringCensusTests
             .ParseText(File.ReadAllText(path), path: path)
             .GetRoot();
     }
+
+    private static bool IsUnderBuildOutput(string root, string path) =>
+        Path.GetRelativePath(root, path)
+            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment =>
+                string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
 
     private static string RepositoryRoot()
     {

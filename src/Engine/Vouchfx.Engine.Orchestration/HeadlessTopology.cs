@@ -17,9 +17,11 @@ namespace Vouchfx.Engine.Orchestration;
 /// <list type="bullet">
 ///   <item>The application is built with <c>DisableDashboard = true</c>; the dashboard requires
 ///   environment variables that are only injected by <c>aspire run</c>.</item>
-///   <item><c>Microsoft.Extensions.Diagnostics.HealthChecks</c> log entries are suppressed
-///   entirely until start-up completes, because a failed attempt then only means that a
-///   dependency is still booting. Afterwards <see cref="LogLevel.Warning"/> and above pass.</item>
+///   <item>When the caller awaits the health gates (<see cref="SuiteTopology"/>,
+///   <see cref="StubTopology"/>), <c>Microsoft.Extensions.Diagnostics.HealthChecks</c> log
+///   entries are suppressed entirely until start-up completes, because a failed attempt then
+///   only means that a dependency is still booting. Afterwards, and from the beginning in a
+///   direct <see cref="StartAsync"/>, <see cref="LogLevel.Warning"/> and above pass.</item>
 ///   <item>Resources are added via <c>AddContainer(name, image)</c> /
 ///   <c>AddProject(name, csprojPath)</c> string overloads only.
 ///   The generic <c>AddProject&lt;T&gt;()</c> variant is forbidden (compile-time coupling that
@@ -262,15 +264,45 @@ public sealed class HeadlessTopology : IAsyncDisposable
     /// <param name="cancellationToken">Propagated to <see cref="DistributedApplication.StartAsync"/>.</param>
     /// <returns>A started <see cref="HeadlessTopology"/> that must be disposed when the test ends.</returns>
     /// <remarks>
-    /// Health-check log entries stay hidden until start-up is reported complete, and this method
-    /// cannot report it: it returns before any health gate has been awaited.
-    /// <see cref="SuiteTopology"/> and <see cref="StubTopology"/> report it after their last gate.
-    /// Any other caller never does, so health-check errors stay hidden for that topology's lifetime.
+    /// Health-check log entries at <see cref="LogLevel.Warning"/> and above pass from the
+    /// beginning, so a resource that is still booting may log failed attempts.
+    /// <see cref="SuiteTopology"/> and <see cref="StubTopology"/> hide those attempts until their
+    /// last health gate has passed. This method returns before any gate has been awaited and its
+    /// caller has no public way to report the last one, so it does not hold them back.
     /// </remarks>
-    public static async Task<HeadlessTopology> StartAsync(
+    public static Task<HeadlessTopology> StartAsync(
         string? appHostAssemblyName = null,
         Action<IDistributedApplicationBuilder>? configureResources = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        StartCoreAsync(
+            appHostAssemblyName, configureResources, holdBackHealthChecks: false, cancellationToken);
+
+    /// <summary>
+    /// <see cref="StartAsync"/> for a caller that awaits the health gates itself: health-check log
+    /// entries are held back until that caller reports the end of start-up.
+    /// </summary>
+    /// <param name="appHostAssemblyName">As for <see cref="StartAsync"/>.</param>
+    /// <param name="configureResources">As for <see cref="StartAsync"/>.</param>
+    /// <param name="cancellationToken">As for <see cref="StartAsync"/>.</param>
+    /// <returns>A started <see cref="HeadlessTopology"/> that the caller must dispose.</returns>
+    /// <remarks>
+    /// The caller must call <see cref="StartupReadinessReporter.MarkStartupCompleted"/> on
+    /// <see cref="StartupReadiness"/> after its last gate. Until then no health-check entry is
+    /// logged, whatever its level.
+    /// </remarks>
+    internal static Task<HeadlessTopology> StartForHealthGatedCallerAsync(
+        string? appHostAssemblyName = null,
+        Action<IDistributedApplicationBuilder>? configureResources = null,
+        CancellationToken cancellationToken = default) =>
+        StartCoreAsync(
+            appHostAssemblyName, configureResources, holdBackHealthChecks: true, cancellationToken);
+
+    /// <summary>The one start both entry points delegate to.</summary>
+    private static async Task<HeadlessTopology> StartCoreAsync(
+        string? appHostAssemblyName,
+        Action<IDistributedApplicationBuilder>? configureResources,
+        bool holdBackHealthChecks,
+        CancellationToken cancellationToken)
     {
         var options = new DistributedApplicationOptions
         {
@@ -306,9 +338,10 @@ public sealed class HeadlessTopology : IAsyncDisposable
         // fault it captures clears before anyone can switch a diagnostic on.
         var recorder = DcpFlightRecorder.CreateUnlessDisabled();
 
-        // Hold back HealthChecks entries until start-up completes (§4 hard invariant; the rule
-        // lives in StartupReadinessReporter.Register), and suppress Aspire's own BELOW-WARNING
-        // lifecycle banners on the Aspire.Hosting.DistributedApplication category.
+        // Hold back HealthChecks entries until start-up completes when the caller will report that
+        // it has, and only those below Warning when it will not (§4 hard invariant; the rule lives
+        // in StartupReadinessReporter.Register). Suppress Aspire's own BELOW-WARNING lifecycle
+        // banners on the Aspire.Hosting.DistributedApplication category as well.
         //
         // Stated as a property, not as a roster, and the roster this comment used to carry is
         // exactly why: it enumerated the category's contents as "only the version banner,
@@ -334,7 +367,7 @@ public sealed class HeadlessTopology : IAsyncDisposable
         // recorder is a private, in-memory, bounded sink that no console reads. Its own rules are
         // PROVIDER-SCOPED, so the console keeps exactly today's levels — DcpFlightRecorder.Register
         // holds those three rules and why each one is there.
-        var readiness = new StartupReadinessReporter();
+        var readiness = new StartupReadinessReporter(holdBackHealthChecks);
         builder.Services.AddLogging(lb =>
         {
             readiness.Register(lb);
@@ -403,10 +436,12 @@ public sealed class HeadlessTopology : IAsyncDisposable
             // which hands over a linked token with CancelAfter(startupTimeout): a start that
             // times out there suppresses the capture, and a start timeout is the #420 shape.
             //
-            // Left as a documented limit rather than fixed, deliberately. Fixing it properly
-            // means a SECOND CancellationToken parameter on this public method — one for
-            // "deadline", one for "the user asked to stop" — which is API surface and CA1068
-            // ordering churn for a gap that reaches only the in-repo stub fixture. If a
+            // Left as a documented limit rather than fixed, deliberately. Fixing it for StubTopology
+            // means a SECOND CancellationToken parameter on StartForHealthGatedCallerAsync and on
+            // this method — one for "deadline", one for "the user asked to stop" — which is CA1068
+            // ordering churn for a gap that, among the engine's own callers, reaches only the
+            // in-repo stub fixture. A direct caller with a deadline-bearing token has the same gap,
+            // and closing it there would change the public StartAsync, which is API surface. If a
             // production caller ever passes a deadline-bearing token here, this becomes a real
             // defect and the parameter is the fix; that is the trigger to watch for.
             if (recorder is not null && !cancellationToken.IsCancellationRequested)
@@ -680,7 +715,7 @@ public sealed class HeadlessTopology : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// The caller that knows the topology is READY owns this call, which is not the same moment
-    /// as StartAsync returning — see StartAsync's own remarks. Idempotent.
+    /// as StartAsync returning — see the comment at the end of StartCoreAsync. Idempotent.
     /// </remarks>
     internal void DropDiagnostics() => _recorder?.Dispose();
 

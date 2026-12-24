@@ -15,13 +15,13 @@
 //
 // HOW THE EVIDENCE TRAVELS, and why it is not an exception wrapper.
 // -----------------------------------------------------------------
-// HeadlessTopology.StartAsync rethrows the original exception; SuiteTopology catches it and
-// calls OrchestrationErrorClassifier.Classify, whose every heuristic reads Exception.Message.
-// Wrapping the exception to carry the capture would therefore change the message the
-// classifier classifies on -- a diagnostic that alters the diagnosis. Annotating
-// Exception.Data changes no type, no message and no stack trace, survives the rethrow on the
-// same instance the classifier later sees, and is invisible to every consumer that does not
-// look for the key.
+// HeadlessTopology.StartForHealthGatedCallerAsync rethrows the original exception;
+// SuiteTopology catches it and calls OrchestrationErrorClassifier.Classify, whose text
+// heuristics all read Exception.Message. Wrapping the exception to carry the capture would
+// therefore change the message the classifier classifies on -- a diagnostic that alters the
+// diagnosis. Annotating Exception.Data changes no type, no message and no stack trace,
+// survives the rethrow on the same instance the classifier later sees, and is invisible to
+// every consumer that does not look for the key.
 
 using System.Globalization;
 

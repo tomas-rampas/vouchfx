@@ -22,7 +22,7 @@
 //      row passes no ledger at all, proving the topology takes it from the app's services where
 //      Configure registered it, which is what serves a caller composing Map with StartAsync
 //      directly.
-//   C. A StartAsync that throws never produces a topology, so StartAsync's own failure catch
+//   C. A StartAsync that throws never produces a topology, so StartCoreAsync's own failure catch
 //      closes the ledger: the shared helper directly, and a census of that catch (the hook only
 //      runs against a real container).
 //   D. TempDirectoryLedger's own close/stage race, pinned directly: staging after close refuses
@@ -330,7 +330,7 @@ public sealed class AzureServiceBusTempDirectoryLeakTests
     }
 
     /// <summary>
-    /// When <c>HeadlessTopology.StartAsync</c> throws, its own failure catch closes the mapped
+    /// When a <c>HeadlessTopology</c> start throws, its own failure catch closes the mapped
     /// topology's ledger (#438): no topology will ever own it then, so this catch is the only
     /// place left to remove what a start hook staged. It covers every caller, SuiteTopology and a
     /// caller composing <c>EnvironmentMapper.Map</c> with <c>StartAsync</c> directly alike.
@@ -338,12 +338,13 @@ public sealed class AzureServiceBusTempDirectoryLeakTests
     /// <remarks>
     /// A census rather than a behavioural test, because the hook runs only once DCP starts a real
     /// emulator container, and a start that then fails needs a genuine Docker host. The check is
-    /// structural, on the catch around <c>app.StartAsync</c> inside the public
-    /// <c>HeadlessTopology.StartAsync</c>: it resolves the ledger from <c>app.Services</c> BEFORE
-    /// <c>app.DisposeAsync()</c> (which disposes the service provider), calls
-    /// <c>DeleteEngineOwnedTempDirectories</c> AFTER it (so deletion follows DCP's own stop) in a
-    /// <c>finally</c> around that dispose (so a dispose that throws cannot skip it), and ends in a
-    /// bare <c>throw;</c>, so the caller's classification still sees the original exception.
+    /// structural, on the catch around <c>app.StartAsync</c> inside
+    /// <c>HeadlessTopology.StartCoreAsync</c>, the body both entry points share: it resolves the
+    /// ledger from <c>app.Services</c> BEFORE <c>app.DisposeAsync()</c> (which disposes the service
+    /// provider), calls <c>DeleteEngineOwnedTempDirectories</c> AFTER it (so deletion follows DCP's
+    /// own stop) in a <c>finally</c> around that dispose (so a dispose that throws cannot skip it),
+    /// and ends in a bare <c>throw;</c>, so the caller's classification still sees the original
+    /// exception.
     /// </remarks>
     [Fact]
     public void HeadlessTopologyStartAsync_ClosesTheMappedLedger_WhenTheStartThrows()
@@ -363,11 +364,17 @@ public sealed class AzureServiceBusTempDirectoryLeakTests
             .ToList();
         Assert.True(startAsync.Count == 1, "Expected exactly one public StartAsync in HeadlessTopology.cs.");
 
-        var appStart = startAsync[0].DescendantNodes()
+        var core = root.DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Where(m => m.Identifier.Text == "StartCoreAsync")
+            .ToList();
+        Assert.True(core.Count == 1, "Expected exactly one StartCoreAsync in HeadlessTopology.cs.");
+
+        var appStart = core[0].DescendantNodes()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .Where(i => i.Expression.ToString() == "app.StartAsync")
             .ToList();
-        Assert.True(appStart.Count == 1, "Expected exactly one app.StartAsync call in HeadlessTopology.StartAsync.");
+        Assert.True(appStart.Count == 1, "Expected exactly one app.StartAsync call in HeadlessTopology.StartCoreAsync.");
 
         var innermostTry = appStart[0].Ancestors()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TryStatementSyntax>()

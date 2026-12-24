@@ -597,7 +597,7 @@ public static class EnvironmentMapper
                     // orphan, and Aspire logs this one resource as FailedToStart. The one path
                     // DisposeAsync itself cannot reach, an overall StartAsync that fails AFTER
                     // this hook already fired for THIS resource (DCP started the emulator, then
-                    // failed on something else), is StartAsync's own failure catch: it resolves
+                    // failed on something else), is StartCoreAsync's own failure catch: it resolves
                     // this ledger from the app's services (registered at the top of Configure)
                     // and closes it through the same
                     // HeadlessTopology.DeleteEngineOwnedTempDirectories.
@@ -1731,10 +1731,11 @@ public static class EnvironmentMapper
 
             // #438: the ledger goes into this builder's own services, so HeadlessTopology finds it
             // whoever started the topology: its constructor attaches it for DisposeAsync, and
-            // StartAsync's own failure catch cleans it when the start throws. A caller composing
-            // Map with the public HeadlessTopology.StartAsync directly therefore gets the same
-            // cleanup SuiteTopology does, with no internal call to make. The type is internal, so
-            // no caller outside this assembly can register a ledger of its own and aim the delete.
+            // StartCoreAsync's own failure catch cleans it when the start throws. A caller
+            // composing Map with the public HeadlessTopology.StartAsync directly therefore gets the
+            // same cleanup SuiteTopology does, with no internal call to make. The type is internal,
+            // so no caller outside this assembly can register a ledger of its own and aim the
+            // delete.
             builder.Services.AddSingleton(asbTempDirectoriesCreated);
 
             var mostSpecificDependencyResources = new List<IResourceBuilder<IResource>>();
@@ -3448,13 +3449,15 @@ public static class EnvironmentMapper
                     // IT DOES NOT REPAIR THE §12.1 VERDICT CLASS, and an earlier draft of this
                     // comment asserted that it did. Measured: BuildEnvExpression is reachable only
                     // from ApplyEnv, only from inside the Configure closure, and
-                    // SuiteTopology.StartAsync wraps HeadlessTopology.StartAsync in
-                    // `catch (Exception ex)` → OrchestrationException. Since #348 that wrap has
-                    // exactly ONE exemption, and a plain ArgumentException is not it: only
-                    // TopologyAuthoringException is re-thrown unwrapped. Old throw and new throw
-                    // therefore still surface identically, as an Environment error. Do not read
-                    // this seam as taxonomy-safe — and if a future change wants it to be, the fix
-                    // is to raise a TopologyAuthoringException here, not to widen that catch.
+                    // SuiteTopology.StartAsync wraps
+                    // HeadlessTopology.StartForHealthGatedCallerAsync in `catch (Exception ex)` →
+                    // OrchestrationException. A plain ArgumentException matches none of the catch
+                    // clauses ahead of that wrap, which let through unwrapped only an
+                    // OrchestrationException, a TopologyAuthoringException (since #348) and a
+                    // cancellation the caller asked for. Old throw and new throw therefore still
+                    // surface identically, as an Environment error. Do not read this seam as
+                    // taxonomy-safe — and if a future change wants it to be, the fix is to raise a
+                    // TopologyAuthoringException here, not to widen that catch.
                     //
                     // The PRIMARY refusal is a DIFFERENT seam and is untouched by any of this:
                     // ValidateEnvValue refuses every ${conn:...} on a dependency eagerly, thrown

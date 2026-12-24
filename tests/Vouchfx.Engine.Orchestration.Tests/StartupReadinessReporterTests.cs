@@ -10,7 +10,8 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// <summary>
 /// Docker-free tests of what a run shows about start-up readiness: nothing per failed health-check
 /// attempt, one line per ready dependency, the last health-check error once on failure, and
-/// ordinary health-check logging once start-up has completed.
+/// ordinary health-check logging once start-up has completed, or from the beginning in a direct
+/// start.
 /// </summary>
 /// <remarks>
 /// The logger factory is configured by the registration method production uses, so these tests
@@ -83,6 +84,27 @@ public sealed class StartupReadinessReporterTests
 
         Assert.Equal(2, collector.Entries.Count);
         Assert.Equal(LogLevel.Error, Assert.Single(collector.Entries, e => e.Message == "died").Level);
+        Assert.Equal(LogLevel.Warning, Assert.Single(collector.Entries, e => e.Message == "degraded").Level);
+    }
+
+    [Fact]
+    public void DirectStart_HealthCheckWarningsAndErrorsPassWithoutCompletion()
+    {
+        var collector = new CapturingLoggerProvider();
+
+        // What the public HeadlessTopology.StartAsync asks for: its caller has no public way to
+        // report the end of start-up, so MarkStartupCompleted is never called.
+        var reporter = new StartupReadinessReporter(holdBackUntilCompleted: false);
+        using var factory = CreateFactory(reporter, collector);
+        var poller = factory.CreateLogger(PollerCategory);
+
+        s_error(poller, "unhealthy", new InvalidOperationException("connection refused"));
+        s_warning(poller, "degraded", null);
+        s_information(poller, "chatter", null);
+        s_debug(poller, "chatter", null);
+
+        Assert.Equal(2, collector.Entries.Count);
+        Assert.Equal(LogLevel.Error, Assert.Single(collector.Entries, e => e.Message == "unhealthy").Level);
         Assert.Equal(LogLevel.Warning, Assert.Single(collector.Entries, e => e.Message == "degraded").Level);
     }
 
@@ -162,6 +184,26 @@ public sealed class StartupReadinessReporterTests
 
         Assert.Equal(
             GateTimeoutMessage + " | last health-check error: newest error",
+            Classify(exception).Detail);
+    }
+
+    [Fact]
+    public void GateFails_NewestUnhealthyReportHasNoText_UsesTheMostRecentOneThatHas()
+    {
+        var exception = new TimeoutException(GateTimeoutMessage);
+
+        // Neither the first nor the last report is the right one, so the order they come in
+        // cannot stand in for their dates.
+        StartupReadinessReporter.AttachLastError(exception, new[]
+        {
+            Report(HealthStatus.Unhealthy, "oldest error", lastRunAt: s_firstRun),
+            Report(HealthStatus.Unhealthy, " ", exceptionText: "\r\n ", lastRunAt: s_firstRun.AddSeconds(9)),
+            Report(HealthStatus.Unhealthy, "middle error", lastRunAt: s_firstRun.AddSeconds(5)),
+            Report(HealthStatus.Unhealthy, "older error", lastRunAt: s_firstRun.AddSeconds(2)),
+        });
+
+        Assert.Equal(
+            GateTimeoutMessage + " | last health-check error: middle error",
             Classify(exception).Detail);
     }
 
