@@ -48,12 +48,17 @@ def snapshot(value: object, *, require_creation: bool = True) -> dict:
 
 def released(cycle: dict) -> None:
     before, active, after = snapshot(cycle.get("before")), snapshot(cycle.get("active"), require_creation=False), snapshot(cycle.get("after"))
-    require(before == after, "Foreign identities or owned release changed the baseline")
+    # The DCP list covers the whole host, so a foreign baseline process may exit during a cycle; a new one may not remain.
+    # The evidence does not record ownership here: the fixture itself refuses the loss of a process it owns.
+    unchanged = [{key: item for key, item in value.items() if key != "DcpProcesses"} for value in (before, after)]
+    require(unchanged[0] == unchanged[1], "Foreign identities or owned release changed the baseline")
+    require(set(after["DcpProcesses"]).issubset(before["DcpProcesses"]), "A native process outside the baseline is still present")
     for kind in ("Containers", "Networks", "Volumes"):
         require(set(before[kind]).issubset(active[kind]), "An active topology lost a foreign resource")
     require(bool(set(active["Containers"]) - set(before["Containers"])), "No actual product container was observed")
     require(bool(set(active["Networks"]) - set(before["Networks"])), "No actual product network was observed")
-    require(set(before["DcpProcesses"]).issubset(active["DcpProcesses"]), "An active topology lost a foreign native process")
+    # A process present before and after the cycle was also alive during it.
+    require(set(after["DcpProcesses"]).issubset(active["DcpProcesses"]), "An active topology lost a foreign native process")
 
 
 RAW_OUTPUT_LIMIT = 1024 * 1024

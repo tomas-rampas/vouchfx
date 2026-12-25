@@ -603,7 +603,7 @@ public sealed class EnvironmentTopologyDurabilityDockerTests
         }
     }
 
-    private sealed record ResourceInventory(string[] Containers, string[] Networks, string[] Volumes,
+    internal sealed record ResourceInventory(string[] Containers, string[] Networks, string[] Volumes,
         IReadOnlyDictionary<string, string> Created, string[] DcpProcesses, string[] Journals);
     private sealed record ColdResult(int Pid, DateTime BirthUtc, int ExitCode, string[] ObservedContainers, string[] ObservedDcpProcesses, string[] ObservedJournals, RawStreamBinding Stdout, RawStreamBinding Stderr, ResourceInventory Active);
     /// <summary>
@@ -612,7 +612,8 @@ public sealed class EnvironmentTopologyDurabilityDockerTests
     /// completed (<c>Polls</c> says how many did; <c>LastInventoryUtc</c> is null when none did), not from the moment the wait
     /// ended, and compare it with the wait's own baseline. <c>BaselineMissing</c> names every baseline item of all five kinds
     /// that the last poll no longer saw (<c>container:</c>, <c>network:</c>, <c>volume:</c>, <c>dcp:</c> and <c>journal:</c>
-    /// prefixes); <c>BaselineContainersMissing</c> is its container part without the prefix. <c>FailedInspect</c> is the kind
+    /// prefixes), so a converged wait can still list a <c>dcp:</c> entry: a process the fixture does not own may exit.
+    /// <c>BaselineContainersMissing</c> is its container part without the prefix. <c>FailedInspect</c> is the kind
     /// and id of a creation-time inspect that failed during the wait. <c>Error</c> is the exception type and scrubbed message of
     /// a wait that did not converge. <c>Events</c> are the newest Docker events of the window from <c>EventsSinceUtc</c> to
     /// <c>EventsUntilUtc</c>, and <c>EventsReadError</c> is the exception type name if they could not be read.
@@ -626,6 +627,35 @@ public sealed class EnvironmentTopologyDurabilityDockerTests
     private sealed record OwnedDcpIdentity(int Pid, long BirthUtcTicks, int CliPid, long CliBirthUtcTicks, string Profile);
     private sealed record OwnedDcpResidual(string Identity, bool OwnershipProven, int? CliPid, long? CliBirthUtcTicks,
         string? Profile, LinuxProcessState? LinuxState, string Detail);
+
+    /// <summary>
+    /// Whether an inventory matches its baseline, the DCP processes it holds that the baseline did not, and the missing
+    /// baseline items that keep it from matching (with the prefixes of <c>BaselineMissing</c>, without tolerated processes).
+    /// </summary>
+    internal sealed record BaselineComparison(bool Converged, string[] DcpProcessesStillPresent, string[] BlockingMissing);
+
+    // The DCP inventory covers the whole host, so a baseline process the fixture does not own, such as one an earlier test
+    // left behind, may exit at any time: that alone does not block. Everything else must match, no DCP process outside the
+    // baseline may remain, and a baseline process the fixture owns may not disappear.
+    internal static BaselineComparison CompareWithBaseline(ResourceInventory before, ResourceInventory after, IReadOnlyCollection<string> ownedDcp)
+    {
+        var stillPresent = after.DcpProcesses.Except(before.DcpProcesses).ToArray();
+        var tolerated = before.DcpProcesses.Except(after.DcpProcesses).Except(ownedDcp).Select(identity => "dcp:" + identity);
+        var blockingMissing = MissingFromBaseline(before, after).Except(tolerated).ToArray();
+        var converged = after.Containers.SequenceEqual(before.Containers) && after.Networks.SequenceEqual(before.Networks)
+            && after.Volumes.SequenceEqual(before.Volumes) && after.Journals.SequenceEqual(before.Journals)
+            && stillPresent.Length == 0 && blockingMissing.Length == 0;
+        return new BaselineComparison(converged, stillPresent, blockingMissing);
+    }
+
+    // Every baseline item of all five kinds that the last poll no longer saw. The evidence records all of them, including a
+    // DCP process whose exit CompareWithBaseline tolerates; any other item listed here keeps the wait from converging.
+    private static IEnumerable<string> MissingFromBaseline(ResourceInventory before, ResourceInventory last) =>
+        before.Containers.Except(last.Containers).Select(id => "container:" + id)
+            .Concat(before.Networks.Except(last.Networks).Select(id => "network:" + id))
+            .Concat(before.Volumes.Except(last.Volumes).Select(name => "volume:" + name))
+            .Concat(before.DcpProcesses.Except(last.DcpProcesses).Select(identity => "dcp:" + identity))
+            .Concat(before.Journals.Except(last.Journals).Select(path => "journal:" + path));
 
     internal static string[] ReadDcpSnapshot(Func<Process[]> enumerate, Func<Process, string?> readIdentity)
     {
@@ -779,9 +809,7 @@ public sealed class EnvironmentTopologyDurabilityDockerTests
                     LastClosureInventory = after;
                     polls++;
                     lastInventoryUtc = DateTime.UtcNow;
-                    if (after.Containers.SequenceEqual(before.Containers) && after.Networks.SequenceEqual(before.Networks)
-                        && after.Volumes.SequenceEqual(before.Volumes) && after.DcpProcesses.SequenceEqual(before.DcpProcesses)
-                        && after.Journals.SequenceEqual(before.Journals))
+                    if (CompareWithBaseline(before, after, _ownedDcp.Keys).Converged)
                     {
                         outcome = "creation-identity-changed";
                         Assert.Equal(before.Created.OrderBy(pair => pair.Key, StringComparer.Ordinal), after.Created.OrderBy(pair => pair.Key, StringComparer.Ordinal));
@@ -859,15 +887,6 @@ public sealed class EnvironmentTopologyDurabilityDockerTests
             }
             LastClosureWait = record;
         }
-
-        // Every baseline item of the five kinds the convergence test compares that the last poll no longer saw. Any of
-        // them keeps the wait from converging, even when nothing the case created is still present.
-        private static IEnumerable<string> MissingFromBaseline(ResourceInventory before, ResourceInventory last) =>
-            before.Containers.Except(last.Containers).Select(id => "container:" + id)
-                .Concat(before.Networks.Except(last.Networks).Select(id => "network:" + id))
-                .Concat(before.Volumes.Except(last.Volumes).Select(name => "volume:" + name))
-                .Concat(before.DcpProcesses.Except(last.DcpProcesses).Select(identity => "dcp:" + identity))
-                .Concat(before.Journals.Except(last.Journals).Select(path => "journal:" + path));
 
         private string[] Scrubbed(IEnumerable<string> items) => items.Select(Scrub).ToArray();
 
@@ -1204,7 +1223,9 @@ public sealed class EnvironmentTopologyDurabilityDockerTests
                 Assert.Equal(_initial.Networks, after.Networks);
                 Assert.Equal(_initial.Volumes, after.Volumes);
                 Assert.Equal(_initial.Created.OrderBy(pair => pair.Key, StringComparer.Ordinal), after.Created.OrderBy(pair => pair.Key, StringComparer.Ordinal));
-                Assert.Equal(_initial.DcpProcesses, after.DcpProcesses);
+                var comparison = CompareWithBaseline(_initial, after, _ownedDcp.Keys);
+                Assert.Empty(comparison.DcpProcessesStillPresent);
+                Assert.Empty(comparison.BlockingMissing);
                 Assert.Equal(_initial.Journals, after.Journals);
             }
             // Test inputs, first-attempt output and failure journals remain available; no global cleanup.
