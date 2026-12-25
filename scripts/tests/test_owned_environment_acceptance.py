@@ -115,6 +115,46 @@ class EvidenceAdmissionTests(unittest.TestCase):
         self.reject_report(kind, lambda report: report["Cycles"][0]["before"].update(Created={}))
         self.reject_report(kind, lambda report: report["Cycles"][0]["active"].update({"Containers": ["foreign-container"]}))
 
+    def change_dcp(self, before, active, after):
+        kind = "warm-host-compiled-image"
+        changed = copy.deepcopy(self.reports[kind])
+        for snapshot, identities in (("before", before), ("active", active), ("after", after)):
+            changed["Cycles"][0][snapshot]["DcpProcesses"] = identities
+        self.write(kind + ".json", changed)
+
+    def test_a_baseline_dcp_process_that_exited_after_the_active_inventory_is_accepted(self):
+        self.change_dcp(before=["10:1", "20:2"], active=["10:1", "20:2", "30:3"], after=["20:2"])
+        self.assertTrue(GATE.validate(self.directory, self.cli)["accepted"])
+
+    def test_a_baseline_dcp_process_that_exited_before_the_active_inventory_is_accepted(self):
+        self.change_dcp(before=["10:1", "20:2"], active=["20:2", "30:3"], after=["20:2"])
+        self.assertTrue(GATE.validate(self.directory, self.cli)["accepted"])
+
+    def test_a_new_dcp_process_is_refused_even_when_a_baseline_one_has_gone(self):
+        self.change_dcp(before=["10:1"], active=["10:1", "30:3"], after=["30:3"])
+        with self.assertRaisesRegex(ValueError, "A native process outside the baseline is still present"):
+            GATE.validate(self.directory, self.cli)
+
+    def test_a_dcp_process_alive_before_and_after_must_be_in_the_active_inventory(self):
+        self.change_dcp(before=["10:1"], active=["30:3"], after=["10:1"])
+        with self.assertRaisesRegex(ValueError, "An active topology lost a foreign native process"):
+            GATE.validate(self.directory, self.cli)
+
+    def test_a_missing_baseline_container_network_volume_or_journal_is_refused(self):
+        kind = "warm-host-compiled-image"
+        for field, created in (("Containers", "container"), ("Networks", "network"), ("Volumes", "volume"), ("Journals", None)):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(self.reports[kind])
+                cycle = changed["Cycles"][0]
+                if created is None:
+                    cycle["before"][field] = cycle["active"][field] = ["/synthetic/journals/vouchfx-foreign.json"]
+                else:
+                    del cycle["after"]["Created"][created + ":foreign-" + created]
+                cycle["after"][field] = []
+                self.write(kind + ".json", changed)
+                with self.assertRaisesRegex(ValueError, "Foreign identities or owned release changed the baseline"):
+                    GATE.validate(self.directory, self.cli)
+
     def test_profile_and_env_file_and_path_coverage_cannot_be_waived(self):
         self.reject_report("compose-capabilities", lambda report: report["Cycles"][0].update(selectedServices=["web", "excluded"]))
         self.reject_report("compose-capabilities", lambda report: report["Cycles"][0].update(interpolationFiles=["second.env", "first.env"]))
