@@ -17,9 +17,23 @@
 // makes the query and the rm operations impossible to point at any resource this run did not
 // create: unrelated containers (e.g. ollapoc-*) carry no usvc-dev labels at all.
 //
+// DCP PROCESSES: this class also checks that the dcp and dcpctrl processes a topology started exit
+// on their own. Teardown does not wait for them: HeadlessTopology.DisposeAsync can return while one
+// is still finishing. Two tests therefore allow a fixed time after teardown, one for a normal
+// dispose and one for a start that fails its readiness check, and only observe the processes.
+//
+// That check covers the whole machine, so it needs no other topology to start on the same machine
+// meanwhile: a DCP process started by another program during the test would be counted as ours. This
+// is a deliberate exception to the rule in AssemblyInfo.cs against assuming exclusive use of a
+// machine-wide resource. Filtering by parent process could miss the detached API server, which is
+// the process most likely to linger, and a false failure is safer than a missed survivor. Tests in
+// this assembly are serial. For a local run, run this class alone or pass -m:1 to dotnet test.
+//
 // Run with:  dotnet test --filter "requires=docker&FullyQualifiedName~TopologyTeardownLeak"
 // Excluded from non-Docker CI:  dotnet test --filter "requires!=docker"
 using System.Diagnostics;
+using System.Globalization;
+using Vouchfx.Engine.Authoring.Model;
 using Vouchfx.Engine.Orchestration;
 using Vouchfx.TestSupport;
 using Xunit;
@@ -28,13 +42,20 @@ using Xunit.Abstractions;
 namespace Vouchfx.Engine.Orchestration.Tests;
 
 /// <summary>
-/// Docker-gated regression test proving <see cref="HeadlessTopology.DisposeAsync"/> leaves no
-/// orphaned containers or networks behind for the current run.
+/// Docker-gated regression tests proving <see cref="HeadlessTopology.DisposeAsync"/> leaves no
+/// orphaned containers or networks behind for the current run, and that every DCP process a
+/// topology started exits within <see cref="DcpExitBound"/> of its teardown.
 /// </summary>
 /// <remarks>
-/// All residue assertions and the self-cleanup safety net are scoped to the DCP
+/// <para>
+/// All container and network assertions and the self-cleanup safety net are scoped to the DCP
 /// <c>com.microsoft.developer.usvc-dev.creatorProcessId</c> value discovered at runtime from the
-/// probe container, so the test can never enumerate or remove a resource it did not create.
+/// probe container, so the tests can never remove a resource they did not create.
+/// </para>
+/// <para>
+/// The process checks are machine-wide and read-only: they count every DCP process that appears
+/// while the topology runs, and never stop one. The file header says what that requires of the host.
+/// </para>
 /// </remarks>
 public sealed class TopologyTeardownLeakTests
 {
@@ -77,6 +98,23 @@ public sealed class TopologyTeardownLeakTests
     /// holds it to.
     /// </remarks>
     private const int StderrBudget = 2_000;
+
+    /// <summary>The image every probe in the process checks runs. It listens on port 80 only.</summary>
+    private const string ProbeImage = "traefik/whoami@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44";
+
+    /// <summary>
+    /// How long a DCP process may outlive the teardown of the topology that started it. Matches
+    /// <c>ClosureWaitBound</c> in
+    /// <c>tests/Vouchfx.Cli.Tests/EnvironmentTopologyDurabilityDockerTests.cs</c>. Do not raise it:
+    /// a process that outlives it is a teardown defect.
+    /// </summary>
+    private static readonly TimeSpan DcpExitBound = TimeSpan.FromSeconds(30);
+
+    /// <summary>Interval between two reads of the DCP process list.</summary>
+    private static readonly TimeSpan DcpPollInterval = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How often one read of the DCP process list is tried before its error fails the test.</summary>
+    private const int DcpReadAttempts = 3;
 
     private readonly ITestOutputHelper _output;
 
@@ -205,6 +243,375 @@ public sealed class TopologyTeardownLeakTests
             {
                 ForceCleanupForThisRun($"label={CreatorProcessIdLabel}={creatorPid}");
             }
+        }
+    }
+
+    /// <summary>
+    /// Disposes a healthy one-container topology and asserts that every DCP process it started has
+    /// exited within <see cref="DcpExitBound"/> of <see cref="HeadlessTopology.DisposeAsync"/>
+    /// returning.
+    /// </summary>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Topology_Dispose_EveryDcpProcessItStartedExitsWithinBound()
+    {
+        var runToken = "exitprobe" + Guid.NewGuid().ToString("N")[..8];
+        var sampler = DcpProcessSampler.Start();
+        HeadlessTopology? topology = null;
+        string? creatorPid = null;
+        try
+        {
+            topology = await HeadlessTopology.StartAsync(
+                appHostAssemblyName: AppHostAssemblyName,
+                configureResources: b => b.AddContainer(runToken, ProbeImage));
+
+            var creationClock = Stopwatch.StartNew();
+            while ((creatorPid = TryDiscoverCreatorPidForProbe(runToken)) is null
+                && creationClock.Elapsed < TimeSpan.FromSeconds(60))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+            }
+
+            Assert.True(
+                creatorPid is not null,
+                $"PRECONDITION/ENVIRONMENT: DCP did not create a container named '{runToken}*' within 60s.");
+
+            // Without a live process here, the wait below would pass without having checked anything.
+            Assert.True(
+                sampler.ReadStartedAndAlive().Count > 0,
+                "PRECONDITION: no dcp or dcpctrl process started by this topology was observed alive "
+                + "just before DisposeAsync, so the test cannot say anything about their exit.");
+
+            await topology.DisposeAsync();
+            var sinceTeardown = Stopwatch.StartNew();
+            topology = null;
+
+            var started = await sampler.StopAsync();
+            await AssertDcpProcessesExitWithinBoundAsync(started, sinceTeardown);
+        }
+        finally
+        {
+            await sampler.DisposeAsync();
+            await DisposeQuietlyAsync(topology);
+            if (creatorPid is not null)
+            {
+                ForceCleanupForThisRun($"label={CreatorProcessIdLabel}={creatorPid}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts a topology whose readiness check can never pass and asserts that every DCP process it
+    /// started has exited within <see cref="DcpExitBound"/> of the failed start returning.
+    /// </summary>
+    /// <remarks>
+    /// The service declares port 8080 while its container listens on port 80 only. DCP can allocate
+    /// the endpoint, so the start succeeds and the health gate then times out.
+    /// <see cref="SuiteTopology"/> disposes the topology before it rethrows.
+    /// </remarks>
+    [Fact]
+    [Trait("requires", "docker")]
+    public async Task Topology_ReadinessFailure_EveryDcpProcessItStartedExitsWithinBound()
+    {
+        var runToken = "unready" + Guid.NewGuid().ToString("N")[..8];
+        var environment = new EnvironmentSpec(
+            Services: new Dictionary<string, ServiceSpec>
+            {
+                [runToken] = new ServiceSpec(
+                    Image: ProbeImage,
+                    Project: null,
+                    ImagePullPolicy: null,
+                    HttpPort: 8080,
+                    Env: null),
+            },
+            Dependencies: null,
+            Seed: null,
+            ImageRegistry: null,
+            ImagePullPolicy: null);
+
+        // A failed start writes a diagnostic capture. Keep it out of the user's real directory.
+        var scratch = Path.Combine(
+            Path.GetTempPath(), "vouchfx-dcp-exit-" + Guid.NewGuid().ToString("N"));
+        var originalOverride = Environment.GetEnvironmentVariable(DcpCapture.DirectoryOverrideVariable);
+
+        var sampler = DcpProcessSampler.Start();
+        SuiteTopology? topology = null;
+        try
+        {
+            Environment.SetEnvironmentVariable(DcpCapture.DirectoryOverrideVariable, scratch);
+
+            OrchestrationException? failure = null;
+            try
+            {
+                topology = await SuiteTopology.StartAsync(
+                    environment,
+                    AppHostAssemblyName,
+                    startupTimeout: TimeSpan.FromSeconds(8));
+            }
+            catch (OrchestrationException ex)
+            {
+                failure = ex;
+            }
+
+            var sinceTeardown = Stopwatch.StartNew();
+            var observedBeforeReturn = sampler.StartedCount;
+            var started = await sampler.StopAsync();
+
+            Assert.True(failure is not null, "PRECONDITION: the start was expected to fail its readiness check.");
+
+            // The kind alone is not enough: the classifier also gives it to timeouts during the start.
+            Assert.Equal(OrchestrationErrorKind.HealthGate, failure.Info.Kind);
+            Assert.Equal(ResourceAcquisitionStage.Readiness, failure.AcquisitionStage);
+
+            Assert.True(
+                observedBeforeReturn > 0,
+                "PRECONDITION: no dcp or dcpctrl process started by this topology was observed before "
+                + "the failed start returned, so the test cannot say anything about their exit.");
+
+            await AssertDcpProcessesExitWithinBoundAsync(started, sinceTeardown);
+        }
+        finally
+        {
+            await sampler.DisposeAsync();
+            await DisposeQuietlyAsync(topology);
+            Environment.SetEnvironmentVariable(DcpCapture.DirectoryOverrideVariable, originalOverride);
+            DeleteScratchQuietly(scratch);
+            CleanUpContainersOfFailedStart(runToken);
+        }
+    }
+
+    // ── DCP process helpers ────────────────────────────────────────────────────
+
+    /// <summary>One DCP process. The id alone is not an identity, because the system reuses ids.</summary>
+    private sealed record DcpProcess(int Pid, DateTime StartedUtc, string Name)
+    {
+        public override string ToString() =>
+            string.Create(CultureInfo.InvariantCulture, $"{Name} (id {Pid}, started {StartedUtc:O})");
+    }
+
+    /// <summary>
+    /// Waits until none of <paramref name="started"/> is alive, or fails naming the survivors once a
+    /// read made at or after <see cref="DcpExitBound"/> still finds one.
+    /// </summary>
+    /// <param name="started">The processes the topology started.</param>
+    /// <param name="sinceTeardown">Running since the teardown returned to the test.</param>
+    private async Task AssertDcpProcessesExitWithinBoundAsync(
+        IReadOnlyCollection<DcpProcess> started, Stopwatch sinceTeardown)
+    {
+        _output.WriteLine($"DCP processes started by the topology: {string.Join(", ", started)}");
+
+        while (true)
+        {
+            // Taken before the read, so that a failure is only ever decided by a read made at or
+            // after the limit.
+            var readAt = sinceTeardown.Elapsed;
+            var survivors = ReadDcpProcesses();
+            survivors.IntersectWith(started);
+
+            if (survivors.Count == 0)
+            {
+                _output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The last one was seen to have exited {sinceTeardown.Elapsed.TotalMilliseconds:F0} ms after teardown returned."));
+                return;
+            }
+
+            if (readAt >= DcpExitBound)
+            {
+                Assert.Fail(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{survivors.Count} DCP process(es) were still alive {readAt.TotalSeconds:F1} s after teardown returned (limit {DcpExitBound.TotalSeconds:F0} s): {string.Join(", ", survivors)}"));
+            }
+
+            await Task.Delay(DcpPollInterval);
+        }
+    }
+
+    /// <summary>Reads every <c>dcp</c> and <c>dcpctrl</c> process on the machine.</summary>
+    /// <remarks>
+    /// A process that exits between the listing and the read raises
+    /// <see cref="InvalidOperationException"/> and counts as gone. A
+    /// <see cref="System.ComponentModel.Win32Exception"/> does not say that, so the whole read is
+    /// repeated and the last attempt's error propagates: a failed read must never look like an exit.
+    /// </remarks>
+    private static HashSet<DcpProcess> ReadDcpProcesses()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var processes = Array.Empty<Process>();
+            try
+            {
+                processes = Process.GetProcesses();
+                var found = new HashSet<DcpProcess>();
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        if (process.ProcessName is "dcp" or "dcpctrl")
+                        {
+                            found.Add(new DcpProcess(
+                                process.Id, process.StartTime.ToUniversalTime(), process.ProcessName));
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Exited since the listing.
+                    }
+                }
+
+                return found;
+            }
+            catch (System.ComponentModel.Win32Exception) when (attempt < DcpReadAttempts)
+            {
+                // Read the whole list again.
+            }
+            finally
+            {
+                foreach (var process in processes)
+                {
+                    process.Dispose();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records every DCP process that appears after <see cref="Start"/>, by reading the process list
+    /// in the background until <see cref="StopAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// A process that lives for less than one interval can be missed. It has then already exited, so
+    /// it cannot break the limit.
+    /// </remarks>
+    private sealed class DcpProcessSampler : IAsyncDisposable
+    {
+        private readonly HashSet<DcpProcess> _before = ReadDcpProcesses();
+        private readonly HashSet<DcpProcess> _started = new();
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Task _loop;
+
+        private DcpProcessSampler() => _loop = Task.Run(SampleUntilStoppedAsync);
+
+        /// <summary>Takes the snapshot of processes that are never counted, then starts sampling.</summary>
+        internal static DcpProcessSampler Start() => new();
+
+        /// <summary>How many processes have been counted so far.</summary>
+        internal int StartedCount
+        {
+            get
+            {
+                lock (_started)
+                {
+                    return _started.Count;
+                }
+            }
+        }
+
+        /// <summary>Reads the list now, counts what is new, and returns the counted processes alive in it.</summary>
+        internal HashSet<DcpProcess> ReadStartedAndAlive()
+        {
+            var alive = ReadDcpProcesses();
+            alive.ExceptWith(_before);
+            lock (_started)
+            {
+                _started.UnionWith(alive);
+            }
+
+            return alive;
+        }
+
+        /// <summary>
+        /// Stops the background reads, takes one more, and returns every process counted. Rethrows
+        /// an error of the background reads.
+        /// </summary>
+        internal async Task<IReadOnlyCollection<DcpProcess>> StopAsync()
+        {
+            await _stop.CancelAsync();
+            await _loop;
+            ReadStartedAndAlive();
+            lock (_started)
+            {
+                return _started.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Ends the background reads on a path that did not reach <see cref="StopAsync"/>. Such a
+        /// path is already failing, so an error of the reads must not replace that failure.
+        /// </summary>
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            await _loop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _stop.Dispose();
+        }
+
+        private async Task SampleUntilStoppedAsync()
+        {
+            while (!_stop.IsCancellationRequested)
+            {
+                ReadStartedAndAlive();
+                await Task.Delay(DcpPollInterval, _stop.Token)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
+    }
+
+    /// <summary>Disposes a topology that a failing test left running, without replacing its failure.</summary>
+    private async Task DisposeQuietlyAsync(IAsyncDisposable? topology)
+    {
+        if (topology is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await topology.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            _output.WriteLine($"Clean-up: disposing the topology failed with {ex.GetType().Name}.");
+        }
+    }
+
+    /// <summary>Deletes the redirected capture directory. A leftover must not decide the test.</summary>
+    private static void DeleteScratchQuietly(string scratch)
+    {
+        try
+        {
+            if (Directory.Exists(scratch))
+            {
+                Directory.Delete(scratch, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover in the temporary directory is harmless.
+        }
+    }
+
+    /// <summary>
+    /// Removes what a failed start left in Docker. There is no topology object to ask, so the creator
+    /// id is looked up by the run token. When no such container remains there is no label to use.
+    /// </summary>
+    private void CleanUpContainersOfFailedStart(string runToken)
+    {
+        string? creatorPid;
+        try
+        {
+            creatorPid = TryDiscoverCreatorPidForProbe(runToken);
+        }
+        catch (Exception ex)
+        {
+            // Runs from a finally: a docker error here must not replace the test's own result.
+            _output.WriteLine($"Clean-up: looking up the probe container failed with {ex.GetType().Name}.");
+            return;
+        }
+
+        if (creatorPid is not null)
+        {
+            ForceCleanupForThisRun($"label={CreatorProcessIdLabel}={creatorPid}");
         }
     }
 
