@@ -398,13 +398,14 @@ public static class OrchestrationErrorClassifier
     /// Both inputs are read from the exception the caller already has: the signature from its
     /// message (the same case-insensitive substring rule as every other heuristic here), and the
     /// capture summary from <see cref="Exception.Data"/>, where it was attached wherever a flush
-    /// ran. Five sites flush before classifying, and naming only the start path would misdescribe
-    /// the ones
-    /// this enrichment is mostly for: the health-gate catch and the discovery catch in
-    /// <c>SuiteTopology</c>, the two gate catches in <c>StubTopology</c>, and
-    /// <c>HeadlessTopology.StartAsync</c>'s own. Each flushes BEFORE calling this method, which
-    /// is what puts the summary in reach; the ordering is pinned by
-    /// <c>DcpArmingWindowCensusTests.EveryCatchThatClassifies_FlushesFirst</c>. An exception
+    /// ran. Five sites flush before classification, and naming only the start path would
+    /// misdescribe the ones this enrichment is mostly for: the health-gate catch and the
+    /// discovery catch in <c>SuiteTopology</c>, the two gate catches in <c>StubTopology</c>, and
+    /// <c>HeadlessTopology.StartCoreAsync</c>'s own. Each flushes BEFORE the exception is
+    /// classified, which is what puts the summary in reach.
+    /// <c>DcpArmingWindowCensusTests.EveryCatchThatClassifies_FlushesFirst</c> pins that order for
+    /// the four post-start catches only. <c>StartCoreAsync</c> flushes before it rethrows, so its
+    /// caller can only classify afterwards; that test does not cover its flush. An exception
     /// carrying neither is returned untouched, which is every classification this repository made
     /// before the recorder existed.
     /// </para>

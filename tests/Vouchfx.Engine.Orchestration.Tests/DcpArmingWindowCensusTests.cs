@@ -16,7 +16,7 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// exit were added beside them — and an enumeration in a test is a claim of completeness that
 /// nothing checks, the same failure mode this repository's ASCII census remarks warn about. The
 /// version below asserts a RULE instead, over the syntax tree: within the region between
-/// <c>HeadlessTopology.StartAsync</c> returning and the topology being handed to its caller,
+/// the call that starts the headless host returning and the topology being handed to its caller,
 /// <em>every</em> exit complies. A new catch clause or a new return statement is covered the
 /// moment it is written, because the census enumerates them rather than naming them.
 /// </para>
@@ -34,7 +34,7 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// <strong>Six rules, and each rule's limits are stated in its own remarks rather than in this
 /// header.</strong> Rules 1 and 2 close the two exits above; rule 3 orders the flush ahead of the
 /// classification that has to read it; rules 4 and 5 pin the two halves of the hand-off at the
-/// START of the window — that <c>HeadlessTopology.StartAsync</c> gives the recorder to the
+/// START of the window — that <c>HeadlessTopology.StartCoreAsync</c> gives the recorder to the
 /// topology it returns, and that it drops one only from a failure path; rule 6 pins the CALL SITES
 /// themselves — every invocation under <c>src/</c>, counted rather than the files holding them —
 /// so rules 1–3's <c>InlineData</c> cannot silently go stale. Read the rule, not this
@@ -54,14 +54,14 @@ public sealed class DcpArmingWindowCensusTests
 {
     /// <summary>
     /// The name by which rules 4 and 5 identify the recorder inside
-    /// <c>HeadlessTopology.StartAsync</c>. A
+    /// <c>HeadlessTopology.StartCoreAsync</c>. A
     /// syntax census has no symbol table, so the spelling IS the subject — but a RENAME does not
     /// go quiet: it renames the two failure-path <c>recorder?.Dispose()</c> receivers too, so rule
     /// 4's first vacuity guard, which counts BOTH disposal scans, reddens first — a rename leaves
     /// nothing in the method spelled like the seed, so neither scan finds anything — and rule 5
     /// reddens on the
     /// hand-off argument as well. Rule 4's second vacuity guard covers the narrower case those two
-    /// miss: a DECLARATION hoisted out of <c>StartAsync</c> while the disposals still spell it.
+    /// miss: a DECLARATION hoisted out of <c>StartCoreAsync</c> while the disposals still spell it.
     /// </summary>
     /// <remarks>
     /// Rule 4's disposal MATCHING does not compare against this constant directly. It SEEDS
@@ -216,9 +216,9 @@ public sealed class DcpArmingWindowCensusTests
     /// </para>
     /// <para>
     /// <strong>Scoped to the POST-START region deliberately.</strong> The catches around
-    /// <c>HeadlessTopology.StartAsync</c> also classify and must NOT flush: no topology exists to
-    /// flush yet, and <c>StartAsync</c> has already flushed and dropped its own recorder on the
-    /// way out.
+    /// <c>HeadlessTopology.StartForHealthGatedCallerAsync</c> also classify and must NOT flush: no
+    /// topology exists to flush yet, and that start has already dropped its own recorder on the
+    /// way out, flushing it first where a capture is due.
     /// </para>
     /// <para>
     /// <strong>What it does not reach.</strong> A failure that never calls <c>Classify</c> —
@@ -268,11 +268,11 @@ public sealed class DcpArmingWindowCensusTests
     }
 
     /// <summary>
-    /// Rule 4 — <c>HeadlessTopology.StartAsync</c> never drops the recorder on its way OUT.
+    /// Rule 4 — <c>HeadlessTopology.StartCoreAsync</c> never drops the recorder on its way OUT.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The far end of the arming window belongs to the CALLER, not to <c>StartAsync</c>: dropping
+    /// The far end of the arming window belongs to the CALLER, not to <c>StartCoreAsync</c>: dropping
     /// here means a fault surfacing at a health gate has its evidence buffered and then discarded,
     /// which is the shape this feature originally shipped. MEASURED: inserting
     /// <c>recorder?.Dispose();</c> immediately before the <c>return new HeadlessTopology(app,
@@ -280,7 +280,7 @@ public sealed class DcpArmingWindowCensusTests
     /// </para>
     /// <para>
     /// The rule is therefore stated as a location rather than as a presence: within
-    /// <c>StartAsync</c>'s body, every disposal of the recorder spelled as a <c>Dispose</c> call or
+    /// <c>StartCoreAsync</c>'s body, every disposal of the recorder spelled as a <c>Dispose</c> call or
     /// as a <c>using</c> must sit inside a <c>catch</c>.
     /// Both legitimate drops are failure-path drops, so the constraint costs nothing and refuses
     /// the mutation above by construction. The behavioural half is
@@ -299,7 +299,7 @@ public sealed class DcpArmingWindowCensusTests
     /// and of <c>DcpRecorderFactoryCensusTests</c> passed. The rule now refuses, alongside the
     /// invocations, a using DECLARATION over the recorder local or over an alias of it, a using
     /// STATEMENT declaring either, and a using STATEMENT taking it as a resource expression — all
-    /// of them dispose the recorder at a scope <c>StartAsync</c> owns, which is the drop mutation
+    /// of them dispose the recorder at a scope <c>StartCoreAsync</c> owns, which is the drop mutation
     /// above by another spelling.
     /// </para>
     /// <para>
@@ -346,9 +346,9 @@ public sealed class DcpArmingWindowCensusTests
     [Fact]
     public void StartAsync_DisposesTheRecorderOnlyFromInsideACatch()
     {
-        var start = PublicStartAsync("HeadlessTopology.cs");
+        var start = StartCoreAsyncIn("HeadlessTopology.cs");
 
-        // Every name that refers to the recorder inside StartAsync, computed once and used by the
+        // Every name that refers to the recorder inside StartCoreAsync, computed once and used by the
         // invocation scan below as well as by all three `using` shapes. The seed is the
         // declaration's own name; the closure is what makes `var alias = recorder;` two statements
         // above a disposal count as a disposal of the recorder. See RecorderNamesIn for the fixed
@@ -367,7 +367,7 @@ public sealed class DcpArmingWindowCensusTests
         // offender projection below reuses this same list.
         var usingDisposals = UsingDisposalsOf(start, names).ToList();
 
-        // Guard against a vacuous pass: a StartAsync that never drops the recorder on any failure
+        // Guard against a vacuous pass: a StartCoreAsync that never drops the recorder on any failure
         // path leaks the buffer instead of leaking the window, which is a different defect but
         // not a green one.
         //
@@ -381,7 +381,7 @@ public sealed class DcpArmingWindowCensusTests
         // vacuity that was not one and said nothing about the property it exists for.
         Assert.True(
             disposals.Count + usingDisposals.Count > 0,
-            "HeadlessTopology.StartAsync disposes the #420 recorder on no path at all - neither "
+            "HeadlessTopology.StartCoreAsync disposes the #420 recorder on no path at all - neither "
             + "as a `Dispose` invocation nor through a `using` - or on none this census can see "
             + "under the name `" + RecorderLocal + "`, so this rule has nothing to judge and would "
             + "pass on any arrangement. If the local was renamed, re-aim RecorderLocal rather than "
@@ -390,13 +390,13 @@ public sealed class DcpArmingWindowCensusTests
 
         // The second vacuity guard, and it belongs to the `using` half specifically: that half
         // finds the recorder by the SPELLING of its local, so a DECLARATION that has left
-        // StartAsync - hoisted to a field, or taken as a parameter - while the two failure-path
+        // StartCoreAsync - hoisted to a field, or taken as a parameter - while the two failure-path
         // `recorder?.Dispose()` calls still spell it would leave the using scan matching nothing
         // and this rule green on a method it no longer describes. A RENAME is not that case: it
         // renames those two receivers too, so the combined vacuity guard above reddens first (both
         // scans then find nothing, because the set is just the unmatched seed), and rule 5
         // reddens on the hand-off argument. DcpRecorderFactoryCensusTests pins the declarator count
-        // inside StartAsync as well, so this guard is defence in depth - it keeps this rule's own
+        // inside StartCoreAsync as well, so this guard is defence in depth - it keeps this rule's own
         // vacuity stated inside this rule, which is the convention the rest of the file follows.
         //
         // What it does NOT do, stated because the guard above invites the stronger reading: it
@@ -410,15 +410,15 @@ public sealed class DcpArmingWindowCensusTests
         var declarations = start.DescendantNodes()
             .OfType<VariableDeclaratorSyntax>()
             .Where(d => d.Identifier.Text == RecorderLocal)
-            // Rule 2's lambda boundary again: a declarator inside a closure is not StartAsync's.
+            // Rule 2's lambda boundary again: a declarator inside a closure is not StartCoreAsync's.
             .Where(d => !d.Ancestors().TakeWhile(a => a != start).Any(IsLambdaBoundary))
             .ToList();
 
         Assert.True(
             declarations.Count > 0,
-            $"no local named `{RecorderLocal}` is declared in HeadlessTopology.StartAsync, so the "
+            $"no local named `{RecorderLocal}` is declared in HeadlessTopology.StartCoreAsync, so the "
             + "`using` half of this rule is scanning for a name that no longer exists and would "
-            + "pass on any disposal shape. The declaration moved out of StartAsync - re-aim this "
+            + "pass on any disposal shape. The declaration moved out of StartCoreAsync - re-aim this "
             + "rule rather than deleting it.");
 
         var offenders = disposals
@@ -436,7 +436,7 @@ public sealed class DcpArmingWindowCensusTests
         Assert.True(
             offenders.Count == 0,
             $"{offenders.Count} disposal(s) of the `{RecorderLocal}` local (or a name bound from "
-            + "it) in HeadlessTopology.StartAsync sit outside a catch clause, so the #420 arming "
+            + "it) in HeadlessTopology.StartCoreAsync sit outside a catch clause, so the #420 arming "
             + "window closes when the start returns rather than when the caller reports the "
             + "topology ready. The recorder is handed to the returned topology and dropped by "
             + "SuiteTopology/StubTopology (or by DisposeAsync); it must only be disposed here on "
@@ -457,7 +457,7 @@ public sealed class DcpArmingWindowCensusTests
     [Fact]
     public void StartAsync_ConstructsTheReturnedTopologyWithTheRecorder()
     {
-        var start = PublicStartAsync("HeadlessTopology.cs");
+        var start = StartCoreAsyncIn("HeadlessTopology.cs");
 
         var handOff = start.DescendantNodes()
             .OfType<ReturnStatementSyntax>()
@@ -468,7 +468,7 @@ public sealed class DcpArmingWindowCensusTests
 
         Assert.True(
             handOff,
-            "HeadlessTopology.StartAsync no longer hands the #420 recorder to the topology it "
+            "HeadlessTopology.StartCoreAsync no longer hands the #420 recorder to the topology it "
             + "returns, so the arming window closes when the start returns rather than when the "
             + "topology is ready.");
     }
@@ -480,11 +480,18 @@ public sealed class DcpArmingWindowCensusTests
     /// <remarks>
     /// <para>
     /// Rules 1, 2 and 3 pin two files by name. That is a complete census only while those two files
-    /// hold every call to <c>HeadlessTopology.StartAsync</c> that owns the far end of the arming
+    /// hold every call that starts a <c>HeadlessTopology</c> and so owns the far end of the arming
     /// window — and nothing checked it. A third caller could be added tomorrow, never drop or
     /// flush the recorder, and every row above would stay green while describing a set that no
     /// longer matched reality: an enumeration standing in for a property, which is the failure
     /// mode this file's own header warns about.
+    /// </para>
+    /// <para>
+    /// <strong>BOTH ENTRY POINTS count.</strong> The two callers use the internal
+    /// <c>StartForHealthGatedCallerAsync</c>, but a caller under <c>src/</c> that used the public
+    /// <c>StartAsync</c> would own an arming window just the same, so matching only the internal
+    /// name would let it go unnoticed. Which of the two each caller must use is a separate rule:
+    /// <c>StartupReadinessWiringCensusTests.StartupControlledSuppression_IsRequestedOnlyBySuiteAndStubTopology</c>.
     /// </para>
     /// <para>
     /// <strong>CALL SITES rather than files, because the first version of this rule could not tell
@@ -495,7 +502,7 @@ public sealed class DcpArmingWindowCensusTests
     /// topology type (<see cref="PostStartTry"/>), so a second call in another member of the same
     /// file sits outside everything this census looks at — and would own an arming window nobody
     /// drops or flushes. A PROSE mention was indistinguishable from a call as well:
-    /// <c>SuiteTopology.cs</c> names the method in its own header comment, so that file was being
+    /// <c>SuiteTopology.cs</c> named the method in its own header comment, so that file was being
     /// counted for two reasons of which only one is a call. The rule now enumerates INVOCATION
     /// NODES with Roslyn, and the count is part of the assertion.
     /// </para>
@@ -530,8 +537,8 @@ public sealed class DcpArmingWindowCensusTests
     /// exotic — the BARE or <c>this.</c>-qualified form, because
     /// <see cref="StartAsyncCallSitesIn"/> requires a
     /// <see cref="MemberAccessExpressionSyntax"/> whose receiver names the type. A bare
-    /// <c>StartAsync(...)</c> can only be written from inside <c>HeadlessTopology</c> itself, and a
-    /// <c>this.</c>-qualified one not even there — <c>StartAsync</c> is static — so the gap is
+    /// call can only be written from inside <c>HeadlessTopology</c> itself, and a
+    /// <c>this.</c>-qualified one not even there — both entry points are static — so the gap is
     /// confined to a self-call spelled without the type name. None of the four occurs under
     /// <c>src/</c> today. Build output (<c>bin</c>, <c>obj</c>) is skipped so a generated source
     /// cannot join the population.
@@ -548,7 +555,7 @@ public sealed class DcpArmingWindowCensusTests
     /// <c>HeadlessTopology.cs</c> is no longer excluded, and the exclusion's disappearance is a
     /// consequence of the change rather than a relaxation. The text scan needed it because the
     /// method's own declaration and remarks spell the name; an invocation census sees neither — a
-    /// declaration is not an invocation, and remarks are trivia. Should <c>StartAsync</c> ever call
+    /// declaration is not an invocation, and remarks are trivia. Should an entry point ever call
     /// itself through the TYPE NAME, that call WOULD own a window and this rule should say so; a
     /// self-call spelled bare is the gap named above.
     /// </para>
@@ -589,7 +596,8 @@ public sealed class DcpArmingWindowCensusTests
 
         Assert.True(
             callSites.Select(site => site.File).SequenceEqual(covered, StringComparer.Ordinal),
-            "the set of HeadlessTopology.StartAsync CALL SITES under src/ has changed, so this "
+            "the set of CALL SITES under src/ that start a HeadlessTopology, through StartAsync or "
+            + "StartForHealthGatedCallerAsync, has changed, so this "
             + "census's InlineData no longer enumerates every owner of the #420 arming window. "
             + "Expected exactly one call in each of " + string.Join(", ", covered) + "; found: "
             + found
@@ -630,7 +638,7 @@ public sealed class DcpArmingWindowCensusTests
         return (candidates[0], candidates[0].Catches.ToArray());
     }
 
-    /// <summary>One call to <c>HeadlessTopology.StartAsync</c>, by file and line.</summary>
+    /// <summary>One call to a <c>HeadlessTopology</c> entry point, by file and line.</summary>
     /// <remarks>
     /// Rendered at rule 6's single call site rather than by a <c>Display</c> member of its own.
     /// Such a member cannot be <c>private</c> — a nested type's private members are NOT reachable
@@ -641,7 +649,8 @@ public sealed class DcpArmingWindowCensusTests
     private sealed record StartAsyncCallSite(string File, int Line);
 
     /// <summary>
-    /// Every <c>HeadlessTopology.StartAsync(...)</c> INVOCATION in one source file.
+    /// Every INVOCATION of <c>HeadlessTopology.StartAsync</c> or
+    /// <c>HeadlessTopology.StartForHealthGatedCallerAsync</c> in one source file.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -668,7 +677,8 @@ public sealed class DcpArmingWindowCensusTests
             .OfType<InvocationExpressionSyntax>())
         {
             if (invocation.Expression is not MemberAccessExpressionSyntax access
-                || access.Name.Identifier.ValueText != "StartAsync")
+                || access.Name.Identifier.ValueText
+                    is not ("StartAsync" or "StartForHealthGatedCallerAsync"))
             {
                 continue;
             }
@@ -710,13 +720,15 @@ public sealed class DcpArmingWindowCensusTests
                 string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The single public <c>StartAsync</c> declared in <paramref name="fileName"/>.</summary>
-    private static MethodDeclarationSyntax PublicStartAsync(string fileName) =>
+    /// <summary>
+    /// The single <c>StartCoreAsync</c> declared in <paramref name="fileName"/>: the body both
+    /// entry points delegate to. <see cref="DcpRecorderFactoryCensusTests"/> pins that delegation.
+    /// </summary>
+    private static MethodDeclarationSyntax StartCoreAsyncIn(string fileName) =>
         Parse(fileName)
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.Text == "StartAsync"
-                && m.Modifiers.Any(SyntaxKind.PublicKeyword));
+            .Single(m => m.Identifier.Text == "StartCoreAsync");
 
     /// <summary>
     /// Every name inside <paramref name="method"/> that refers to the recorder: the declaration's
@@ -734,7 +746,7 @@ public sealed class DcpArmingWindowCensusTests
     /// order: it is a property of the traversal, not of the rule, and a rule whose correctness
     /// rests on an enumeration order nothing here pins is a rule that breaks quietly. Locals are
     /// finite and each is added once, so the iteration terminates on any method; on today's
-    /// StartAsync it costs one sweep that adds nothing.
+    /// StartCoreAsync it costs one sweep that adds nothing.
     /// </para>
     /// <para>
     /// <strong>What it deliberately does not follow, and why the line is drawn here.</strong> Only
@@ -757,7 +769,7 @@ public sealed class DcpArmingWindowCensusTests
     /// an alias — declared in a sibling block the alias never reaches, say — is treated as the
     /// recorder and its disposal is refused. That is a false red, loud and re-aimable at the line
     /// it names, rather than the silent green a scope-aware version could produce by being wrong
-    /// the other way. Nothing in <c>StartAsync</c> is shaped like that today.
+    /// the other way. Nothing in <c>StartCoreAsync</c> is shaped like that today.
     /// </para>
     /// <para>
     /// Declarators inside a lambda or a local function are NOT excluded, and that is the safe
@@ -873,13 +885,13 @@ public sealed class DcpArmingWindowCensusTests
                     when Aliases(alias.Declaration, names):
                     yield return (alias,
                         "aliased into a `using` declaration, so the recorder is disposed as "
-                        + "StartAsync returns and the post-start capture records nothing");
+                        + "StartCoreAsync returns and the post-start capture records nothing");
                     break;
 
                 case LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } declaration
                     when Declares(declaration.Declaration, names):
                     yield return (declaration,
-                        "declared with `using`, so the recorder is disposed as StartAsync returns "
+                        "declared with `using`, so the recorder is disposed as StartCoreAsync returns "
                         + "and the post-start capture records nothing");
                     break;
 
@@ -920,7 +932,7 @@ public sealed class DcpArmingWindowCensusTests
     /// them inside this rule's stated threat rather than outside it.</strong>
     /// <c>using (recorder!) { }</c>, <c>using ((recorder)) { }</c>,
     /// <c>using ((IDisposable)recorder) { }</c> and <c>recorder!.Dispose()</c> all end the same
-    /// object's lifetime at a scope <c>StartAsync</c> owns; before this helper each of them parsed
+    /// object's lifetime at a scope <c>StartCoreAsync</c> owns; before this helper each of them parsed
     /// to a node rule 4's <see cref="IdentifierNameSyntax"/> test did not accept, and slipped.
     /// </para>
     /// <para>
@@ -980,13 +992,13 @@ public sealed class DcpArmingWindowCensusTests
             Unwrap(v.Initializer?.Value) is IdentifierNameSyntax id
             && names.Contains(id.Identifier.Text));
 
-    // Whether a disposal sits on one of StartAsync's OWN failure paths, which is the only thing
+    // Whether a disposal sits on one of StartCoreAsync's OWN failure paths, which is the only thing
     // this rule exempts. A closure runs when its caller runs it, not when a catch does, so a
     // disposal inside one is refused either way round: a catch INSIDE the closure - the
-    // `AddLogging(lb => ...)` one, say - encloses that closure's body rather than a StartAsync
+    // `AddLogging(lb => ...)` one, say - encloses that closure's body rather than a StartCoreAsync
     // failure path, and a catch OUTSIDE it does not run the closure's body on its own path. Hence
     // both halves: no lambda boundary between the disposal and the method, AND a catch on that
-    // same stretch. Nothing in StartAsync's one closure disposes the recorder today, so this
+    // same stretch. Nothing in StartCoreAsync's one closure disposes the recorder today, so this
     // cannot false-red; it is the shape a future closure would be judged by.
     private static bool InsideACatch(SyntaxNode node, SyntaxNode start)
     {

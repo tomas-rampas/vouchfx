@@ -346,7 +346,7 @@ internal sealed record DcpFlightEntry(
 /// </summary>
 /// <remarks>
 /// <para>
-/// One instance per topology start, created by <see cref="HeadlessTopology.StartAsync"/> and
+/// One instance per topology start, created by <c>HeadlessTopology.StartCoreAsync</c> and
 /// retained by the resulting topology until its caller reports the topology ready. It is
 /// registered alongside -- never instead of -- the host's existing providers, and the filter
 /// rules that route traffic to it are PROVIDER-SCOPED, so raising DCP to

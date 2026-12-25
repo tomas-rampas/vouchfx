@@ -6,6 +6,9 @@
 // error inside the environment error when one never does. Once start-up has completed the same
 // entries describe a real event, and they pass at their original level.
 //
+// That needs a caller that says when start-up has completed. A direct HeadlessTopology.StartAsync
+// has none, so there nothing is held back and the entries pass from the beginning.
+//
 // The last error travels in Exception.Data, not in the message, for the reason DcpCapture.cs
 // records for the capture summary: OrchestrationErrorClassifier classifies on Exception.Message,
 // and words such as "denied" or "not found" in a health-check error must not turn a readiness
@@ -59,12 +62,22 @@ internal sealed class StartupReadinessReporter
 
     private ILogger? _logger;
 
-    // Read by the filter from the pollers' threads, written once by the starting thread.
+    // Read by the filter from the pollers' threads. True from the beginning when nothing is held
+    // back; otherwise written once, by the starting thread.
     private volatile bool _startupCompleted;
 
+    /// <summary>Creates the reporter of one topology start.</summary>
+    /// <param name="holdBackUntilCompleted">
+    /// <see langword="true"/> when the caller awaits the health gates and will call
+    /// <see cref="MarkStartupCompleted"/> after the last one. <see langword="false"/> when nobody
+    /// will, so that health-check entries are not hidden for the topology's whole life.
+    /// </param>
+    internal StartupReadinessReporter(bool holdBackUntilCompleted = true) =>
+        _startupCompleted = !holdBackUntilCompleted;
+
     /// <summary>
-    /// Registers the health-check rule: nothing passes until <see cref="MarkStartupCompleted"/>,
-    /// and from then on <see cref="LogLevel.Warning"/> and above pass unchanged.
+    /// Registers the health-check rule: <see cref="LogLevel.Warning"/> and above pass unchanged,
+    /// but not before <see cref="MarkStartupCompleted"/> when this instance holds entries back.
     /// </summary>
     /// <remarks>
     /// A predicate rather than a level, because the logging infrastructure evaluates a predicate
@@ -135,8 +148,9 @@ internal sealed class StartupReadinessReporter
     internal void MarkStartupCompleted() => _startupCompleted = true;
 
     /// <summary>
-    /// Attaches the most recent unhealthy result in <paramref name="reports"/> to
-    /// <paramref name="exception"/>. Does nothing when no result is unhealthy or none has text.
+    /// Attaches the text of the most recent unhealthy result that has text in
+    /// <paramref name="reports"/> to <paramref name="exception"/>. Does nothing when no result is
+    /// unhealthy or no unhealthy one has text.
     /// </summary>
     internal static void AttachLastError(
         Exception exception, IEnumerable<HealthReportSnapshot> reports)
@@ -144,15 +158,13 @@ internal sealed class StartupReadinessReporter
         ArgumentNullException.ThrowIfNull(exception);
         ArgumentNullException.ThrowIfNull(reports);
 
-        var last = reports
+        // ExceptionText is a whole Exception.ToString(); only its first line is taken, to leave
+        // the stack trace out.
+        var text = reports
             .Where(r => r.Status is not null and not HealthStatus.Healthy)
             .OrderByDescending(r => r.LastRunAt ?? DateTime.MinValue)
-            .FirstOrDefault();
-
-        // ExceptionText is a whole Exception.ToString(); only its first line is not a stack trace.
-        var text = last is null
-            ? null
-            : FirstLine(last.Description) ?? FirstLine(last.ExceptionText);
+            .Select(r => FirstLine(r.Description) ?? FirstLine(r.ExceptionText))
+            .FirstOrDefault(t => t is not null);
 
         if (text is not null)
         {

@@ -4,7 +4,8 @@
 //
 // Pipeline:
 //   1. EnvironmentMapper.Map(environment)       → MappedTopology (Configure, ResolveServices, HealthGateResourceNames)
-//   2. HeadlessTopology.StartAsync(...)         → running DistributedApplication (DisableDashboard, DCP metadata)
+//   2. HeadlessTopology.StartForHealthGatedCallerAsync(...)
+//                                               → running DistributedApplication (DisableDashboard, DCP metadata)
 //   3. Per-gate WaitForResourceHealthyAsync()   → most-specific resource first (§4: database, not server)
 //   4. mapped.ResolveServices(app, ct)          → DiscoveredServices (endpoint URLs + connection strings)
 //
@@ -333,7 +334,7 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
     /// </para>
     /// </param>
     /// <param name="cancellationToken">
-    /// Propagated to <see cref="HeadlessTopology.StartAsync"/>, to each
+    /// Propagated to the <see cref="HeadlessTopology"/> start, to each
     /// health-gate <c>WaitForResourceHealthyAsync</c> call, to REQ-005's probe, and to the seed
     /// applier.  Must be the last parameter (CA1068).
     /// </param>
@@ -491,15 +492,16 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
 
         // ----------------------------------------------------------------
         // Step 2: Start the headless Aspire host.
-        // HeadlessTopology.StartAsync already disposes itself on failure and re-throws;
+        // The headless start already disposes itself on failure and re-throws;
         // we classify that exception as OrchestrationException so callers receive a typed
-        // Environment-error signal (§12.1) rather than a raw Aspire exception. The ONE
-        // exemption is TopologyAuthoringException — see its own catch clause below.
+        // Environment-error signal (§12.1) rather than a raw Aspire exception. Exempt are an
+        // exception that is already classified, a TopologyAuthoringException and a cancellation
+        // the caller asked for — see their own catch clauses below.
         // ----------------------------------------------------------------
         HeadlessTopology topology;
         try
         {
-            topology = await HeadlessTopology.StartAsync(
+            topology = await HeadlessTopology.StartForHealthGatedCallerAsync(
                 appHostAssemblyName: appHostAssemblyName,
                 configureResources: mapped.Configure,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -545,7 +547,7 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
             throw new OrchestrationException(info, ex);
         }
 
-        // HeadlessTopology.StartAsync returned successfully.  Everything below runs
+        // The headless start returned successfully.  Everything below runs
         // inside a try/catch that disposes the topology on failure so containers do not leak.
         try
         {
@@ -600,7 +602,7 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
                     // Environment-error detail without the tail that survives in a CI log.
                     //
                     // Not on a cancellation the caller asked for (Ctrl-C) — see
-                    // HeadlessTopology.StartAsync's catch for why the test is on the caller's
+                    // HeadlessTopology.StartCoreAsync's catch for why the test is on the caller's
                     // token rather than on the exception type.
                     if (!cancellationToken.IsCancellationRequested)
                     {
@@ -762,7 +764,7 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
             }
 
             // Any health-gate or discovery failure: dispose the already-started topology
-            // so containers started by HeadlessTopology.StartAsync do not leak.
+            // so containers started by the headless start do not leak.
             if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
                 await topology.DisposeAfterCallerCancellationAsync().ConfigureAwait(false);
             else

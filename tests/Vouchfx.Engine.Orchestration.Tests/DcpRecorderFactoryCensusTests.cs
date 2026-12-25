@@ -9,7 +9,7 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// <summary>
 /// Structural census over the #420 flight recorder's PROVENANCE: that production code has exactly
 /// one way to obtain a recorder — <see cref="DcpFlightRecorder.CreateUnlessDisabled()"/> — and that
-/// <see cref="HeadlessTopology.StartAsync"/> uses it.
+/// every <see cref="HeadlessTopology"/> start uses it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,7 +20,7 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// proves the factory answers correctly, and
 /// <c>DcpFlightRecorderDockerTests.Register_InsideTheRealAspireHost_CapturesDcpTrafficAndNothingElse</c>
 /// asks it the same way production asks it — but both interrogate the FACTORY. A change that made
-/// <c>StartAsync</c> write <c>new DcpFlightRecorder()</c> directly would leave every one of them
+/// <c>StartCoreAsync</c> write <c>new DcpFlightRecorder()</c> directly would leave every one of them
 /// green while the documented opt-out silently stopped working, which is precisely the regression
 /// the Copilot review of PR #532 named.
 /// </para>
@@ -39,9 +39,9 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// <para>
 /// <strong>What it pins.</strong> Rule 1: within every production source under <c>src/</c>, each
 /// construction of the recorder sits inside the parameterless factory. Rule 2: every exit from
-/// <c>HeadlessTopology.StartAsync</c> hands back a topology whose recorder is a local initialised
-/// by that factory and never rebound. The two are complements, and neither alone is
-/// the property: rule 1 without rule 2 admits a <c>StartAsync</c> that calls the factory, drops
+/// <c>HeadlessTopology.StartCoreAsync</c>, the body both entry points only delegate to, hands back
+/// a topology whose recorder is a local initialised by that factory and never rebound. The two are
+/// complements, and neither alone is the property: rule 1 without rule 2 admits a <c>StartCoreAsync</c> that calls the factory, drops
 /// the answer on the floor and hands over <see langword="null"/>; rule 2 without rule 1 admits a
 /// recorder constructed and registered elsewhere in the assembly, past the opt-out, on a path the
 /// hand-off never touches.
@@ -51,9 +51,9 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 /// <c>CreateUnlessDisabled()</c> — the parameterless one. An overload
 /// (<c>CreateUnlessDisabled(bool ignoreOptOut)</c>) that constructs a recorder without consulting
 /// the environment is a perfectly ordinary thing for somebody to add, and a census keyed on the
-/// method NAME alone would sanction both its construction site and a <c>StartAsync</c> that called
+/// method NAME alone would sanction both its construction site and a <c>StartCoreAsync</c> that called
 /// it. Both matches on the FACTORY name below are therefore paired with a parameter- or
-/// argument-count check. The <c>HeadlessTopology</c> constructor and <c>StartAsync</c> matches are
+/// argument-count check. The <c>HeadlessTopology</c> constructor and <c>StartCoreAsync</c> matches are
 /// guarded differently — by an assert that exactly one declaration answers to the name, so an
 /// added overload reddens the census rather than silently supplying a second candidate.
 /// </para>
@@ -72,7 +72,7 @@ namespace Vouchfx.Engine.Orchestration.Tests;
 ///     <c>DcpFlightRecorder? r = new();</c> constructs a recorder needs a semantic model, and this
 ///     census — like every other in this assembly — has no compilation. The explicit form is the
 ///     one anybody writes by accident; the implicit one would have to be chosen. (Rule 2 does see
-///     it inside <c>StartAsync</c>, where the declarator's initialiser is not a factory call and is
+///     it inside <c>StartCoreAsync</c>, where the declarator's initialiser is not a factory call and is
 ///     reported as one — elsewhere under <c>src/</c>, neither rule sees it.)
 ///   </item>
 ///   <item>
@@ -212,7 +212,7 @@ public sealed class DcpRecorderFactoryCensusTests
     }
 
     /// <summary>
-    /// Rule 2 — every exit from <c>HeadlessTopology.StartAsync</c> hands on the factory's recorder.
+    /// Rule 2 — every exit from <c>HeadlessTopology.StartCoreAsync</c> hands on the factory's recorder.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -224,6 +224,11 @@ public sealed class DcpRecorderFactoryCensusTests
     /// initialiser, which must be the parameterless factory invocation.
     /// </para>
     /// <para>
+    /// The exits are those of <c>StartCoreAsync</c>. The public <c>StartAsync</c> and the internal
+    /// <c>StartForHealthGatedCallerAsync</c> are required to be nothing but a delegation to it, so
+    /// neither has an exit of its own to trace.
+    /// </para>
+    /// <para>
     /// <strong>Universal over exits, not existential.</strong> An earlier version collected only
     /// the returns that already WERE a <c>new HeadlessTopology(...)</c>, which made a second exit
     /// — <c>return cached;</c>, <c>return await RetryStartAsync(…);</c>, or even
@@ -231,7 +236,7 @@ public sealed class DcpRecorderFactoryCensusTests
     /// the surviving one. It now enumerates every return from the method and reports the ones it
     /// cannot trace, which is the difference between a rule and an anecdote. Returns inside a
     /// lambda or a local function are excluded because they leave THAT body rather than
-    /// <c>StartAsync</c> — the same exclusion, for the same reason, as
+    /// <c>StartCoreAsync</c> — the same exclusion, for the same reason, as
     /// <see cref="DcpArmingWindowCensusTests"/> rule 2.
     /// </para>
     /// <para>
@@ -320,7 +325,35 @@ public sealed class DcpRecorderFactoryCensusTests
             $"expected exactly one public StartAsync in HeadlessTopology.cs; found "
             + $"{startAsync.Count}.");
 
-        var method = startAsync[0];
+        var core = root.DescendantNodes(descendIntoTrivia: false)
+            .OfType<MethodDeclarationSyntax>()
+            .Where(m => m.Identifier.Text == "StartCoreAsync")
+            .ToList();
+
+        Assert.True(
+            core.Count == 1,
+            $"expected exactly one StartCoreAsync in HeadlessTopology.cs; found {core.Count}.");
+
+        var healthGated = Assert.Single(
+            root.DescendantNodes(descendIntoTrivia: false).OfType<MethodDeclarationSyntax>(),
+            m => m.Identifier.Text == "StartForHealthGatedCallerAsync");
+
+        // The exits judged below are StartCoreAsync's. That covers both entry points only while
+        // neither has an exit of its own, so each must be one expression: the delegation.
+        foreach (var entryPoint in new[] { startAsync[0], healthGated })
+        {
+            Assert.True(
+                entryPoint.Body is null
+                    && entryPoint.ExpressionBody?.Expression is InvocationExpressionSyntax
+                    {
+                        Expression: IdentifierNameSyntax { Identifier.Text: "StartCoreAsync" },
+                    },
+                $"HeadlessTopology.{entryPoint.Identifier.Text} does more than delegate to "
+                + "StartCoreAsync, so it may hand back a topology whose recorder this rule never "
+                + "traced to the factory.");
+        }
+
+        var method = core[0];
 
         var returns = method.DescendantNodes(descendIntoTrivia: false)
             .OfType<ReturnStatementSyntax>()
@@ -332,7 +365,7 @@ public sealed class DcpRecorderFactoryCensusTests
         // Guard against a vacuous pass: no exits means the loop below is satisfied for free.
         Assert.True(
             returns.Count > 0,
-            "no return statement was found in HeadlessTopology.StartAsync outside a lambda or "
+            "no return statement was found in HeadlessTopology.StartCoreAsync outside a lambda or "
             + "local function, so this rule is asserting nothing. The method's shape changed - "
             + "re-aim it rather than deleting it.");
 
@@ -381,7 +414,7 @@ public sealed class DcpRecorderFactoryCensusTests
             {
                 offenders.Add(
                     Describe(repositoryRoot, identifier)
-                    + $" — `{local}` has {declarators.Count} declarations in StartAsync, so this "
+                    + $" — `{local}` has {declarators.Count} declarations in StartCoreAsync, so this "
                     + "rule cannot tell which value is handed on");
                 continue;
             }
@@ -414,7 +447,7 @@ public sealed class DcpRecorderFactoryCensusTests
 
         Assert.True(
             offenders.Count == 0,
-            $"{offenders.Count} finding(s) in HeadlessTopology.StartAsync break the link between "
+            $"{offenders.Count} finding(s) in HeadlessTopology.StartCoreAsync break the link between "
             + $"{RecorderTypeName}.{FactoryMethodName}() and the recorder handed to the returned "
             + "topology, so the VOUCHFX_DCP_CAPTURE=0 opt-out no longer governs whether production "
             + "captures DCP traffic — the factory is the only place that switch is read. Take the "

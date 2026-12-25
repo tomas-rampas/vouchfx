@@ -87,7 +87,7 @@ public sealed class StubTopology : IAsyncDisposable
     /// </list>
     /// </summary>
     /// <param name="appHostAssemblyName">
-    /// Passed through to <see cref="HeadlessTopology.StartAsync"/> — must name the assembly
+    /// Passed through to the <see cref="HeadlessTopology"/> start — must name the assembly
     /// carrying the DCP metadata attributes (R-1 finding, CLAUDE.md §"Aspire (§4, §19)").
     /// </param>
     /// <param name="startupTimeout">
@@ -97,7 +97,7 @@ public sealed class StubTopology : IAsyncDisposable
     /// </param>
     /// <param name="databaseHealthTimeout">
     /// Maximum time allowed for the <c>"appdb"</c> health gate to complete after
-    /// <see cref="HeadlessTopology.StartAsync"/> returns.  Defaults to
+    /// the <see cref="HeadlessTopology"/> start returns.  Defaults to
     /// <paramref name="startupTimeout"/> (or 120 seconds if that is also <see langword="null"/>).
     /// </param>
     /// <param name="serviceHealthTimeout">
@@ -114,8 +114,8 @@ public sealed class StubTopology : IAsyncDisposable
     /// <param name="cancellationToken">Propagated to the underlying host. Must be the last parameter (CA1068).</param>
     /// <returns>A fully started and health-gated <see cref="StubTopology"/>.</returns>
     /// <exception cref="OrchestrationException">
-    /// Thrown (instead of the raw Aspire exception) when <see cref="HeadlessTopology.StartAsync"/>
-    /// fails or either health gate fails.  The <see cref="OrchestrationException.Info"/> property
+    /// Thrown (instead of the raw Aspire exception) when the <see cref="HeadlessTopology"/>
+    /// start fails or either health gate fails.  The <see cref="OrchestrationException.Info"/> property
     /// carries the structured diagnosis (kind, registry host, auth status, detail).
     /// </exception>
     public static async Task<StubTopology> StartAsync(
@@ -146,7 +146,7 @@ public sealed class StubTopology : IAsyncDisposable
         startCts.CancelAfter(timeout);
 
         // ----------------------------------------------------------------
-        // Start the headless topology.  HeadlessTopology.StartAsync already
+        // Start the headless topology.  HeadlessTopology.StartForHealthGatedCallerAsync already
         // disposes itself on failure and rethrows; we classify that exception
         // as an OrchestrationException so callers always receive a typed
         // Environment-error signal (§12.1) rather than a raw Aspire exception.
@@ -154,7 +154,7 @@ public sealed class StubTopology : IAsyncDisposable
         HeadlessTopology topology;
         try
         {
-            topology = await HeadlessTopology.StartAsync(
+            topology = await HeadlessTopology.StartForHealthGatedCallerAsync(
                 appHostAssemblyName: appHostAssemblyName,
                 configureResources: b =>
                 {
@@ -203,7 +203,7 @@ public sealed class StubTopology : IAsyncDisposable
             throw new OrchestrationException(info, ex);
         }
 
-        // HeadlessTopology.StartAsync returned successfully: live containers are running.
+        // The headless start returned successfully: live containers are running.
         // If anything below throws (health-gate timeout, endpoint resolution failure) the
         // started topology must be disposed so containers do not leak.
         try
@@ -318,8 +318,8 @@ public sealed class StubTopology : IAsyncDisposable
                 ServiceReady: sw.Elapsed - databaseReadyElapsed);
 
             // Both gates passed: the far end of #420's arming window. Same reasoning as
-            // SuiteTopology's — see HeadlessTopology.StartAsync's remarks for why the window
-            // does not end when StartAsync returns.
+            // SuiteTopology's — see the end of HeadlessTopology.StartCoreAsync for why the window
+            // does not end when that start returns.
             topology.DropDiagnostics();
 
             return new StubTopology(topology, dbBuilder!, webEndpoint, timing);
@@ -341,7 +341,7 @@ public sealed class StubTopology : IAsyncDisposable
             }
 
             // A health-gate failure is an Environment error (§12.1).  Dispose the already-started
-            // topology so containers started by HeadlessTopology.StartAsync do not leak.
+            // topology so containers started by the headless start do not leak.
             await topology.DisposeAsync().ConfigureAwait(false);
             throw;
         }
