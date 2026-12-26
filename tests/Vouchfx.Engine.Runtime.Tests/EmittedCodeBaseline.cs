@@ -188,8 +188,9 @@ internal static class EmittedCodeBaseline
             ast.Environment?.Source is null ? null : environmentPlan.Declarations);
 
         var plans = new List<StepCompilePlan>(boundSteps.Count);
-        foreach (var bound in boundSteps)
+        for (var i = 0; i < boundSteps.Count; i++)
         {
+            var bound = boundSteps[i];
             var node = bound.Node;
             var context = new RunCompileContext(
                 node.Id, SuiteNamespace, suiteDirectory, node.Capture, projectContext.DeclaredServices);
@@ -204,7 +205,10 @@ internal static class EmittedCodeBaseline
                 Fragment: fragment,
                 Retry: node.VerifyMode == VerifyMode.Retry,
                 TimeoutMs: node.Timeout is { } t ? (long)t.TotalMilliseconds : null,
-                PollIntervalMs: null));
+                PollIntervalMs: null)
+            {
+                CaptureDependencies = ProviderPipeline.CaptureDependenciesOf(ast.Steps, i),
+            });
         }
 
         return plans;

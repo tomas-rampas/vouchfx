@@ -23,7 +23,20 @@ internal static class StepTemplateCensus
 
     internal sealed record Collection(IReadOnlyList<Field> Fields);
 
-    internal static Collection Collect(StepNode node)
+    /// <summary>
+    /// The fields a secret-template resolver reads, plus the historical db-assert.postgres
+    /// fields (secret validation, provenance, hashing).
+    /// </summary>
+    internal static Collection Collect(StepNode node) => Collect(node, includePlaceholderOnly: false);
+
+    /// <summary>
+    /// Every field in which the step's provider substitutes a <c>{placeholder}</c>: the
+    /// <see cref="Collect(StepNode)"/> fields, then those read by a placeholder-only resolver,
+    /// where a secret reference stays literal text.
+    /// </summary>
+    internal static Collection CollectSubstituted(StepNode node) => Collect(node, includePlaceholderOnly: true);
+
+    private static Collection Collect(StepNode node, bool includePlaceholderOnly)
     {
         var fields = new List<Field>();
         var raw = node.RawNode;
@@ -138,6 +151,35 @@ internal static class StepTemplateCensus
                 // Compatibility, NOT a claim that its helper resolves secret values.
                 // Keep the historical query/parameter/row value order and scalar spelling.
                 Scalar("query"); Values("parameters"); Values("expect.row");
+                break;
+        }
+
+        if (!includePlaceholderOnly) return new Collection(fields);
+
+        // db-assert.postgres is absent: the historical collection above is already complete.
+        switch (node.CanonicalType)
+        {
+            case "db-assert.mysql":
+            case "db-assert.sqlserver":
+                Scalar("query"); Values("parameters"); Values("expect.row");
+                break;
+            case "db-assert.mongodb":
+                Scalar("filter"); Values("expect.document");
+                break;
+            case "db-assert.dynamodb":
+                Scalar("table"); Scalar("key"); Values("expect.item");
+                break;
+            case "cache-assert.redis":
+                Scalar("key"); Scalar("field"); Scalar("expect.value");
+                break;
+            case "cache-assert.elasticsearch":
+                Scalar("query");
+                break;
+            case "mq-publish.azureservicebus":
+                Scalar("queue"); Scalar("topic");
+                break;
+            case "mq-expect.azureservicebus":
+                Scalar("queue"); Scalar("topic"); Scalar("subscription");
                 break;
         }
         return new Collection(fields);

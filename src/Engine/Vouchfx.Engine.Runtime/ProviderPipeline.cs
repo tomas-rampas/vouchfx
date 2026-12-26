@@ -33,6 +33,7 @@
 
 using System.Reflection;
 using System.Text.Encodings.Web;
+using System.Text.RegularExpressions;
 using Vouchfx.Engine.Abstractions;
 using Vouchfx.Engine.Authoring.Ast;
 using Vouchfx.Engine.Authoring.Model;
@@ -528,8 +529,9 @@ internal static class ProviderPipeline
 
         // ── Pass 2: Validate / Resources / CompileReferences / Emit over the RETAINED
         // models from Pass 1 — no second Bind call for any step. ──────────────────────
-        foreach (var bound in boundSteps)
+        for (var stepIndex = 0; stepIndex < boundSteps.Count; stepIndex++)
         {
+            var bound = boundSteps[stepIndex];
             var node = bound.Node;
             var instance = bound.Instance;
             var model = bound.Model;
@@ -771,7 +773,10 @@ internal static class ProviderPipeline
                 Fragment: fragment,
                 Retry: node.VerifyMode == VerifyMode.Retry,
                 TimeoutMs: node.Timeout is { } t ? (long)t.TotalMilliseconds : null,
-                PollIntervalMs: null));
+                PollIntervalMs: null)
+            {
+                CaptureDependencies = CaptureDependenciesOf(ast.Steps, stepIndex),
+            });
         }
 
         // Cross-kind VarName collision guard: reject a VarName claimed by host resources of
@@ -893,6 +898,53 @@ internal static class ProviderPipeline
         {
             EnvironmentPlan = environmentPlan,
         };
+    }
+
+    // ── Capture dependencies ───────────────────────────────────────────────────
+
+    // The {name} token of SubstituteHelper.Source. Secret_Helpers replaces the same token
+    // outside a ${secret:...} reference.
+    private static readonly Regex s_placeholder =
+        new(@"\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.Compiled);
+
+    // The cache-assert.elasticsearch provider resolves its query with a pattern of its own,
+    // which also accepts a hyphen in the name.
+    private static readonly Regex s_elasticsearchQueryPlaceholder =
+        new(@"\{([A-Za-z_][A-Za-z0-9_\-]*)\}", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The captures the step at <paramref name="index"/> depends on: each distinct placeholder,
+    /// in a field its provider substitutes, that an EARLIER step declares under <c>capture</c>;
+    /// in the field order of <see cref="StepTemplateCensus.CollectSubstituted"/>, then in order
+    /// of appearance within a field.
+    /// </summary>
+    /// <remarks>
+    /// The origin is the first earlier step that declares the name, as in
+    /// <see cref="ScenarioRunner.BuildCaptureOriginMap"/>. Unlike that map, the step's own
+    /// captures and those of later steps do not count: none of them can have run yet.
+    /// </remarks>
+    internal static IReadOnlyList<StepCaptureDependency> CaptureDependenciesOf(
+        IReadOnlyList<StepNode> steps, int index)
+    {
+        var origins = ScenarioRunner.BuildCaptureOriginMap(steps.Take(index).ToList());
+        if (origins.Count == 0)
+        {
+            return Array.Empty<StepCaptureDependency>();
+        }
+
+        var isElasticsearch = string.Equals(
+            steps[index].CanonicalType, "cache-assert.elasticsearch", StringComparison.Ordinal);
+
+        return StepTemplateCensus.CollectSubstituted(steps[index]).Fields
+            .SelectMany(field =>
+                (isElasticsearch && string.Equals(field.Location, "query", StringComparison.Ordinal)
+                    ? s_elasticsearchQueryPlaceholder
+                    : s_placeholder).Matches(field.Text))
+            .Select(match => match.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .Where(origins.ContainsKey)
+            .Select(name => new StepCaptureDependency(name, origins[name]))
+            .ToList();
     }
 
     // ── Reflection dispatch helpers ────────────────────────────────────────────

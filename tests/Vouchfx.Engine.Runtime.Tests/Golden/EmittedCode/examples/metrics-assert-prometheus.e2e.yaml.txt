@@ -281,6 +281,23 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
 }
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
+    var __captureUnmet_assert_metric_after =
+        !Vars.TryGetValue("valueBefore", out var __dep0_assert_metric_after) || __dep0_assert_metric_after is null
+            ? "{\u0022captureUnmet\u0022:\u0022valueBefore\u0022,\u0022reason\u0022:\u0022upstream-capture-unmet\u0022,\u0022originStepId\u0022:\u0022capture-baseline\u0022}" :
+        null;
+    if (__captureUnmet_assert_metric_after is not null)
+    {
+    StepEvents?.OnStepStarted("assert-metric-after");
+    Vars["__outcome::assert_metric_after"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __captureUnmet_assert_metric_after);
+    StepEvents?.OnStepCompleted(
+        "assert-metric-after",
+        Vars.TryGetValue("__outcome::assert_metric_after", out var __sco_assert_metric_after) ? __sco_assert_metric_after as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_metric_after", out var __scs_assert_metric_after) ? __scs_assert_metric_after as string : null);
+    }
+    else
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-metric-after");
     async System.Threading.Tasks.Task<Vouchfx.Engine.Abstractions.StepOutcome> __attempt_assert_metric_after(System.Threading.CancellationToken __ct_assert_metric_after)
     {
@@ -327,5 +344,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "assert-metric-after",
         Vars.TryGetValue("__outcome::assert_metric_after", out var __sco_assert_metric_after) ? __sco_assert_metric_after as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_metric_after", out var __scs_assert_metric_after) ? __scs_assert_metric_after as string : null);
+}
 }
 @@@@ end

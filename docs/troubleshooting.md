@@ -894,10 +894,21 @@ The step executed successfully, but the response did not match the expected cond
 Capture failed: JSONPath '$.missing_field' did not match the response
 ```
 
-or a placeholder resolves to empty/null in a later step.
+or a later step is **Inconclusive** without having run, with this observation in the event stream:
+
+```json
+{"captureUnmet":"resource_id","reason":"upstream-capture-unmet","originStepId":"create"}
+```
+
+or a placeholder resolves to an empty string or stays as literal text.
 
 **What it means:**
-A capture expression (JSONPath or XPath) did not match the step result, or a placeholder references a non-existent variable.
+
+- **The capturing step is Inconclusive.** Its capture expression (JSONPath or XPath) did not match the step result.
+- **A later step was skipped.** It uses `{resource_id}`, which the earlier step `create` should have captured but did not. The engine does not execute such a step, because an empty value could make it fail and blame the wrong component. Under `verifyMode: RETRY` it does not poll. Steps that depend on the skipped step's own captures are skipped as well.
+- **A placeholder is empty or stays as written.** No earlier step declares the name under `capture`, and nothing else sets it. This is usually a misspelt name. The step still runs. In most fields the value is an empty string; in the `filter` of `db-assert.mongodb`, the `key` of `db-assert.dynamodb` and the `query` of `cache-assert.elasticsearch` the text `{name}` stays as written. `http.rest` body assertions make the step Inconclusive (`placeholderUnmet`) instead.
+
+For a skipped step, fix the step named in `originStepId`; the skipped step itself needs no change. If that step passed, check its type: of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. For an external provider, check that provider's documentation. A run whose only problem is Inconclusive steps exits 0 unless you pass `--fail-on-inconclusive`.
 
 **Fix:**
 
