@@ -862,7 +862,7 @@ The step executed successfully, but the response did not match the expected cond
        System.Console.WriteLine("Response: " + resp);
    ```
 
-3. **Check the captured value.** A capture can match the wrong field, or an empty string. The later step still runs with that value and can fail. If the capture matched nothing, the later step is skipped as Inconclusive instead: see [Capture fails or placeholder is empty](#capture-fails-or-placeholder-is-empty).
+3. **Check the captured value.** A JSONPath capture can match the wrong field, or an empty string. The later step still runs with that value and can fail. If the capture matched nothing and nothing else sets the variable, a later Core step that uses it in a `{placeholder}` is skipped as Inconclusive instead: see [Capture fails or placeholder is empty](#capture-fails-or-placeholder-is-empty). If `variables` or another earlier step set the same name, the later step runs with that value. Steps from external providers aren't skipped.
    ```yaml
    - id: create
      type: http.rest
