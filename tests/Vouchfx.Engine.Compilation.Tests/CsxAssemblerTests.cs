@@ -13,7 +13,11 @@
 //   • no "using var" in assembled output
 //   • end-to-end: assembled script compiles once and runs via collectible ALC
 //   • CompileScenario sugar helper round-trip
+//   • a step with an unmet upstream capture is skipped as Inconclusive
 using Vouchfx.Engine.Abstractions;
+using Vouchfx.Engine.Abstractions.Secrets;
+using Vouchfx.Engine.Abstractions.Traces;
+using Vouchfx.Engine.Abstractions.Webhooks;
 using Vouchfx.Engine.Compilation;
 using Vouchfx.Sdk;
 using Xunit;
@@ -350,7 +354,251 @@ public sealed class CsxAssemblerTests
             $"Expected key 'step_gamma'. Actual keys: [{string.Join(", ", globals.Vars.Keys)}]");
     }
 
+    // ── Unmet upstream capture (§12.1) ────────────────────────────────────────
+
+    /// <summary>
+    /// A step whose captured dependency is absent is not executed: its block leaves no side
+    /// effect, and the Inconclusive outcome names the variable and the step that should have
+    /// captured it. The step after it, which depends on nothing, still runs.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_StepUsingUnmetCapture_IsInconclusiveAndNotExecuted()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal) { ["present"] = "x" };
+
+        await RunAsync(
+            vars,
+            sink: null,
+            DependentPlan(
+                "use-order",
+                retry: false,
+                timeoutMs: null,
+                new StepCaptureDependency("present", "first-step"),
+                new StepCaptureDependency("orderId", "create-order"),
+                new StepCaptureDependency("alsoMissing", "other-step")),
+            DependentPlan("independent", retry: false, timeoutMs: null));
+
+        Assert.False(vars.ContainsKey("ran_use_order"));
+        AssertSkipped(vars, "use_order", "orderId", "create-order");
+        Assert.Equal(true, vars["ran_independent"]);
+    }
+
+    /// <summary>
+    /// Skips chain: a skipped step writes none of its captures, so a step that depends on one
+    /// of them is skipped too, and names the skipped step as the origin.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_StepUsingCaptureOfASkippedStep_IsSkippedToo()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            DependentPlan(
+                "use-order", retry: false, timeoutMs: null, new StepCaptureDependency("orderId", "create-order")),
+            DependentPlan(
+                "use-result", retry: false, timeoutMs: null, new StepCaptureDependency("ran_use_order", "use-order")));
+
+        AssertSkipped(vars, "use_order", "orderId", "create-order");
+        AssertSkipped(vars, "use_result", "ran_use_order", "use-order");
+        Assert.False(vars.ContainsKey("ran_use_result"));
+    }
+
+    /// <summary>
+    /// A step runs when its dependency has a value, the empty string included, and when it has
+    /// no dependency at all; without one the assembled source carries no guard.
+    /// </summary>
+    [Theory]
+    [InlineData("ord-1", false)]
+    [InlineData("", false)]
+    [InlineData("ord-1", true)]
+    public async Task Assemble_StepWithoutUnmetCapture_StillExecutes(string captured, bool retry)
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = captured };
+        var independent = DependentPlan("independent", retry, timeoutMs: null);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            DependentPlan(
+                "use-order", retry, timeoutMs: null, new StepCaptureDependency("orderId", "create-order")),
+            independent);
+
+        foreach (var safeId in new[] { "use_order", "independent" })
+        {
+            Assert.Equal(true, vars["ran_" + safeId]);
+            var outcome = Assert.IsType<StepOutcome>(vars[VarKeys.Outcome(safeId)]);
+            Assert.Equal(Verdict.Pass, outcome.Verdict);
+        }
+
+        Assert.DoesNotContain(
+            "upstream-capture-unmet",
+            CsxAssembler.Assemble(new[] { independent }).CsxSource,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>A skipped RETRY step never polls: no block run and no attempts entry.</summary>
+    [Fact]
+    public async Task Assemble_RetryStepUsingUnmetCapture_NeverPolls()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            DependentPlan(
+                "use-order", retry: true, timeoutMs: 5000, new StepCaptureDependency("orderId", "create-order")));
+
+        Assert.False(vars.ContainsKey("ran_use_order"));
+        Assert.False(vars.ContainsKey(VarKeys.Attempts("use_order")));
+        AssertSkipped(vars, "use_order", "orderId", "create-order");
+    }
+
+    /// <summary>
+    /// A null value is unmet, and the declared timeout plays no part: the observation is the
+    /// unmet capture, not <c>step-timeout</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(5000L)]
+    public async Task Assemble_StepUsingNullCapture_IsSkippedWithoutArmingTheTimeout(long? timeoutMs)
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = null };
+
+        await RunAsync(
+            vars,
+            sink: null,
+            DependentPlan(
+                "use-order", retry: false, timeoutMs, new StepCaptureDependency("orderId", "create-order")));
+
+        Assert.False(vars.ContainsKey("ran_use_order"));
+        AssertSkipped(vars, "use_order", "orderId", "create-order");
+    }
+
+    /// <summary>
+    /// The live sink sees a skipped step start once and complete once, with the outcome that
+    /// <c>Vars</c> holds, and sees no attempt.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Assemble_SkippedStep_ReportsOneStartAndOneCompletion(bool retry)
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var sink = new RecordingSink();
+
+        await RunAsync(
+            vars,
+            sink,
+            DependentPlan(
+                "use-order", retry, timeoutMs: 5000, new StepCaptureDependency("orderId", "create-order")));
+
+        Assert.Equal(SkippedStepEvents, sink.Events);
+        Assert.Same(vars[VarKeys.Outcome("use_order")], sink.Completed);
+    }
+
+    /// <summary>
+    /// A run cancelled as the previous step completes stops there: the step with the unmet
+    /// capture is neither started nor recorded as skipped.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_StepUsingUnmetCapture_InCancelledRun_IsNotRecordedAsSkipped()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+        using var cancellation = new CancellationTokenSource();
+        var sink = new RecordingSink { CancelOnCompletion = cancellation };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
+            vars,
+            sink,
+            cancellation.Token,
+            DependentPlan("independent", retry: false, timeoutMs: null),
+            DependentPlan(
+                "use-order", retry: false, timeoutMs: null, new StepCaptureDependency("orderId", "create-order"))));
+
+        Assert.Equal(CancelledRunEvents, sink.Events);
+        Assert.False(vars.ContainsKey(VarKeys.Outcome("use_order")));
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────
+
+    private static readonly string[] SkippedStepEvents = new[] { "started:use-order", "completed:use-order" };
+
+    private static readonly string[] CancelledRunEvents = new[] { "started:independent", "completed:independent" };
+
+    /// <summary>A plan whose block records that it ran and passes.</summary>
+    private static StepCompilePlan DependentPlan(
+        string stepId, bool retry, long? timeoutMs, params StepCaptureDependency[] dependencies)
+    {
+        var safeId = CsxFragment.SanitiseId(stepId);
+        var block = $$"""
+            {
+                Vars["ran_{{safeId}}"] = true;
+                Vars["{{VarKeys.Outcome(safeId)}}"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+                    Vouchfx.Engine.Abstractions.Verdict.Pass, 1L, null);
+            }
+            """;
+        return new StepCompilePlan(
+            stepId, new CsxFragment(EmptyStrings, EmptyStrings, block), retry, timeoutMs, PollIntervalMs: 10)
+        {
+            CaptureDependencies = dependencies,
+        };
+    }
+
+    private static Task RunAsync(
+        Dictionary<string, object?> vars, IStepEventSink? sink, params StepCompilePlan[] plans) =>
+        RunAsync(vars, sink, CancellationToken.None, plans);
+
+    private static async Task RunAsync(
+        Dictionary<string, object?> vars,
+        IStepEventSink? sink,
+        CancellationToken cancellationToken,
+        params StepCompilePlan[] plans)
+    {
+        var assembled = CsxAssembler.Assemble(plans);
+        Assert.DoesNotContain("using var", assembled.CsxSource, StringComparison.Ordinal);
+
+        var globals = new ScriptGlobalVariables(
+            vars,
+            new Dictionary<string, object>(StringComparer.Ordinal),
+            NullSecretAccessor.Instance,
+            NullWebhookCaptureAccessor.Instance,
+            NullTraceCaptureAccessor.Instance,
+            sink);
+        await RoslynScriptCompiler.RunIsolatedAsync(
+            RoslynScriptCompiler.CompileOnce(assembled.CsxSource), globals, cancellationToken: cancellationToken);
+    }
+
+    private static void AssertSkipped(
+        Dictionary<string, object?> vars, string safeId, string variable, string originStepId)
+    {
+        var outcome = Assert.IsType<StepOutcome>(vars[VarKeys.Outcome(safeId)]);
+        Assert.Equal(Verdict.Inconclusive, outcome.Verdict);
+        Assert.Equal(0L, outcome.DurationMs);
+        Assert.Equal(
+            $$"""{"captureUnmet":"{{variable}}","reason":"upstream-capture-unmet","originStepId":"{{originStepId}}"}""",
+            outcome.Observation);
+    }
+
+    private sealed class RecordingSink : IStepEventSink
+    {
+        internal List<string> Events { get; } = new();
+        internal StepOutcome? Completed { get; private set; }
+        internal CancellationTokenSource? CancelOnCompletion { get; init; }
+
+        public void OnStepStarted(string stepId) => Events.Add("started:" + stepId);
+
+        public void OnStepAttempt(string stepId, Vouchfx.Engine.Abstractions.Retry.AttemptRecord attempt) =>
+            Events.Add("attempt:" + stepId);
+
+        public void OnStepCompleted(string stepId, StepOutcome? outcome, string? captureStatus)
+        {
+            Events.Add("completed:" + stepId);
+            Completed = outcome;
+            CancelOnCompletion?.Cancel();
+        }
+    }
 
     private static int CountOccurrences(string haystack, string needle)
     {

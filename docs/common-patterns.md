@@ -497,7 +497,7 @@ For HTTP responses in XML, use **XPath**:
     rowCount: 1
 ```
 
-Placeholders are substituted at **execution time** (after the earlier step completes). If a capture expression fails to match (e.g., JSONPath `$.missing_field`), the step fails with a clear error.
+Placeholders are substituted at **execution time** (after the earlier step completes). If a capture expression fails to match (e.g., JSONPath `$.missing_field`), the capturing step is **Inconclusive**, not Fail. Later steps that use the value in a `{placeholder}` are not executed: they are skipped as **Inconclusive** too, and their observation names the missing variable and the step that should have captured it. See [Capture fails or placeholder is empty](troubleshooting.md#capture-fails-or-placeholder-is-empty).
 
 ### Placeholder and secret syntax
 

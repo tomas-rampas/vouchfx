@@ -447,6 +447,25 @@ if (clientDn != "CN=vouchfx-example-client")
 }
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
+    var __captureUnmet_publish_order =
+        !Vars.TryGetValue("clientDn", out var __dep0_publish_order) || __dep0_publish_order is null
+            ? "{\u0022captureUnmet\u0022:\u0022clientDn\u0022,\u0022reason\u0022:\u0022upstream-capture-unmet\u0022,\u0022originStepId\u0022:\u0022call-api\u0022}" :
+        !Vars.TryGetValue("verify", out var __dep1_publish_order) || __dep1_publish_order is null
+            ? "{\u0022captureUnmet\u0022:\u0022verify\u0022,\u0022reason\u0022:\u0022upstream-capture-unmet\u0022,\u0022originStepId\u0022:\u0022call-api\u0022}" :
+        null;
+    if (__captureUnmet_publish_order is not null)
+    {
+    StepEvents?.OnStepStarted("publish-order");
+    Vars["__outcome::publish_order"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __captureUnmet_publish_order);
+    StepEvents?.OnStepCompleted(
+        "publish-order",
+        Vars.TryGetValue("__outcome::publish_order", out var __sco_publish_order) ? __sco_publish_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::publish_order", out var __scs_publish_order) ? __scs_publish_order as string : null);
+    }
+    else
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
     var __stepSw_publish_order = System.Diagnostics.Stopwatch.StartNew();
     var __stepCts_publish_order = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(__vouchfxRunCt);
     __stepCts_publish_order.CancelAfter(System.TimeSpan.FromMilliseconds(30000L));
@@ -513,6 +532,7 @@ if (clientDn != "CN=vouchfx-example-client")
         "publish-order",
         Vars.TryGetValue("__outcome::publish_order", out var __sco_publish_order) ? __sco_publish_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::publish_order", out var __scs_publish_order) ? __scs_publish_order as string : null);
+}
 }
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();

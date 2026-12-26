@@ -546,6 +546,23 @@ try {
 }
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
+    var __captureUnmet_db_assert_rows =
+        !Vars.TryGetValue("hostname", out var __dep0_db_assert_rows) || __dep0_db_assert_rows is null
+            ? "{\u0022captureUnmet\u0022:\u0022hostname\u0022,\u0022reason\u0022:\u0022upstream-capture-unmet\u0022,\u0022originStepId\u0022:\u0022rest-get-whoami\u0022}" :
+        null;
+    if (__captureUnmet_db_assert_rows is not null)
+    {
+    StepEvents?.OnStepStarted("db-assert-rows");
+    Vars["__outcome::db_assert_rows"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __captureUnmet_db_assert_rows);
+    StepEvents?.OnStepCompleted(
+        "db-assert-rows",
+        Vars.TryGetValue("__outcome::db_assert_rows", out var __sco_db_assert_rows) ? __sco_db_assert_rows as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::db_assert_rows", out var __scs_db_assert_rows) ? __scs_db_assert_rows as string : null);
+    }
+    else
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_db_assert_rows = __vouchfxRunCt;
     _ = __stepCt_db_assert_rows;
     bool __stepBudgetGoverned_db_assert_rows = false;
@@ -574,6 +591,24 @@ try {
         Vars.TryGetValue("__outcome::db_assert_rows", out var __sco_db_assert_rows) ? __sco_db_assert_rows as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::db_assert_rows", out var __scs_db_assert_rows) ? __scs_db_assert_rows as string : null);
 }
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    var __captureUnmet_kafka_publish_order =
+        !Vars.TryGetValue("hostname", out var __dep0_kafka_publish_order) || __dep0_kafka_publish_order is null
+            ? "{\u0022captureUnmet\u0022:\u0022hostname\u0022,\u0022reason\u0022:\u0022upstream-capture-unmet\u0022,\u0022originStepId\u0022:\u0022rest-get-whoami\u0022}" :
+        null;
+    if (__captureUnmet_kafka_publish_order is not null)
+    {
+    StepEvents?.OnStepStarted("kafka-publish-order");
+    Vars["__outcome::kafka_publish_order"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __captureUnmet_kafka_publish_order);
+    StepEvents?.OnStepCompleted(
+        "kafka-publish-order",
+        Vars.TryGetValue("__outcome::kafka_publish_order", out var __sco_kafka_publish_order) ? __sco_kafka_publish_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::kafka_publish_order", out var __scs_kafka_publish_order) ? __scs_kafka_publish_order as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_kafka_publish_order = __vouchfxRunCt;
@@ -611,6 +646,7 @@ try {
         "kafka-publish-order",
         Vars.TryGetValue("__outcome::kafka_publish_order", out var __sco_kafka_publish_order) ? __sco_kafka_publish_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::kafka_publish_order", out var __scs_kafka_publish_order) ? __scs_kafka_publish_order as string : null);
+}
 }
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();

@@ -450,7 +450,7 @@ steps:
 - **XPath** is used for XML responses: `"/root/element/text()"`.
 - A `{placeholder}` in a later step is replaced with the captured value at execution time.
 - Captures are available to **all subsequent steps** in the same scenario.
-- If a capture expression does not match the result (e.g., JSONPath `$.missing_field` on a response that has no such field), the step fails with a clear error unless you add error handling (see the Language Reference for capture-failure behaviour).
+- If a capture expression does not match the result (e.g., JSONPath `$.missing_field` on a response that has no such field), the capturing step is **Inconclusive**, not Fail. Later steps that use the value in a `{placeholder}` are not executed and are **Inconclusive** as well (see [Capture fails or placeholder is empty](troubleshooting.md#capture-fails-or-placeholder-is-empty)).
 
 ---
 

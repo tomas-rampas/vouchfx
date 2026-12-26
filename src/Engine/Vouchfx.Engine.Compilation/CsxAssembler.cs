@@ -90,7 +90,24 @@ public sealed record StepCompilePlan(
     CsxFragment Fragment,
     bool Retry,
     long? TimeoutMs,
-    long? PollIntervalMs);
+    long? PollIntervalMs)
+{
+    /// <summary>
+    /// The captures this step reads that an earlier step should have written, in the order
+    /// they are checked. When one is absent from <c>Vars</c>, or null, as the step is reached,
+    /// the step is not executed and ends <c>Inconclusive</c> (§12.1, upstream-capture-unmet).
+    /// Empty (the default) for a step with no such dependency.
+    /// </summary>
+    internal IReadOnlyList<StepCaptureDependency> CaptureDependencies { get; init; } =
+        Array.Empty<StepCaptureDependency>();
+}
+
+/// <summary>A captured variable a step reads, and the step that should have captured it.</summary>
+/// <param name="Variable">The variable name, as written in the placeholder.</param>
+/// <param name="OriginStepId">
+/// The raw (un-sanitised) id of the first earlier step that declares the capture.
+/// </param>
+internal sealed record StepCaptureDependency(string Variable, string OriginStepId);
 
 /// <summary>
 /// Merges a sequence of per-step <see cref="CsxFragment"/> contributions into a
@@ -293,9 +310,13 @@ public static class CsxAssembler
             //   (the step-timeout upper bound, §4 — a no-op scope when the step
             //   declares no timeout).
             // RETRY: wrap it in the engine-owned polling loop (§7).
-            blocks.Add(plan.Retry
+            // Either is then guarded when the step reads an earlier step's capture (§12.1).
+            var block = plan.Retry
                 ? WrapForRetry(stepId, fragment.StatementBlock, plan.TimeoutMs, plan.PollIntervalMs)
-                : WrapForImmediate(stepId, fragment.StatementBlock, plan.TimeoutMs));
+                : WrapForImmediate(stepId, fragment.StatementBlock, plan.TimeoutMs);
+            blocks.Add(plan.CaptureDependencies.Count == 0
+                ? block
+                : GuardUnmetCaptures(stepId, block, plan.CaptureDependencies));
         }
 
         // ── Assemble final source ─────────────────────────────────────────────
@@ -622,6 +643,61 @@ public static class CsxAssembler
 
         sb.Append('}');
 
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Puts a step's wrapped block behind a check of the captures it depends on. The first
+    /// dependency absent from <c>Vars</c>, or null, skips the block and records an
+    /// <c>Inconclusive</c> outcome (§12.1, upstream-capture-unmet) that names the variable and
+    /// the step that should have captured it. An empty string is a value, not an unmet capture.
+    /// </summary>
+    /// <remarks>
+    /// The check precedes the wrapped block, so a skipped step arms no timeout, starts no
+    /// polling and records no attempt. It still reports one start and one completion to the
+    /// live sink. Observations hold names only, never values.
+    /// </remarks>
+    private static string GuardUnmetCaptures(
+        string stepId, string wrappedBlock, IReadOnlyList<StepCaptureDependency> dependencies)
+    {
+        var safe = CsxFragment.SanitiseId(stepId);
+        var rawIdLit = JsonSerializer.Serialize(stepId);
+        var outcomeLit = JsonSerializer.Serialize(VarKeys.Outcome(safe));
+        var captureStatusLit = JsonSerializer.Serialize(VarKeys.CaptureStatus(safe));
+
+        var sb = new StringBuilder();
+        sb.Append('{').Append('\n');
+        sb.Append("    __vouchfxRunCt.ThrowIfCancellationRequested();\n");
+
+        // The observation of the first unmet dependency, or null when all are met.
+        sb.Append("    var __captureUnmet_").Append(safe).Append(" =\n");
+        for (var i = 0; i < dependencies.Count; i++)
+        {
+            var (variable, originStepId) = dependencies[i];
+            var observation =
+                "{\"captureUnmet\":" + JsonSerializer.Serialize(variable)
+                + ",\"reason\":\"upstream-capture-unmet\",\"originStepId\":"
+                + JsonSerializer.Serialize(originStepId) + "}";
+            var local = "__dep" + i.ToString(CultureInfo.InvariantCulture) + "_" + safe;
+
+            sb.Append("        !Vars.TryGetValue(").Append(JsonSerializer.Serialize(variable))
+              .Append(", out var ").Append(local).Append(") || ").Append(local).Append(" is null\n");
+            sb.Append("            ? ").Append(JsonSerializer.Serialize(observation)).Append(" :\n");
+        }
+
+        sb.Append("        null;\n");
+        sb.Append("    if (__captureUnmet_").Append(safe).Append(" is not null)\n");
+        sb.Append("    {\n");
+        AppendStepStartedCall(sb, rawIdLit);
+        sb.Append("    Vars[").Append(outcomeLit)
+          .Append("] = new Vouchfx.Engine.Abstractions.StepOutcome(\n");
+        sb.Append("        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __captureUnmet_")
+          .Append(safe).Append(");\n");
+        AppendStepCompletedCall(sb, safe, rawIdLit, outcomeLit, captureStatusLit);
+        sb.Append("    }\n");
+        sb.Append("    else\n");
+        sb.Append(wrappedBlock).Append('\n');
+        sb.Append('}');
         return sb.ToString();
     }
 
