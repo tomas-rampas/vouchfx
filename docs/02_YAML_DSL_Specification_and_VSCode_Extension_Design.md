@@ -1611,6 +1611,7 @@ Because substitution happens at execution time, a placeholder always reflects th
 
 - Under `verifyMode: RETRY` no polling starts and no attempt is recorded. The step's `timeout` does not start either.
 - A skipped step captures nothing, so steps that depend on its captures are skipped as well.
+- Of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. A step that depends on a capture declared on any other Core step type is always skipped, unless something else sets the variable.
 - An empty string is a value. So is a value that `variables` or a `script.csharp` step gave the same name. In those cases the step runs.
 - If several captures are unmet, the observation names one of them: the first in the engine's field order for that step type.
 - The rule covers the Core step types that substitute placeholders. It does not cover `script.csharp`, which reads `Vars` directly, or steps from external providers.
