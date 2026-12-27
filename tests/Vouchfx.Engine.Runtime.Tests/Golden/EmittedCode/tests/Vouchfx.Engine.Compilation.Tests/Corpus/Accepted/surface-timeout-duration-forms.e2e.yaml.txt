@@ -259,6 +259,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __stepSw_milliseconds_form = System.Diagnostics.Stopwatch.StartNew();
@@ -333,6 +334,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::milliseconds_form", out var __scs_milliseconds_form) ? __scs_milliseconds_form as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::milliseconds_form", out var __final_milliseconds_form)
+        && __final_milliseconds_form is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022milliseconds-form\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("seconds-form");
+    Vars["__outcome::seconds_form"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "seconds-form",
+        Vars.TryGetValue("__outcome::seconds_form", out var __sco_seconds_form) ? __sco_seconds_form as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::seconds_form", out var __scs_seconds_form) ? __scs_seconds_form as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __stepSw_seconds_form = System.Diagnostics.Stopwatch.StartNew();
     var __stepCts_seconds_form = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(__vouchfxRunCt);
@@ -405,6 +424,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::seconds_form", out var __sco_seconds_form) ? __sco_seconds_form as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::seconds_form", out var __scs_seconds_form) ? __scs_seconds_form as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::seconds_form", out var __final_seconds_form)
+        && __final_seconds_form is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022seconds-form\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("minutes-form");
+    Vars["__outcome::minutes_form"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "minutes-form",
+        Vars.TryGetValue("__outcome::minutes_form", out var __sco_minutes_form) ? __sco_minutes_form as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::minutes_form", out var __scs_minutes_form) ? __scs_minutes_form as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __stepSw_minutes_form = System.Diagnostics.Stopwatch.StartNew();
@@ -478,6 +516,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::minutes_form", out var __sco_minutes_form) ? __sco_minutes_form as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::minutes_form", out var __scs_minutes_form) ? __scs_minutes_form as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::minutes_form", out var __final_minutes_form)
+        && __final_minutes_form is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022minutes-form\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("bare-integer-form");
+    Vars["__outcome::bare_integer_form"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "bare-integer-form",
+        Vars.TryGetValue("__outcome::bare_integer_form", out var __sco_bare_integer_form) ? __sco_bare_integer_form as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::bare_integer_form", out var __scs_bare_integer_form) ? __scs_bare_integer_form as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __stepSw_bare_integer_form = System.Diagnostics.Stopwatch.StartNew();
@@ -550,5 +607,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "bare-integer-form",
         Vars.TryGetValue("__outcome::bare_integer_form", out var __sco_bare_integer_form) ? __sco_bare_integer_form as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::bare_integer_form", out var __scs_bare_integer_form) ? __scs_bare_integer_form as string : null);
+}
 }
 @@@@ end

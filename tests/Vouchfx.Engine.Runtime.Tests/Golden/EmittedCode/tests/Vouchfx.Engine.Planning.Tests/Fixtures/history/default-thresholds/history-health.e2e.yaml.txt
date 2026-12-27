@@ -259,6 +259,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_stale_step = __vouchfxRunCt;
@@ -302,6 +303,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::stale_step", out var __scs_stale_step) ? __scs_stale_step as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::stale_step", out var __final_stale_step)
+        && __final_stale_step is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022stale-step\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("flaky-step");
+    Vars["__outcome::flaky_step"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "flaky-step",
+        Vars.TryGetValue("__outcome::flaky_step", out var __sco_flaky_step) ? __sco_flaky_step as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::flaky_step", out var __scs_flaky_step) ? __scs_flaky_step as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_flaky_step = __vouchfxRunCt;
     _ = __stepCt_flaky_step;
@@ -343,6 +362,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::flaky_step", out var __sco_flaky_step) ? __sco_flaky_step as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::flaky_step", out var __scs_flaky_step) ? __scs_flaky_step as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::flaky_step", out var __final_flaky_step)
+        && __final_flaky_step is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022flaky-step\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("fragile-step");
+    Vars["__outcome::fragile_step"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "fragile-step",
+        Vars.TryGetValue("__outcome::fragile_step", out var __sco_fragile_step) ? __sco_fragile_step as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::fragile_step", out var __scs_fragile_step) ? __scs_fragile_step as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_fragile_step = __vouchfxRunCt;
@@ -385,6 +423,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::fragile_step", out var __sco_fragile_step) ? __sco_fragile_step as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::fragile_step", out var __scs_fragile_step) ? __scs_fragile_step as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::fragile_step", out var __final_fragile_step)
+        && __final_fragile_step is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022fragile-step\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("inconclusive-step");
+    Vars["__outcome::inconclusive_step"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "inconclusive-step",
+        Vars.TryGetValue("__outcome::inconclusive_step", out var __sco_inconclusive_step) ? __sco_inconclusive_step as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::inconclusive_step", out var __scs_inconclusive_step) ? __scs_inconclusive_step as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_inconclusive_step = __vouchfxRunCt;
@@ -426,5 +483,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "inconclusive-step",
         Vars.TryGetValue("__outcome::inconclusive_step", out var __sco_inconclusive_step) ? __sco_inconclusive_step as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::inconclusive_step", out var __scs_inconclusive_step) ? __scs_inconclusive_step as string : null);
+}
 }
 @@@@ end

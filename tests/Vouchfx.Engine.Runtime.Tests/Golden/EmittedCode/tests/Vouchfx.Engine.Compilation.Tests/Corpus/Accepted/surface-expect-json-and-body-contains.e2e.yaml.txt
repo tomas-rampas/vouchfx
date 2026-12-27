@@ -203,6 +203,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_get_order = __vouchfxRunCt;
@@ -246,6 +247,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::get_order", out var __scs_get_order) ? __scs_get_order as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::get_order", out var __final_get_order)
+        && __final_get_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022get-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("get-text");
+    Vars["__outcome::get_text"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "get-text",
+        Vars.TryGetValue("__outcome::get_text", out var __sco_get_text) ? __sco_get_text as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::get_text", out var __scs_get_text) ? __scs_get_text as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_get_text = __vouchfxRunCt;
     _ = __stepCt_get_text;
@@ -286,5 +305,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "get-text",
         Vars.TryGetValue("__outcome::get_text", out var __sco_get_text) ? __sco_get_text as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::get_text", out var __scs_get_text) ? __scs_get_text as string : null);
+}
 }
 @@@@ end

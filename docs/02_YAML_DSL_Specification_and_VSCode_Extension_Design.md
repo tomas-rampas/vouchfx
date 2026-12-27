@@ -617,9 +617,21 @@ Every step, regardless of type, may carry the fields below. Defining them once h
 | **capture** | No | A map of variable names to extractor expressions; writes values from this step's result into the shared context (see section 6). |
 | **verifyMode** | No | Either IMMEDIATE (the default) or RETRY. RETRY instructs the engine to poll until the step's assertions hold or a timeout expires (see section 7). |
 | **timeout** | No | An upper bound on how long the step may take, expressed as a duration such as 30s — enforced for every verify mode. An IMMEDIATE step that exceeds it resolves as **Inconclusive** (`step-timeout`, never Fail — §12.1): providers observe the step's cancellation cooperatively, and a body that completes past the bound has its outcome superseded. Where the provider's emitted body sets a built-in transport timeout (the HTTP, AWS and SQL command-timeout conventions), a declared value replaces it as the governing bound, so a budget longer than that convention is honoured; when omitted, those conventions (typically 30 seconds) remain the de facto bound. For a RETRY step it bounds the polling window. It is an upper bound and never a lower one: it does not extend a provider's per-attempt drain window, so on a single-shot expect step (the `mq-expect` family) a longer `timeout` does not make the step wait longer for a message to arrive — waiting is `verifyMode: RETRY`'s job. |
-| **continueOnFailure** | No | When true, a failed assertion in this step is recorded but does not abort the remaining steps. Defaults to false. |
+| **continueOnFailure** | No | When true, a failed assertion in this step is recorded but does not abort the remaining steps. Defaults to false: a Fail in this step stops the scenario, as described below the table. |
 
 *Table 4.1 — Fields available on every step type.*
+
+**A failed step stops its scenario.** When a step's final verdict is **Fail** and the step does not set `continueOnFailure: true`, the engine does not execute the later steps of that scenario. It records each of them as **Inconclusive**, with an observation that names the step that failed:
+
+```json
+{"reason":"upstream-step-failed","failedStepId":"create-order"}
+```
+
+- Only Fail stops a scenario. EnvironmentError and Inconclusive do not. An IMMEDIATE step that exceeds its `timeout` and a RETRY step that is never satisfied are both Inconclusive, so neither stops it.
+- The field belongs to the step that may fail. On a later step it has no effect on whether that step runs.
+- A step that is not executed starts no `timeout`, does not poll and records no attempt.
+- A step that also depends on an unmet capture (section 6.2) reports the failed step.
+- Other scenarios of the suite are not affected.
 
 ## 5. Step Types and the Provider Model
 

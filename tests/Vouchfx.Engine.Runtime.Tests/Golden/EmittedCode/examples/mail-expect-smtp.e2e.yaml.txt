@@ -233,6 +233,7 @@ using System.Globalization;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_trigger_welcome_email = __vouchfxRunCt;
@@ -275,6 +276,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::trigger_welcome_email", out var __sco_trigger_welcome_email) ? __sco_trigger_welcome_email as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::trigger_welcome_email", out var __scs_trigger_welcome_email) ? __scs_trigger_welcome_email as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::trigger_welcome_email", out var __final_trigger_welcome_email)
+        && __final_trigger_welcome_email is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022trigger-welcome-email\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("simulate-welcome-email");
+    Vars["__outcome::simulate_welcome_email"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "simulate-welcome-email",
+        Vars.TryGetValue("__outcome::simulate_welcome_email", out var __sco_simulate_welcome_email) ? __sco_simulate_welcome_email as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::simulate_welcome_email", out var __scs_simulate_welcome_email) ? __scs_simulate_welcome_email as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_simulate_welcome_email = __vouchfxRunCt;
@@ -370,6 +389,25 @@ finally { smtp.Dispose(); }
         Vars.TryGetValue("__outcome::simulate_welcome_email", out var __sco_simulate_welcome_email) ? __sco_simulate_welcome_email as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::simulate_welcome_email", out var __scs_simulate_welcome_email) ? __scs_simulate_welcome_email as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::simulate_welcome_email", out var __final_simulate_welcome_email)
+        && __final_simulate_welcome_email is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022simulate-welcome-email\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-welcome-email");
+    Vars["__outcome::assert_welcome_email"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-welcome-email",
+        Vars.TryGetValue("__outcome::assert_welcome_email", out var __sco_assert_welcome_email) ? __sco_assert_welcome_email as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_welcome_email", out var __scs_assert_welcome_email) ? __scs_assert_welcome_email as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-welcome-email");
@@ -409,5 +447,6 @@ finally { smtp.Dispose(); }
         "assert-welcome-email",
         Vars.TryGetValue("__outcome::assert_welcome_email", out var __sco_assert_welcome_email) ? __sco_assert_welcome_email as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_welcome_email", out var __scs_assert_welcome_email) ? __scs_assert_welcome_email as string : null);
+}
 }
 @@@@ end

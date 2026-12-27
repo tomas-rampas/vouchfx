@@ -776,6 +776,7 @@ internal static class ProviderPipeline
                 PollIntervalMs: null)
             {
                 CaptureDependencies = CaptureDependenciesOf(ast.Steps, stepIndex),
+                ContinueOnFailure = node.ContinueOnFailure,
             });
         }
 

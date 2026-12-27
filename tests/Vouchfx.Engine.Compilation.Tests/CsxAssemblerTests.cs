@@ -14,6 +14,7 @@
 //   • end-to-end: assembled script compiles once and runs via collectible ALC
 //   • CompileScenario sugar helper round-trip
 //   • a step with an unmet upstream capture is skipped as Inconclusive
+//   • a failed step stops the scenario unless it sets continueOnFailure
 using Vouchfx.Engine.Abstractions;
 using Vouchfx.Engine.Abstractions.Secrets;
 using Vouchfx.Engine.Abstractions.Traces;
@@ -521,7 +522,237 @@ public sealed class CsxAssemblerTests
         Assert.False(vars.ContainsKey(VarKeys.Outcome("use_order")));
     }
 
+    // ── Failed step stops the scenario (§4 continueOnFailure, §12.1) ──────────
+
+    /// <summary>
+    /// A Fail stops the scenario: no later step is executed, and each one is Inconclusive and
+    /// names the step that failed, not the skipped step before it. A later step's own
+    /// <c>continueOnFailure</c> does not make it run.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_FailedStep_DoesNotRunLaterSteps()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            VerdictPlan("passes-first", Verdict.Pass),
+            VerdictPlan("check-order", Verdict.Fail),
+            VerdictPlan("later-one", Verdict.Pass),
+            VerdictPlan("later-two", Verdict.Fail),
+            VerdictPlan("later-three", Verdict.Pass, continueOnFailure: true));
+
+        AssertRan(vars, "passes_first", Verdict.Pass);
+        AssertRan(vars, "check_order", Verdict.Fail);
+        AssertStoppedBy(vars, "later_one", "check-order");
+        AssertStoppedBy(vars, "later_two", "check-order");
+        AssertStoppedBy(vars, "later_three", "check-order");
+    }
+
+    /// <summary>
+    /// With <c>continueOnFailure: true</c> the step keeps its Fail and the next step runs. The
+    /// flag covers its own step only: a later step without it still stops the scenario.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_FailedStepWithContinueOnFailure_RunsLaterSteps()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            VerdictPlan("tolerated", Verdict.Fail, continueOnFailure: true),
+            VerdictPlan("runs", Verdict.Pass),
+            VerdictPlan("stops-here", Verdict.Fail),
+            VerdictPlan("skipped", Verdict.Pass));
+
+        AssertRan(vars, "tolerated", Verdict.Fail);
+        AssertRan(vars, "runs", Verdict.Pass);
+        AssertRan(vars, "stops_here", Verdict.Fail);
+        AssertStoppedBy(vars, "skipped", "stops-here");
+    }
+
+    /// <summary>
+    /// A step that would end EnvironmentError never runs after a Fail, so it cannot outrank it.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_FailThenStepThatWouldBeEnvironmentError_KeepsFail()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            VerdictPlan("check-order", Verdict.Fail),
+            VerdictPlan("broken-infra", Verdict.EnvironmentError));
+
+        AssertRan(vars, "check_order", Verdict.Fail);
+        AssertStoppedBy(vars, "broken_infra", "check-order");
+        Assert.DoesNotContain(
+            vars.Values.OfType<StepOutcome>(), outcome => outcome.Verdict == Verdict.EnvironmentError);
+    }
+
+    /// <summary>Only Fail stops the scenario.</summary>
+    [Theory]
+    [InlineData(Verdict.EnvironmentError)]
+    [InlineData(Verdict.Inconclusive)]
+    public async Task Assemble_StepThatDidNotFail_DoesNotStopTheScenario(Verdict verdict)
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(vars, sink: null, VerdictPlan("first", verdict), VerdictPlan("second", Verdict.Pass));
+
+        AssertRan(vars, "first", verdict);
+        AssertRan(vars, "second", Verdict.Pass);
+    }
+
+    /// <summary>
+    /// The final outcome counts: a Fail that is superseded because the step exceeded its timeout
+    /// is Inconclusive, and a RETRY step that fails every attempt ends Inconclusive. Neither
+    /// stops the scenario.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1L)]
+    [InlineData(true, 100L)]
+    public async Task Assemble_FailSupersededByInconclusive_DoesNotStopTheScenario(bool retry, long timeoutMs)
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            VerdictPlan(
+                "slow", Verdict.Fail, retry: retry, timeoutMs: timeoutMs,
+                prologue: "await System.Threading.Tasks.Task.Delay(30);"),
+            VerdictPlan("second", Verdict.Pass));
+
+        AssertRan(vars, "slow", Verdict.Inconclusive);
+        AssertRan(vars, "second", Verdict.Pass);
+    }
+
+    /// <summary>
+    /// A step skipped after a Fail reports one start and one completion to the live sink, with
+    /// the outcome that <c>Vars</c> holds. A RETRY step does not poll and records no attempt.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Assemble_StepAfterFailedStep_ReportsOneStartAndOneCompletionAndNoAttempt(bool retry)
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var sink = new RecordingSink();
+
+        await RunAsync(
+            vars,
+            sink,
+            VerdictPlan("check-order", Verdict.Fail),
+            VerdictPlan("later", Verdict.Pass, retry: retry, timeoutMs: 5000));
+
+        Assert.Equal(StoppedRunEvents, sink.Events);
+        Assert.Same(vars[VarKeys.Outcome("later")], sink.Completed);
+        Assert.False(vars.ContainsKey(VarKeys.Attempts("later")));
+        AssertStoppedBy(vars, "later", "check-order");
+    }
+
+    /// <summary>A step that also has an unmet capture reports the failed step.</summary>
+    [Fact]
+    public async Task Assemble_StepAfterFailedStepWithUnmetCapture_ReportsTheFailedStep()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            VerdictPlan("create-order", Verdict.Fail),
+            DependentPlan(
+                "use-order", retry: false, timeoutMs: null, new StepCaptureDependency("orderId", "create-order")));
+
+        AssertStoppedBy(vars, "use_order", "create-order");
+    }
+
+    /// <summary>
+    /// The stopped state belongs to one invocation: a second invocation of the same loaded
+    /// script, in which the first step passes, runs every step.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_SecondInvocationAfterAStoppedOne_StartsClean()
+    {
+        var assembled = CsxAssembler.Assemble(new[]
+        {
+            VerdictPlan(
+                "first", Verdict.Pass,
+                epilogue: $$"""
+                    if (Vars.ContainsKey("fail"))
+                        Vars["{{VarKeys.Outcome("first")}}"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+                            Vouchfx.Engine.Abstractions.Verdict.Fail, 1L, null);
+                    """),
+            VerdictPlan("second", Verdict.Pass),
+        });
+        using var loaded = RoslynScriptCompiler.Load(RoslynScriptCompiler.CompileOnce(assembled.CsxSource));
+
+        var stopped = new Dictionary<string, object?>(StringComparer.Ordinal) { ["fail"] = true };
+        await loaded.InvokeAsync(new ScriptGlobalVariables(stopped));
+        AssertStoppedBy(stopped, "second", "first");
+
+        var clean = new Dictionary<string, object?>(StringComparer.Ordinal);
+        await loaded.InvokeAsync(new ScriptGlobalVariables(clean));
+        AssertRan(clean, "first", Verdict.Pass);
+        AssertRan(clean, "second", Verdict.Pass);
+    }
+
+    /// <summary>
+    /// Caller cancellation wins: a run cancelled as the failed step completes throws, and the
+    /// next step is neither started nor recorded as skipped.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_StepAfterFailedStep_InCancelledRun_IsNotRecordedAsSkipped()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+        using var cancellation = new CancellationTokenSource();
+        var sink = new RecordingSink { CancelOnCompletion = cancellation };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
+            vars,
+            sink,
+            cancellation.Token,
+            VerdictPlan("independent", Verdict.Fail),
+            VerdictPlan("later", Verdict.Pass)));
+
+        Assert.Equal(CancelledRunEvents, sink.Events);
+        Assert.False(vars.ContainsKey(VarKeys.Outcome("later")));
+    }
+
+    /// <summary>
+    /// The stop logic is emitted only where it can matter: not for a single step, and not when
+    /// every step that has a later step continues on failure.
+    /// </summary>
+    [Fact]
+    public void Assemble_WhenNoStepCanStopALaterOne_EmitsNoStopLogic()
+    {
+        var single = CsxAssembler.Assemble(new[] { VerdictPlan("only", Verdict.Fail) });
+        var continuing = CsxAssembler.Assemble(new[]
+        {
+            VerdictPlan("first", Verdict.Fail, continueOnFailure: true),
+            VerdictPlan("last", Verdict.Fail),
+        });
+        var stopping = CsxAssembler.Assemble(new[]
+        {
+            VerdictPlan("first", Verdict.Fail),
+            VerdictPlan("last", Verdict.Fail),
+        });
+
+        Assert.DoesNotContain("__vouchfxStopped", single.CsxSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("__vouchfxStopped", continuing.CsxSource, StringComparison.Ordinal);
+        Assert.Contains("__vouchfxStopped", stopping.CsxSource, StringComparison.Ordinal);
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────
+
+    private static readonly string[] StoppedRunEvents = new[]
+    {
+        "started:check-order", "completed:check-order", "started:later", "completed:later",
+    };
 
     private static readonly string[] SkippedStepEvents = new[] { "started:use-order", "completed:use-order" };
 
@@ -544,6 +775,49 @@ public sealed class CsxAssemblerTests
         {
             CaptureDependencies = dependencies,
         };
+    }
+
+    /// <summary>A plan whose block records that it ran and ends with <paramref name="verdict"/>.</summary>
+    private static StepCompilePlan VerdictPlan(
+        string stepId,
+        Verdict verdict,
+        bool continueOnFailure = false,
+        bool retry = false,
+        long? timeoutMs = null,
+        string prologue = "",
+        string epilogue = "")
+    {
+        var safeId = CsxFragment.SanitiseId(stepId);
+        var block = $$"""
+            {
+                Vars["ran_{{safeId}}"] = true;
+                {{prologue}}
+                Vars["{{VarKeys.Outcome(safeId)}}"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+                    Vouchfx.Engine.Abstractions.Verdict.{{verdict}}, 1L, null);
+                {{epilogue}}
+            }
+            """;
+        return new StepCompilePlan(
+            stepId, new CsxFragment(EmptyStrings, EmptyStrings, block), retry, timeoutMs, PollIntervalMs: 10)
+        {
+            ContinueOnFailure = continueOnFailure,
+        };
+    }
+
+    private static void AssertRan(Dictionary<string, object?> vars, string safeId, Verdict expected)
+    {
+        Assert.Equal(true, vars["ran_" + safeId]);
+        Assert.Equal(expected, Assert.IsType<StepOutcome>(vars[VarKeys.Outcome(safeId)]).Verdict);
+    }
+
+    private static void AssertStoppedBy(Dictionary<string, object?> vars, string safeId, string failedStepId)
+    {
+        Assert.False(vars.ContainsKey("ran_" + safeId), $"Step '{safeId}' ran after '{failedStepId}' failed.");
+        var outcome = Assert.IsType<StepOutcome>(vars[VarKeys.Outcome(safeId)]);
+        Assert.Equal(Verdict.Inconclusive, outcome.Verdict);
+        Assert.Equal(0L, outcome.DurationMs);
+        Assert.Equal(
+            $$"""{"reason":"upstream-step-failed","failedStepId":"{{failedStepId}}"}""", outcome.Observation);
     }
 
     private static Task RunAsync(

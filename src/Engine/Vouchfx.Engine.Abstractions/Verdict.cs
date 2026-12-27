@@ -26,8 +26,8 @@ namespace Vouchfx.Engine.Abstractions;
 ///   </description></item>
 ///   <item><description>
 ///     <see cref="Inconclusive"/> — timeout, partition outlasted the grace
-///     period, or an upstream capture was unmet.  The engine cannot determine
-///     correctness.
+///     period, an upstream capture was unmet, or an earlier step failed and
+///     stopped the scenario.  The engine cannot determine correctness.
 ///   </description></item>
 /// </list>
 /// </remarks>
@@ -47,7 +47,7 @@ public enum Verdict
 
     /// <summary>
     /// The engine could not determine correctness (timeout, partition grace
-    /// period exceeded, upstream capture unmet).
+    /// period exceeded, upstream capture unmet, earlier step failed).
     /// </summary>
     Inconclusive,
 }

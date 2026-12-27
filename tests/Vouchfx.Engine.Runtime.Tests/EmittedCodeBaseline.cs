@@ -208,6 +208,7 @@ internal static class EmittedCodeBaseline
                 PollIntervalMs: null)
             {
                 CaptureDependencies = ProviderPipeline.CaptureDependenciesOf(ast.Steps, i),
+                ContinueOnFailure = node.ContinueOnFailure,
             });
         }
 

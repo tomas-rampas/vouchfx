@@ -371,17 +371,6 @@ public sealed record ScenarioCoreResult(Verdict Verdict, List<string> Buffer)
 /// <see cref="Verdict.Fail"/>), because the RETRY runner writes
 /// <c>Inconclusive</c> as its final outcome on timeout.
 /// </para>
-/// <para>
-/// <strong>Not yet implemented (future sprints):</strong>
-/// <list type="bullet">
-///   <item>
-///     <description>
-///       <c>continueOnFailure</c> abort semantics — the field is parsed but
-///       not yet enforced.
-///     </description>
-///   </item>
-/// </list>
-/// </para>
 /// </remarks>
 public static class ScenarioRunner
 {

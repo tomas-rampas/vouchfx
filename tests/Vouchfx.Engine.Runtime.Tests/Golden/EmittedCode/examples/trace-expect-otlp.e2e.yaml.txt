@@ -216,6 +216,7 @@ using Vouchfx.Engine.Abstractions.Traces;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_trigger_order = __vouchfxRunCt;
@@ -258,6 +259,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::trigger_order", out var __sco_trigger_order) ? __sco_trigger_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::trigger_order", out var __scs_trigger_order) ? __scs_trigger_order as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::trigger_order", out var __final_trigger_order)
+        && __final_trigger_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022trigger-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("simulate-otlp-export");
+    Vars["__outcome::simulate_otlp_export"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "simulate-otlp-export",
+        Vars.TryGetValue("__outcome::simulate_otlp_export", out var __sco_simulate_otlp_export) ? __sco_simulate_otlp_export as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::simulate_otlp_export", out var __scs_simulate_otlp_export) ? __scs_simulate_otlp_export as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_simulate_otlp_export = __vouchfxRunCt;
@@ -325,6 +344,25 @@ try {
         Vars.TryGetValue("__outcome::simulate_otlp_export", out var __sco_simulate_otlp_export) ? __sco_simulate_otlp_export as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::simulate_otlp_export", out var __scs_simulate_otlp_export) ? __scs_simulate_otlp_export as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::simulate_otlp_export", out var __final_simulate_otlp_export)
+        && __final_simulate_otlp_export is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022simulate-otlp-export\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-order-span");
+    Vars["__outcome::assert_order_span"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-order-span",
+        Vars.TryGetValue("__outcome::assert_order_span", out var __sco_assert_order_span) ? __sco_assert_order_span as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_order_span", out var __scs_assert_order_span) ? __scs_assert_order_span as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-order-span");
@@ -370,5 +408,6 @@ try {
         "assert-order-span",
         Vars.TryGetValue("__outcome::assert_order_span", out var __sco_assert_order_span) ? __sco_assert_order_span as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_order_span", out var __scs_assert_order_span) ? __scs_assert_order_span as string : null);
+}
 }
 @@@@ end

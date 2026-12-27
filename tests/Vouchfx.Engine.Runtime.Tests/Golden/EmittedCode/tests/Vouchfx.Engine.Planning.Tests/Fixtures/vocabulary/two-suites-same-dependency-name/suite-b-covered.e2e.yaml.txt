@@ -124,6 +124,7 @@ using System.Threading.Tasks;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_cache = __vouchfxRunCt;
@@ -154,6 +155,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::assert_cache", out var __sco_assert_cache) ? __sco_assert_cache as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_cache", out var __scs_assert_cache) ? __scs_assert_cache as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::assert_cache", out var __final_assert_cache)
+        && __final_assert_cache is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-cache\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("call-web");
+    Vars["__outcome::call_web"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "call-web",
+        Vars.TryGetValue("__outcome::call_web", out var __sco_call_web) ? __sco_call_web as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::call_web", out var __scs_call_web) ? __scs_call_web as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_call_web = __vouchfxRunCt;
@@ -195,5 +214,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "call-web",
         Vars.TryGetValue("__outcome::call_web", out var __sco_call_web) ? __sco_call_web as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::call_web", out var __scs_call_web) ? __scs_call_web as string : null);
+}
 }
 @@@@ end

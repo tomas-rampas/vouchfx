@@ -194,7 +194,7 @@ The **steps** section is the heart of the file: an ordered list of actions and a
 - **`capture`** (object, optional) — Extract fields from the step result into the shared context (see [Capturing and threading state forward](#capturing-and-threading-state-forward) below).
 - **`verifyMode`** (string, optional) — `IMMEDIATE` (default) or `RETRY`. RETRY enables engine-owned polling with bounded backoff.
 - **`timeout`** (string or number, optional) — Upper bound on step execution (e.g., `30s`, `30` for 30 seconds). For RETRY steps, bounds the polling window.
-- **`continueOnFailure`** (boolean, optional) — When `true`, a failed assertion does not abort remaining steps (see [The four verdicts](#the-four-verdicts-and-continueonfailure) below).
+- **`continueOnFailure`** (boolean, optional) — Defaults to `false`: when this step's verdict is Fail, the later steps do not run. When `true`, they run (see [The four verdicts](#the-four-verdicts-and-continueonfailure) below).
 
 Additional fields depend on the step type (e.g., `method`, `path`, `body` for `http.rest`; `query`, `parameters` for `db-assert.postgres`). See the [Language Reference](language-reference.md) for the full list per type.
 
@@ -543,13 +543,23 @@ vouchfx distinguishes four outcomes (see blueprint [§12.1](01_Technical_Archite
 | **Pass** | All assertions passed. | Exit 0 (success) |
 | **Fail** | An assertion failed — a genuine product defect. | Exit 1 (always breaks CI) |
 | **EnvironmentError** | Infrastructure problem (unhealthy container, image-pull failure, seed failure). | Exit 0 by default; Exit 3 if `--fail-on-env-error` |
-| **Inconclusive** | Engine could not decide (timeout on a RETRY step, unmet capture, partition). | Exit 0 by default; Exit 4 with `--fail-on-inconclusive`; refusals follow [the exit-code policy](01_Technical_Architecture_and_Engineering_Blueprint.md#164-exit-codes) |
+| **Inconclusive** | Engine could not decide (timeout, unmet capture, partition, or a step not run because an earlier step failed). | Exit 0 by default; Exit 4 with `--fail-on-inconclusive`; refusals follow [the exit-code policy](01_Technical_Architecture_and_Engineering_Blueprint.md#164-exit-codes) |
 
 By default, **only Fail breaks CI** — environment errors and inconclusive results exit 0. [The exit-code policy](01_Technical_Architecture_and_Engineering_Blueprint.md#164-exit-codes) lists unconditional refusals and security checks; [CI integration](ci-integration.md) explains precedence and code selection. An `EnvironmentError` with no other fault — including a topology that never came up — still exits 0 by default. This distinction lets your CI system handle each outcome independently: fail the build on a product defect, page on-call for infrastructure breakage, and escalate inconclusive results to reliability engineering.
 
 ### `continueOnFailure`
 
-By default, a failed step aborts the remaining steps. Set `continueOnFailure: true` to record the failure but continue:
+By default, a step whose verdict is **Fail** stops its scenario. The later steps do not run. Each one is reported as **Inconclusive**, and its observation in the event stream names the step that failed:
+
+```json
+{"reason":"upstream-step-failed","failedStepId":"create-order"}
+```
+
+The scenario verdict is Fail, unless a step before the failed one ended as EnvironmentError, which outranks Fail. The other scenarios of the suite still run.
+
+Only Fail stops a scenario. After an EnvironmentError or an Inconclusive step, the later steps run as usual, except a step that [depends on an unmet capture](02_YAML_DSL_Specification_and_VSCode_Extension_Design.md#62-substituting-values). A `verifyMode: RETRY` step that never passes is Inconclusive, not Fail, so it does not stop the scenario. The same is true of a step that exceeds its `timeout`.
+
+Set `continueOnFailure: true` to record the failure but continue:
 
 ```yaml
 steps:
@@ -579,7 +589,11 @@ steps:
       rowCount: 0
 ```
 
-If cleanup-1 fails, cleanup-2 and verify-cleaned still run. The scenario verdict reflects all failures. Use `continueOnFailure` for cleanup, non-critical setup, or auditing — not for load-bearing test logic.
+If cleanup-1 fails, cleanup-2 and verify-cleaned still run. The scenario verdict reflects all failures.
+
+Put the flag on the step that may fail, not on the step that must run after it. A clean-up or diagnostic step at the end of a scenario runs after a failure only if **each** earlier step that can fail sets `continueOnFailure: true`. The flag on the clean-up step itself has no effect on whether that step runs.
+
+Use `continueOnFailure` for cleanup, non-critical setup, or auditing — not for load-bearing test logic.
 
 ---
 

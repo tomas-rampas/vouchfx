@@ -415,6 +415,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_escaped_path_characters = __vouchfxRunCt;
@@ -459,6 +460,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::escaped_path_characters", out var __scs_escaped_path_characters) ? __scs_escaped_path_characters as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::escaped_path_characters", out var __final_escaped_path_characters)
+        && __final_escaped_path_characters is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022escaped-path-characters\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("folded-scalar-reference");
+    Vars["__outcome::folded_scalar_reference"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "folded-scalar-reference",
+        Vars.TryGetValue("__outcome::folded_scalar_reference", out var __sco_folded_scalar_reference) ? __sco_folded_scalar_reference as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::folded_scalar_reference", out var __scs_folded_scalar_reference) ? __scs_folded_scalar_reference as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_folded_scalar_reference = __vouchfxRunCt;
     _ = __stepCt_folded_scalar_reference;
@@ -501,6 +520,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::folded_scalar_reference", out var __sco_folded_scalar_reference) ? __sco_folded_scalar_reference as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::folded_scalar_reference", out var __scs_folded_scalar_reference) ? __scs_folded_scalar_reference as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::folded_scalar_reference", out var __final_folded_scalar_reference)
+        && __final_folded_scalar_reference is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022folded-scalar-reference\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("keys-and-values");
+    Vars["__outcome::keys_and_values"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "keys-and-values",
+        Vars.TryGetValue("__outcome::keys_and_values", out var __sco_keys_and_values) ? __sco_keys_and_values as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::keys_and_values", out var __scs_keys_and_values) ? __scs_keys_and_values as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_keys_and_values = __vouchfxRunCt;
@@ -544,6 +582,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::keys_and_values", out var __sco_keys_and_values) ? __sco_keys_and_values as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::keys_and_values", out var __scs_keys_and_values) ? __scs_keys_and_values as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::keys_and_values", out var __final_keys_and_values)
+        && __final_keys_and_values is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022keys-and-values\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("typed-beside-references");
+    Vars["__outcome::typed_beside_references"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "typed-beside-references",
+        Vars.TryGetValue("__outcome::typed_beside_references", out var __sco_typed_beside_references) ? __sco_typed_beside_references as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::typed_beside_references", out var __scs_typed_beside_references) ? __scs_typed_beside_references as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_typed_beside_references = __vouchfxRunCt;
@@ -587,6 +644,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::typed_beside_references", out var __sco_typed_beside_references) ? __sco_typed_beside_references as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::typed_beside_references", out var __scs_typed_beside_references) ? __scs_typed_beside_references as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::typed_beside_references", out var __final_typed_beside_references)
+        && __final_typed_beside_references is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022typed-beside-references\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("no-reference");
+    Vars["__outcome::no_reference"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "no-reference",
+        Vars.TryGetValue("__outcome::no_reference", out var __sco_no_reference) ? __sco_no_reference as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::no_reference", out var __scs_no_reference) ? __scs_no_reference as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_no_reference = __vouchfxRunCt;
@@ -629,6 +705,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::no_reference", out var __sco_no_reference) ? __sco_no_reference as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::no_reference", out var __scs_no_reference) ? __scs_no_reference as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::no_reference", out var __final_no_reference)
+        && __final_no_reference is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022no-reference\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("raw-text-body");
+    Vars["__outcome::raw_text_body"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "raw-text-body",
+        Vars.TryGetValue("__outcome::raw_text_body", out var __sco_raw_text_body) ? __sco_raw_text_body as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::raw_text_body", out var __scs_raw_text_body) ? __scs_raw_text_body as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_raw_text_body = __vouchfxRunCt;
@@ -670,5 +765,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "raw-text-body",
         Vars.TryGetValue("__outcome::raw_text_body", out var __sco_raw_text_body) ? __sco_raw_text_body as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::raw_text_body", out var __scs_raw_text_body) ? __scs_raw_text_body as string : null);
+}
 }
 @@@@ end

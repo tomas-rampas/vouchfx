@@ -264,6 +264,7 @@ using RabbitMQ.Client;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_trigger_order_event = __vouchfxRunCt;
@@ -306,6 +307,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::trigger_order_event", out var __sco_trigger_order_event) ? __sco_trigger_order_event as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::trigger_order_event", out var __scs_trigger_order_event) ? __scs_trigger_order_event as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::trigger_order_event", out var __final_trigger_order_event)
+        && __final_trigger_order_event is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022trigger-order-event\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("declare-orders-queue");
+    Vars["__outcome::declare_orders_queue"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "declare-orders-queue",
+        Vars.TryGetValue("__outcome::declare_orders_queue", out var __sco_declare_orders_queue) ? __sco_declare_orders_queue as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::declare_orders_queue", out var __scs_declare_orders_queue) ? __scs_declare_orders_queue as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_declare_orders_queue = __vouchfxRunCt;
@@ -378,6 +397,25 @@ finally
         Vars.TryGetValue("__outcome::declare_orders_queue", out var __sco_declare_orders_queue) ? __sco_declare_orders_queue as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::declare_orders_queue", out var __scs_declare_orders_queue) ? __scs_declare_orders_queue as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::declare_orders_queue", out var __final_declare_orders_queue)
+        && __final_declare_orders_queue is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022declare-orders-queue\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("publish-order-event");
+    Vars["__outcome::publish_order_event"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "publish-order-event",
+        Vars.TryGetValue("__outcome::publish_order_event", out var __sco_publish_order_event) ? __sco_publish_order_event as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::publish_order_event", out var __scs_publish_order_event) ? __scs_publish_order_event as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_publish_order_event = __vouchfxRunCt;
@@ -409,6 +447,25 @@ finally
         Vars.TryGetValue("__outcome::publish_order_event", out var __sco_publish_order_event) ? __sco_publish_order_event as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::publish_order_event", out var __scs_publish_order_event) ? __scs_publish_order_event as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::publish_order_event", out var __final_publish_order_event)
+        && __final_publish_order_event is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022publish-order-event\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-order-event");
+    Vars["__outcome::assert_order_event"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-order-event",
+        Vars.TryGetValue("__outcome::assert_order_event", out var __sco_assert_order_event) ? __sco_assert_order_event as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_order_event", out var __scs_assert_order_event) ? __scs_assert_order_event as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-order-event");
@@ -450,5 +507,6 @@ finally
         "assert-order-event",
         Vars.TryGetValue("__outcome::assert_order_event", out var __sco_assert_order_event) ? __sco_assert_order_event as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_order_event", out var __scs_assert_order_event) ? __scs_assert_order_event as string : null);
+}
 }
 @@@@ end

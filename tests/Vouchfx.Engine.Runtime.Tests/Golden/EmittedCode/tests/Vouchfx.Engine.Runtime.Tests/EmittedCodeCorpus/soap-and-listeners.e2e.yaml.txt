@@ -269,6 +269,7 @@ using Vouchfx.Engine.Abstractions.Traces;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_soap_fault = __vouchfxRunCt;
@@ -309,6 +310,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::soap_fault", out var __scs_soap_fault) ? __scs_soap_fault as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::soap_fault", out var __final_soap_fault)
+        && __final_soap_fault is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022soap-fault\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("soap-xpath");
+    Vars["__outcome::soap_xpath"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "soap-xpath",
+        Vars.TryGetValue("__outcome::soap_xpath", out var __sco_soap_xpath) ? __sco_soap_xpath as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::soap_xpath", out var __scs_soap_xpath) ? __scs_soap_xpath as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_soap_xpath = __vouchfxRunCt;
     _ = __stepCt_soap_xpath;
@@ -347,6 +366,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::soap_xpath", out var __sco_soap_xpath) ? __sco_soap_xpath as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::soap_xpath", out var __scs_soap_xpath) ? __scs_soap_xpath as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::soap_xpath", out var __final_soap_xpath)
+        && __final_soap_xpath is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022soap-xpath\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("await-callback");
+    Vars["__outcome::await_callback"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "await-callback",
+        Vars.TryGetValue("__outcome::await_callback", out var __sco_await_callback) ? __sco_await_callback as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::await_callback", out var __scs_await_callback) ? __scs_await_callback as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_await_callback = __vouchfxRunCt;
@@ -379,6 +417,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::await_callback", out var __sco_await_callback) ? __sco_await_callback as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::await_callback", out var __scs_await_callback) ? __scs_await_callback as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::await_callback", out var __final_await_callback)
+        && __final_await_callback is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022await-callback\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("await-span");
+    Vars["__outcome::await_span"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "await-span",
+        Vars.TryGetValue("__outcome::await_span", out var __sco_await_span) ? __sco_await_span as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::await_span", out var __scs_await_span) ? __scs_await_span as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_await_span = __vouchfxRunCt;
@@ -414,5 +471,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "await-span",
         Vars.TryGetValue("__outcome::await_span", out var __sco_await_span) ? __sco_await_span as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::await_span", out var __scs_await_span) ? __scs_await_span as string : null);
+}
 }
 @@@@ end
