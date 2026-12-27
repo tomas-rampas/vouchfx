@@ -353,7 +353,7 @@ On an interactive terminal, the verdict is colour-coded and prefixed with a shap
 
 - **ENV_ERROR — HealthGate timeout:** the `whoami` container failed to become healthy. When a health check had reported an error, the message includes the most recent one after `last health-check error:`. Check that Docker is running and can pull `traefik/whoami`. Run `docker pull traefik/whoami:v1.11.0` to warm the cache. Note that a cold image pull can trip a shorter internal DCP per-resource startup window (120 seconds is our outer gate, but DCP has internal timeouts — so pre-pulling and warming images helps on first run).
 - **FAIL — assertion error:** a step assertion failed (e.g., the HTTP status was 500, not 200). You will see a diff of expected vs. actual beneath the step line. Verify the service is running and the path `/api` is correct.
-- **INCONCLUSIVE — timeout or unmet condition:** the step took longer than its timeout, or a capture expression did not match the response. For a timeout, a `reason:` line under the step says so. Unlikely on localhost; more common with slow networks or overloaded machines.
+- **INCONCLUSIVE — timeout or unmet condition:** the step took longer than its timeout, or a capture expression did not match the response. If the step declares a `timeout` and exceeds it, a `reason:` line under the step says so. Unlikely on localhost; more common with slow networks or overloaded machines.
 
 ## The four verdicts
 

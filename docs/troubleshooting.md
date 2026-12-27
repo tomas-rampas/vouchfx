@@ -678,7 +678,7 @@ An aggregate `Fail` exits 1. The existing aggregate ranking places `EnvironmentE
 | `upstream-capture-unmet` | The step was not run: it uses a value that an earlier step did not capture. See [Capture fails or placeholder is empty](#capture-fails-or-placeholder-is-empty). |
 | `upstream-step-failed` | The step was not run: an earlier step failed. See [Step is Inconclusive because an earlier step failed](#step-is-inconclusive-because-an-earlier-step-failed). |
 
-Not every Inconclusive step has a `reason:` line. A step whose own capture did not match shows `(no match)` in its `provenance:` section instead. For any other step without the line, read its observation in the event stream (`--events`); the reports do not print it, because it may hold captured data.
+Not every Inconclusive step has a `reason:` line. A `verifyMode: IMMEDIATE` step whose own capture did not match has none; its `provenance:` section shows `(no match)`. For any other step without the line, read its observation in the event stream (`--events`); the reports do not print it, because it may hold captured data.
 
 **Opt into stricter gating with flags:**
 ```bash

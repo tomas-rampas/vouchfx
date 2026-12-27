@@ -32,9 +32,10 @@
 //     begin with; the marker makes the secret-derived provenance visible WITHOUT it.
 //   • An observation is summarised by SHAPE / value-KIND only (<string>/<number>/
 //     <bool> for a scalar, {keys} for an object, [n item(s)] for an array) — never
-//     its literal value.  The one exception is the reason of an Inconclusive step: for
-//     the reason codes the engine writes, InconclusiveReason gives a fixed sentence that
-//     holds the code and at most one step id or integer.
+//     its literal value.  There are two exceptions: a FAIL step's provider diff, which
+//     can show observed values, and the reason of an Inconclusive step: for the reason
+//     codes the engine writes, InconclusiveReason gives a fixed sentence that holds the
+//     code and at most one step id or integer.
 //   • EVERY dynamic string emitted (step ids, scenario names, observations,
 //     references, diffs, hashes) is HTML-escaped via HtmlEscape — both to neutralise
 //     HTML/script injection and so that no value can sneak through the markup.
@@ -64,9 +65,9 @@ namespace Vouchfx.Engine.Reporting;
 /// <strong>Secret-safety (§17).</strong>  The report contains no resolved secret
 /// value: secret-derived substitutions render the reference label plus a
 /// <c>(redacted)</c> marker, observations are summarised by shape / value-kind only
-/// (apart from the fixed sentence for a known reason of an Inconclusive step), and every
-/// dynamic string is HTML-escaped.  This is the same discipline the
-/// terminal renderer applies, ported here verbatim.
+/// (apart from a failed step's provider diff and the fixed sentence for a known reason of
+/// an Inconclusive step), and every dynamic string is HTML-escaped.  This is the same
+/// discipline the terminal renderer applies, ported here verbatim.
 /// </para>
 /// </remarks>
 public sealed class HtmlRenderer

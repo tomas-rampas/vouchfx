@@ -231,10 +231,19 @@ public sealed class JunitXmlRenderer
                             }
 
                             var stepId = GetStr(envelope, "stepId");
+                            var scenario = model.LastScenarioForRun(envelope.RunId);
+
+                            // Cleared first, as in HtmlRenderer: Describe throws on an unreadable
+                            // line, and an earlier reason for the step must not outlive that line.
+                            if (stepId is not null)
+                            {
+                                scenario?.SetStepReason(stepId, null);
+                            }
+
                             var reason = InconclusiveReason.Describe(verdict, envelope);
                             if (stepId is not null)
                             {
-                                model.LastScenarioForRun(envelope.RunId)?.SetStepReason(stepId, reason);
+                                scenario?.SetStepReason(stepId, reason);
                             }
 
                             break;
@@ -771,7 +780,9 @@ public sealed class JunitXmlRenderer
         /// </summary>
         public List<(string StepId, string? Reason)> StepReasons { get; } = new();
 
-        /// <summary>Records a step's reason; a later line for the same step replaces it.</summary>
+        /// <summary>
+        /// Records a step's reason; a later Inconclusive line for the same step replaces it.
+        /// </summary>
         public void SetStepReason(string stepId, string? reason)
         {
             var index = StepReasons.FindIndex(step => step.StepId == stepId);

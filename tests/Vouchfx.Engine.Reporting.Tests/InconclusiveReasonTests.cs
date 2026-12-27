@@ -26,7 +26,7 @@ public sealed class InconclusiveReasonTests
             .Split(Environment.NewLine);
 
         var verdictLine = Array.IndexOf(lines, "  step 'the-step': INCONCLUSIVE (7 ms)");
-        Assert.True(verdictLine >= 0, string.Join('\n', lines));
+        Assert.True(verdictLine >= 0, "the verdict line is missing");
         Assert.Equal(
             "    reason: the step did not finish within its 5000 ms timeout [step-timeout]",
             lines[verdictLine + 1]);
@@ -66,8 +66,10 @@ public sealed class InconclusiveReasonTests
         foreach (var output in new[] { RenderTerminal(stream), RenderHtml(stream) })
         {
             var reason = output.IndexOf("reason:", StringComparison.Ordinal);
-            Assert.True(reason >= 0, output);
-            Assert.True(reason < output.IndexOf("provenance:", StringComparison.Ordinal), output);
+            Assert.True(reason >= 0, "the reason is missing");
+            Assert.True(
+                reason < output.IndexOf("provenance:", StringComparison.Ordinal),
+                "the reason must come before the provenance section");
         }
     }
 
@@ -248,7 +250,8 @@ public sealed class InconclusiveReasonTests
         var first = InconclusiveStream("""{"reason":"step-timeout","timeoutMs":1}""", "run-1");
         var second = InconclusiveStream("""{"reason":"step-timeout","timeoutMs":2}""", "run-2");
 
-        // Interleaved, as parallel scenarios are; the last line belongs to a run with no scenario.
+        // Interleaved, as parallel scenarios are in the live event stream; the last line belongs
+        // to a run with no scenario.
         var orphan = Step("orphan", Verdict.Inconclusive, """{"reason":"step-timeout","timeoutMs":3}""", "run-3");
         var stream = first.Zip(second)
             .SelectMany(pair => new[] { pair.First, pair.Second })
@@ -277,6 +280,37 @@ public sealed class InconclusiveReasonTests
         var junit = RenderJunit(stream);
         Assert.Contains("name=\"vouchfx.skippedEventLines\" value=\"1\"", junit, StringComparison.Ordinal);
         Assert.Equal(InconclusiveSummary, (string?)Skipped(junit).Attribute("message"));
+    }
+
+    [Fact]
+    public void Junit_UnreadableLaterLine_ClearsTheReason()
+    {
+        const string Timeout = """{"reason":"step-timeout","timeoutMs":5000}""";
+        var stream = Scenario(
+            Verdict.Inconclusive,
+            new VerdictCounts { Inconclusive = 1 },
+            Step(StepId, Verdict.Inconclusive, Timeout),
+            Step(StepId, Verdict.Inconclusive, Timeout));
+        stream[2] = stream[2].Replace("\"step-timeout\"", "\"\\uD800\"", StringComparison.Ordinal);
+        Assert.Contains("\\uD800", stream[2], StringComparison.Ordinal);
+
+        var junit = RenderJunit(stream);
+        Assert.Contains("name=\"vouchfx.skippedEventLines\" value=\"1\"", junit, StringComparison.Ordinal);
+        Assert.Equal(InconclusiveSummary, (string?)Skipped(junit).Attribute("message"));
+    }
+
+    [Fact]
+    public void Junit_EnvironmentErrorScenario_CarriesNoStepReason()
+    {
+        var stream = Scenario(
+            Verdict.EnvironmentError,
+            new VerdictCounts { EnvError = 1, Inconclusive = 1 },
+            Step(StepId, Verdict.Inconclusive, """{"reason":"step-timeout","timeoutMs":5000}"""));
+
+        var error = Assert.Single(XDocument.Parse(RenderJunit(stream)).Descendants("error"));
+        const string Summary = "Scenario 'flow' ENV_ERROR (pass=0 fail=0 envError=1 inconclusive=1)";
+        Assert.Equal(Summary, (string?)error.Attribute("message"));
+        Assert.Equal(Summary, error.Value);
     }
 
     private static void AssertReasonEverywhere(string observation, string expected)
