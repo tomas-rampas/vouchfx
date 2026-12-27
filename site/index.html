@@ -397,7 +397,7 @@ alc.<span class="t">Unload</span>();</code></pre>
       <article class="verdict verdict--pass"><h3>Pass</h3><p>Every assertion held.</p></article>
       <article class="verdict verdict--fail"><h3>Fail</h3><p>A defect in the system under test. The only outcome that breaks CI by default.</p></article>
       <article class="verdict verdict--env"><h3>Environment error</h3><p>Infrastructure: unhealthy container, pull / tunnel / seed failure.</p></article>
-      <article class="verdict verdict--inc"><h3>Inconclusive</h3><p>Timeout, partition outlasted grace, or an upstream capture unmet.</p></article>
+      <article class="verdict verdict--inc"><h3>Inconclusive</h3><p>Timeout, partition outlasted grace, an upstream capture unmet, or a step not run because an earlier step failed.</p></article>
     </div>
     <p class="note note--center">
       One schema-versioned JSON Lines event stream feeds every renderer — terminal, HTML, JUnit XML —

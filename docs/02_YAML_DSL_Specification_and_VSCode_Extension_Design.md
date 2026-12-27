@@ -627,7 +627,7 @@ Every step, regardless of type, may carry the fields below. Defining them once h
 {"reason":"upstream-step-failed","failedStepId":"create-order"}
 ```
 
-- Only Fail stops a scenario. EnvironmentError and Inconclusive do not. An IMMEDIATE step that exceeds its `timeout` and a RETRY step that is never satisfied are both Inconclusive, so neither stops it.
+- Only Fail stops a scenario. EnvironmentError and Inconclusive do not. An IMMEDIATE step that exceeds its `timeout` and a RETRY step that is still not satisfied when its `timeout` ends are both Inconclusive, so neither stops it.
 - The field belongs to the step that may fail. On a later step it has no effect on whether that step runs.
 - A step that is not executed starts no `timeout`, does not poll and records no attempt.
 - A step that also depends on an unmet capture (section 6.2) reports the failed step.
@@ -1836,7 +1836,7 @@ The extension reads the emitted `--events` stream via a pure JSON Lines parser (
 | PASS | passed | Pass | The step's assertions held. |
 | FAIL | failed | Fail | The step's assertions did not hold (product defect). |
 | ENV_ERROR | errored | Environment error | Infrastructure failure (container unhealthy, service unreachable, etc.); not a defect in the system under test. |
-| INCONCLUSIVE | skipped | Inconclusive | The engine could not reach a verdict (timeout, unmet dependency on earlier step's capture); the result is uncertain rather than green or red. |
+| INCONCLUSIVE | skipped | Inconclusive | The engine could not reach a verdict (timeout, unmet dependency on earlier step's capture), or the step did not run because an earlier step failed; the result is uncertain rather than green or red. |
 
 This four-way mapping keeps the verdict taxonomy distinct on the editor surface, mirroring the §12.1 invariant that the four verdicts must never be conflated. Environment errors and inconclusive results are never silently reported as passes.
 
@@ -2028,14 +2028,14 @@ Authoring a test and running a test are not the end of the loop; reading what th
 
 ### 14.1 The verdicts an author will see
 
-Every step and every scenario in the DSL terminates with exactly one of four verdicts. They are not interchangeable, and reading them as if they were is the single fastest way to misunderstand a red build. The four are: **pass** — the step's assertions held; **fail** — the step's assertions did not hold, so the system under test produced an outcome different from the one declared in the YAML; **environment error** — the step could not be evaluated because surrounding infrastructure failed, for example a container that did not start or a tunnel that collapsed; and **inconclusive** — evaluation began but was interrupted before a verdict could be reached, typically because a dependency on an earlier step's capture was unmet. The author sees these in distinct colours and distinct sections of the report, with environment errors and inconclusive verdicts counted separately from failures.
+Every step and every scenario in the DSL terminates with exactly one of four verdicts. They are not interchangeable, and reading them as if they were is the single fastest way to misunderstand a red build. The four are: **pass** — the step's assertions held; **fail** — the step's assertions did not hold, so the system under test produced an outcome different from the one declared in the YAML; **environment error** — the step could not be evaluated because surrounding infrastructure failed, for example a container that did not start or a tunnel that collapsed; and **inconclusive** — evaluation began but was interrupted before a verdict could be reached, typically by a timeout, or the step did not run because an earlier step's capture was unmet or an earlier step failed and stopped the scenario. The author sees these in distinct colours and distinct sections of the report, with environment errors and inconclusive verdicts counted separately from failures.
 
 ### 14.2 The polling timeline for asynchronous steps
 
-This is the rendering authors will appreciate most, because it is what most existing testing tools refuse to give them. When a step running in `verifyMode: RETRY` fails, the report does not say “the step timed out.” It shows every attempt the engine made: when the attempt happened relative to the step's start, what the engine observed, and how the observation differed from what the YAML expected. The author reads the asynchronous story the way they wrote it, attempt by attempt, instead of inferring it from raw broker logs.
+This is the rendering authors will appreciate most, because it is what most existing testing tools refuse to give them. When a step running in `verifyMode: RETRY` is still not satisfied when its `timeout` ends, it ends as Inconclusive, and the report does not say “the step timed out.” It shows every attempt the engine made: when the attempt happened relative to the step's start, what the engine observed, and how the observation differed from what the YAML expected. The author reads the asynchronous story the way they wrote it, attempt by attempt, instead of inferring it from raw broker logs.
 
 ```
-Step  expect-billing-event  (mq-expect.kafka)        FAIL  (timeout after 30.0s)
+Step  expect-billing-event  (mq-expect.kafka)        INCONCLUSIVE  (timeout after 30.0s)
 
       t=  0.5s   attempt 1   no message matched the key u-8af2-c13e
       t=  1.5s   attempt 2   1 message matched, payload.status was "PROCESSING"
@@ -2050,7 +2050,7 @@ Reading this rendering, the author can tell at a glance that the system produced
 
 ### 14.3 The captured-variable thread through a scenario
 
-A scenario is a sequence of steps whose later steps depend on values captured by earlier ones. When a step fails, the report renders the full thread of state through the scenario — what each step captured, what each step substituted, and where any value originated — in the same vocabulary the author wrote it in. The thread is what lets the author trace a failure backward from where it surfaced to where it actually began, often two or three steps earlier in the file.
+A scenario is a sequence of steps whose later steps depend on values captured by earlier ones. When a step does not pass, the report renders the full thread of state through the scenario — what each step captured, what each step substituted, and where any value originated — in the same vocabulary the author wrote it in. The thread is what lets the author trace a failure backward from where it surfaced to where it actually began, often two or three steps earlier in the file.
 
 ```
 Scenario  users-e2e
@@ -2058,9 +2058,9 @@ Scenario  users-e2e
   1. create-user             PASS (203ms)
        captured  newUserId       = "u-8af2-c13e"   (from $.id in the response)
 
-  2. expect-billing-event    FAIL (30024ms)
+  2. expect-billing-event    INCONCLUSIVE (30024ms)
        substituted  newUserId    = "u-8af2-c13e"   (from step 1)
-       captured     billingAccountId = (none — step failed before capture)
+       captured     billingAccountId = (none — not captured)
 
   3. assert-projection       INCONCLUSIVE (skipped)
        reason  depends on billingAccountId from step 2, which was not captured

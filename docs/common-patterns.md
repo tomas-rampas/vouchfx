@@ -557,7 +557,7 @@ By default, a step whose verdict is **Fail** stops its scenario. The later steps
 
 The scenario verdict is Fail, unless a step before the failed one ended as EnvironmentError, which outranks Fail. The other scenarios of the suite still run.
 
-Only Fail stops a scenario. After an EnvironmentError or an Inconclusive step, the later steps run as usual, except a step that [depends on an unmet capture](02_YAML_DSL_Specification_and_VSCode_Extension_Design.md#62-substituting-values). A `verifyMode: RETRY` step that never passes is Inconclusive, not Fail, so it does not stop the scenario. The same is true of a step that exceeds its `timeout`.
+Only Fail stops a scenario. After an EnvironmentError or an Inconclusive step, the later steps run as usual, except a step that [depends on an unmet capture](02_YAML_DSL_Specification_and_VSCode_Extension_Design.md#62-substituting-values). A `verifyMode: RETRY` step that is still not satisfied when its `timeout` ends is Inconclusive, not Fail, so it does not stop the scenario. The same is true of a step that exceeds its `timeout`.
 
 Set `continueOnFailure: true` to record the failure but continue:
 
@@ -885,7 +885,7 @@ Between **sequential** scenarios that share a single topology, the engine automa
 | `redis` | FLUSHDB on designated database | Only the discovered database cleared; other databases on the same instance untouched |
 | `elasticsearch` | Delete-by-query across open indices | Mappings, settings and hidden indices preserved; per-document failures fail the reset |
 | Brokers (`kafka`, `rabbitmq`, `nats`, `azureservicebus`) | Not applicable | Messages are consumed/scanned per step; scope topics/queues/subjects per suite to avoid cross-scenario message leakage |
-| `dynamodb`, `minio`, `s3` | Not reset | Add explicit cleanup steps (e.g. `script.csharp` with AWS SDK calls) to clear state between scenarios |
+| `dynamodb`, `minio`, `s3` | Not reset | Add explicit cleanup steps (e.g. `script.csharp` with AWS SDK calls) at the start of each scenario. A cleanup step at the end [doesn't run after a Fail](#continueonfailure) by default. For an example and the condition for using the AWS SDK types, see [Troubleshooting](troubleshooting.md#cross-scenario-state-bleed-on-non-reset-stores-dynamodb-minio-s3) |
 
 A failed reset surfaces as an **environment error naming the dependency** — never a test failure. This distinction is critical: if a dependency became unhealthy mid-suite, the user sees `EnvironmentError`, not a false test failure. Check the event stream to diagnose reset failures.
 
