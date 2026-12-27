@@ -1000,7 +1000,7 @@ The four verdicts are defined authoritatively in Section 12.1 — Pass, Fail, En
 | **Pass** | Green check. | Collapsed by default; expandable for drill-down into captured variables and timing. |
 | **Fail** | Red cross. | Expanded by default; carries the expected-versus-observed diff, the polling timeline if RETRY was in play, and the trace correlation id. |
 | **Environment error** | Amber warning. | Counted separately from failures and listed in a dedicated section of the summary; carries the orchestrator's diagnostic and a link to the relevant container, broker, or tunnel log. |
-| **Inconclusive** | Grey circle. | Counted separately again; carries the sub-case (timeout-without-response, partition-outlasted-grace, upstream-capture-unmet, or upstream-step-failed) and, for sub-case (c), the id of the earlier step whose capture was unmet or, for sub-case (d), the id of the step that failed. |
+| **Inconclusive** | Grey circle. | Counted separately again. For sub-cases (c) and (d), the step's observation in the event stream carries the reason (upstream-capture-unmet or upstream-step-failed) and the id of the earlier step: the one whose capture was unmet, or the one that failed. The terminal, HTML and JUnit reports do not show that reason. |
 
 Separating defect from environment failure is the most important contribution the reporting layer makes here, and it is the contribution most existing testing tools fail at. A failure that says “your Kafka container did not start” is fundamentally different from “your code is broken,” and a report that conflates the two destroys trust in the tool within days. Inconclusive deserves the same care: a step skipped because an earlier capture was unmet is not a defect in the system under test, and rendering it as a failure would falsely accuse a downstream component of misbehaviour. The conservative behaviour — four verdicts, four colours, four counters — is what keeps each case legible. In the planned cloud-backed Team and Enterprise tiers, these classifications would also drive notification routing into the customer's existing alerting channels; in the free local core they are purely presentational.
 
@@ -1152,7 +1152,7 @@ Scenario  users-e2e
     provenance:
       captured 'newUserId' <- step 'create-user' ($.id)
 
-  2. expect-billing-event    FAIL (30024ms)
+  2. expect-billing-event    INCONCLUSIVE (30024ms)
     provenance:
       substituted '{newUserId}' (from step 'create-user') -> step 'expect-billing-event'
       captured 'billingAccountId' <- step 'expect-billing-event' ($.account.id)   (no match)
