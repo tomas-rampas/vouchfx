@@ -1114,7 +1114,7 @@ Fresh topology confirmations are archived and posted to the live feed. A shared 
 
 ## 14.5 Rendering asynchronous flows: the polling timeline
 
-When a `RETRY` step never passes, it ends as Inconclusive, and the developer needs to see what happened, not just that the window ended. Most existing integration testing tools report only the final pass-or-fail at the end of a timeout window, leaving the developer to read raw broker logs to understand why. The reporting layer here renders the full polling timeline directly: each attempt, its timestamp relative to step start, the observation made on that attempt, and how the observation differed from the expectation. Because the engine's Polly-backed RETRY machinery has already recorded every attempt in the structured stream, the polling timeline costs the architecture nothing to produce; the commitment is to surface it prominently.
+When a `RETRY` step is still not satisfied when its window ends, it ends as Inconclusive, and the developer needs to see what happened, not just that the window ended. Most existing integration testing tools report only the final pass-or-fail at the end of a timeout window, leaving the developer to read raw broker logs to understand why. The reporting layer here renders the full polling timeline directly: each attempt, its timestamp relative to step start, the observation made on that attempt, and how the observation differed from the expectation. Because the engine's Polly-backed RETRY machinery has already recorded every attempt in the structured stream, the polling timeline costs the architecture nothing to produce; the commitment is to surface it prominently.
 
 ```
 Step  expect-billing-event  (mq-expect.kafka)        INCONCLUSIVE  (timeout after 30.0s)

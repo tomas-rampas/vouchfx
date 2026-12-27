@@ -627,7 +627,7 @@ Every step, regardless of type, may carry the fields below. Defining them once h
 {"reason":"upstream-step-failed","failedStepId":"create-order"}
 ```
 
-- Only Fail stops a scenario. EnvironmentError and Inconclusive do not. An IMMEDIATE step that exceeds its `timeout` and a RETRY step that is never satisfied are both Inconclusive, so neither stops it.
+- Only Fail stops a scenario. EnvironmentError and Inconclusive do not. An IMMEDIATE step that exceeds its `timeout` and a RETRY step that is still not satisfied when its `timeout` ends are both Inconclusive, so neither stops it.
 - The field belongs to the step that may fail. On a later step it has no effect on whether that step runs.
 - A step that is not executed starts no `timeout`, does not poll and records no attempt.
 - A step that also depends on an unmet capture (section 6.2) reports the failed step.
@@ -2032,7 +2032,7 @@ Every step and every scenario in the DSL terminates with exactly one of four ver
 
 ### 14.2 The polling timeline for asynchronous steps
 
-This is the rendering authors will appreciate most, because it is what most existing testing tools refuse to give them. When a step running in `verifyMode: RETRY` never passes, it ends as Inconclusive, and the report does not say “the step timed out.” It shows every attempt the engine made: when the attempt happened relative to the step's start, what the engine observed, and how the observation differed from what the YAML expected. The author reads the asynchronous story the way they wrote it, attempt by attempt, instead of inferring it from raw broker logs.
+This is the rendering authors will appreciate most, because it is what most existing testing tools refuse to give them. When a step running in `verifyMode: RETRY` is still not satisfied when its `timeout` ends, it ends as Inconclusive, and the report does not say “the step timed out.” It shows every attempt the engine made: when the attempt happened relative to the step's start, what the engine observed, and how the observation differed from what the YAML expected. The author reads the asynchronous story the way they wrote it, attempt by attempt, instead of inferring it from raw broker logs.
 
 ```
 Step  expect-billing-event  (mq-expect.kafka)        INCONCLUSIVE  (timeout after 30.0s)
@@ -2050,7 +2050,7 @@ Reading this rendering, the author can tell at a glance that the system produced
 
 ### 14.3 The captured-variable thread through a scenario
 
-A scenario is a sequence of steps whose later steps depend on values captured by earlier ones. When a step fails, the report renders the full thread of state through the scenario — what each step captured, what each step substituted, and where any value originated — in the same vocabulary the author wrote it in. The thread is what lets the author trace a failure backward from where it surfaced to where it actually began, often two or three steps earlier in the file.
+A scenario is a sequence of steps whose later steps depend on values captured by earlier ones. When a step does not pass, the report renders the full thread of state through the scenario — what each step captured, what each step substituted, and where any value originated — in the same vocabulary the author wrote it in. The thread is what lets the author trace a failure backward from where it surfaced to where it actually began, often two or three steps earlier in the file.
 
 ```
 Scenario  users-e2e
@@ -2060,7 +2060,7 @@ Scenario  users-e2e
 
   2. expect-billing-event    INCONCLUSIVE (30024ms)
        substituted  newUserId    = "u-8af2-c13e"   (from step 1)
-       captured     billingAccountId = (none — the step timed out before capture)
+       captured     billingAccountId = (none — not captured)
 
   3. assert-projection       INCONCLUSIVE (skipped)
        reason  depends on billingAccountId from step 2, which was not captured
