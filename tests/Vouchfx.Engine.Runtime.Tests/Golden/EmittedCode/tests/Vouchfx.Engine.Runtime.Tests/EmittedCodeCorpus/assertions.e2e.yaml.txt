@@ -429,6 +429,7 @@ using Amazon.Runtime;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_es_min_count = __vouchfxRunCt;
@@ -462,6 +463,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::es_min_count", out var __scs_es_min_count) ? __scs_es_min_count as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::es_min_count", out var __final_es_min_count)
+        && __final_es_min_count is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022es-min-count\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("es-quoted-min-count");
+    Vars["__outcome::es_quoted_min_count"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "es-quoted-min-count",
+        Vars.TryGetValue("__outcome::es_quoted_min_count", out var __sco_es_quoted_min_count) ? __sco_es_quoted_min_count as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::es_quoted_min_count", out var __scs_es_quoted_min_count) ? __scs_es_quoted_min_count as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_es_quoted_min_count = __vouchfxRunCt;
     _ = __stepCt_es_quoted_min_count;
@@ -493,6 +512,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::es_quoted_min_count", out var __sco_es_quoted_min_count) ? __sco_es_quoted_min_count as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::es_quoted_min_count", out var __scs_es_quoted_min_count) ? __scs_es_quoted_min_count as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::es_quoted_min_count", out var __final_es_quoted_min_count)
+        && __final_es_quoted_min_count is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022es-quoted-min-count\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("sqlserver-parameters");
+    Vars["__outcome::sqlserver_parameters"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "sqlserver-parameters",
+        Vars.TryGetValue("__outcome::sqlserver_parameters", out var __sco_sqlserver_parameters) ? __sco_sqlserver_parameters as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::sqlserver_parameters", out var __scs_sqlserver_parameters) ? __scs_sqlserver_parameters as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_sqlserver_parameters = __vouchfxRunCt;
@@ -523,6 +561,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::sqlserver_parameters", out var __sco_sqlserver_parameters) ? __sco_sqlserver_parameters as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::sqlserver_parameters", out var __scs_sqlserver_parameters) ? __scs_sqlserver_parameters as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::sqlserver_parameters", out var __final_sqlserver_parameters)
+        && __final_sqlserver_parameters is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022sqlserver-parameters\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("prometheus-labels-value");
+    Vars["__outcome::prometheus_labels_value"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "prometheus-labels-value",
+        Vars.TryGetValue("__outcome::prometheus_labels_value", out var __sco_prometheus_labels_value) ? __sco_prometheus_labels_value as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::prometheus_labels_value", out var __scs_prometheus_labels_value) ? __scs_prometheus_labels_value as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_prometheus_labels_value = __vouchfxRunCt;
@@ -562,6 +619,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::prometheus_labels_value", out var __sco_prometheus_labels_value) ? __sco_prometheus_labels_value as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::prometheus_labels_value", out var __scs_prometheus_labels_value) ? __scs_prometheus_labels_value as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::prometheus_labels_value", out var __final_prometheus_labels_value)
+        && __final_prometheus_labels_value is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022prometheus-labels-value\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("prometheus-max");
+    Vars["__outcome::prometheus_max"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "prometheus-max",
+        Vars.TryGetValue("__outcome::prometheus_max", out var __sco_prometheus_max) ? __sco_prometheus_max as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::prometheus_max", out var __scs_prometheus_max) ? __scs_prometheus_max as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_prometheus_max = __vouchfxRunCt;
@@ -601,6 +677,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::prometheus_max", out var __sco_prometheus_max) ? __sco_prometheus_max as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::prometheus_max", out var __scs_prometheus_max) ? __scs_prometheus_max as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::prometheus_max", out var __final_prometheus_max)
+        && __final_prometheus_max is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022prometheus-max\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("s3-content-and-metadata");
+    Vars["__outcome::s3_content_and_metadata"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "s3-content-and-metadata",
+        Vars.TryGetValue("__outcome::s3_content_and_metadata", out var __sco_s3_content_and_metadata) ? __sco_s3_content_and_metadata as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::s3_content_and_metadata", out var __scs_s3_content_and_metadata) ? __scs_s3_content_and_metadata as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_s3_content_and_metadata = __vouchfxRunCt;
@@ -641,6 +736,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::s3_content_and_metadata", out var __sco_s3_content_and_metadata) ? __sco_s3_content_and_metadata as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::s3_content_and_metadata", out var __scs_s3_content_and_metadata) ? __scs_s3_content_and_metadata as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::s3_content_and_metadata", out var __final_s3_content_and_metadata)
+        && __final_s3_content_and_metadata is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022s3-content-and-metadata\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("s3-quoted-size");
+    Vars["__outcome::s3_quoted_size"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "s3-quoted-size",
+        Vars.TryGetValue("__outcome::s3_quoted_size", out var __sco_s3_quoted_size) ? __sco_s3_quoted_size as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::s3_quoted_size", out var __scs_s3_quoted_size) ? __scs_s3_quoted_size as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_s3_quoted_size = __vouchfxRunCt;
@@ -680,5 +794,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "s3-quoted-size",
         Vars.TryGetValue("__outcome::s3_quoted_size", out var __sco_s3_quoted_size) ? __sco_s3_quoted_size as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::s3_quoted_size", out var __scs_s3_quoted_size) ? __scs_s3_quoted_size as string : null);
+}
 }
 @@@@ end

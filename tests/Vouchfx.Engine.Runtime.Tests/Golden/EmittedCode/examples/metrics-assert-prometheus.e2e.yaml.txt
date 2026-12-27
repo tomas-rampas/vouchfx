@@ -198,6 +198,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_capture_baseline = __vouchfxRunCt;
@@ -237,6 +238,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::capture_baseline", out var __sco_capture_baseline) ? __sco_capture_baseline as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::capture_baseline", out var __scs_capture_baseline) ? __scs_capture_baseline as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::capture_baseline", out var __final_capture_baseline)
+        && __final_capture_baseline is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022capture-baseline\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("trigger-transaction");
+    Vars["__outcome::trigger_transaction"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "trigger-transaction",
+        Vars.TryGetValue("__outcome::trigger_transaction", out var __sco_trigger_transaction) ? __sco_trigger_transaction as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::trigger_transaction", out var __scs_trigger_transaction) ? __scs_trigger_transaction as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_trigger_transaction = __vouchfxRunCt;
@@ -279,6 +298,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::trigger_transaction", out var __sco_trigger_transaction) ? __sco_trigger_transaction as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::trigger_transaction", out var __scs_trigger_transaction) ? __scs_trigger_transaction as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::trigger_transaction", out var __final_trigger_transaction)
+        && __final_trigger_transaction is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022trigger-transaction\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-metric-after");
+    Vars["__outcome::assert_metric_after"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-metric-after",
+        Vars.TryGetValue("__outcome::assert_metric_after", out var __sco_assert_metric_after) ? __sco_assert_metric_after as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_metric_after", out var __scs_assert_metric_after) ? __scs_assert_metric_after as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __captureUnmet_assert_metric_after =
@@ -344,6 +382,7 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "assert-metric-after",
         Vars.TryGetValue("__outcome::assert_metric_after", out var __sco_assert_metric_after) ? __sco_assert_metric_after as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_metric_after", out var __scs_assert_metric_after) ? __scs_assert_metric_after as string : null);
+}
 }
 }
 @@@@ end

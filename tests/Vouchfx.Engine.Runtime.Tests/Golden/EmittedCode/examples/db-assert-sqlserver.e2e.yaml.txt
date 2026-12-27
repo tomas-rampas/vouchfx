@@ -133,6 +133,7 @@ using Microsoft.Data.SqlClient;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_seed_order = __vouchfxRunCt;
@@ -199,6 +200,24 @@ finally { conn.Dispose(); }
         Vars.TryGetValue("__capture_status::seed_order", out var __scs_seed_order) ? __scs_seed_order as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::seed_order", out var __final_seed_order)
+        && __final_seed_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022seed-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-order-exists");
+    Vars["__outcome::assert_order_exists"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-order-exists",
+        Vars.TryGetValue("__outcome::assert_order_exists", out var __sco_assert_order_exists) ? __sco_assert_order_exists as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_order_exists", out var __scs_assert_order_exists) ? __scs_assert_order_exists as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_order_exists = __vouchfxRunCt;
     _ = __stepCt_assert_order_exists;
@@ -227,5 +246,6 @@ finally { conn.Dispose(); }
         "assert-order-exists",
         Vars.TryGetValue("__outcome::assert_order_exists", out var __sco_assert_order_exists) ? __sco_assert_order_exists as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_order_exists", out var __scs_assert_order_exists) ? __scs_assert_order_exists as string : null);
+}
 }
 @@@@ end

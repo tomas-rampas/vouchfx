@@ -500,6 +500,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_typed_scalars = __vouchfxRunCt;
@@ -544,6 +545,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::typed_scalars", out var __scs_typed_scalars) ? __scs_typed_scalars as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::typed_scalars", out var __final_typed_scalars)
+        && __final_typed_scalars is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022typed-scalars\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("collections-anchors-merge");
+    Vars["__outcome::collections_anchors_merge"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "collections-anchors-merge",
+        Vars.TryGetValue("__outcome::collections_anchors_merge", out var __sco_collections_anchors_merge) ? __sco_collections_anchors_merge as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::collections_anchors_merge", out var __scs_collections_anchors_merge) ? __scs_collections_anchors_merge as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_collections_anchors_merge = __vouchfxRunCt;
     _ = __stepCt_collections_anchors_merge;
@@ -585,6 +604,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::collections_anchors_merge", out var __sco_collections_anchors_merge) ? __sco_collections_anchors_merge as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::collections_anchors_merge", out var __scs_collections_anchors_merge) ? __scs_collections_anchors_merge as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::collections_anchors_merge", out var __final_collections_anchors_merge)
+        && __final_collections_anchors_merge is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022collections-anchors-merge\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("aliased-headers-and-json-assertions");
+    Vars["__outcome::aliased_headers_and_json_assertions"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "aliased-headers-and-json-assertions",
+        Vars.TryGetValue("__outcome::aliased_headers_and_json_assertions", out var __sco_aliased_headers_and_json_assertions) ? __sco_aliased_headers_and_json_assertions as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::aliased_headers_and_json_assertions", out var __scs_aliased_headers_and_json_assertions) ? __scs_aliased_headers_and_json_assertions as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_aliased_headers_and_json_assertions = __vouchfxRunCt;
@@ -627,6 +665,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::aliased_headers_and_json_assertions", out var __sco_aliased_headers_and_json_assertions) ? __sco_aliased_headers_and_json_assertions as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::aliased_headers_and_json_assertions", out var __scs_aliased_headers_and_json_assertions) ? __scs_aliased_headers_and_json_assertions as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::aliased_headers_and_json_assertions", out var __final_aliased_headers_and_json_assertions)
+        && __final_aliased_headers_and_json_assertions is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022aliased-headers-and-json-assertions\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("sequence-body");
+    Vars["__outcome::sequence_body"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "sequence-body",
+        Vars.TryGetValue("__outcome::sequence_body", out var __sco_sequence_body) ? __sco_sequence_body as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::sequence_body", out var __scs_sequence_body) ? __scs_sequence_body as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_sequence_body = __vouchfxRunCt;
@@ -669,6 +726,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::sequence_body", out var __sco_sequence_body) ? __sco_sequence_body as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::sequence_body", out var __scs_sequence_body) ? __scs_sequence_body as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::sequence_body", out var __final_sequence_body)
+        && __final_sequence_body is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022sequence-body\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("string-body");
+    Vars["__outcome::string_body"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "string-body",
+        Vars.TryGetValue("__outcome::string_body", out var __sco_string_body) ? __sco_string_body as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::string_body", out var __scs_string_body) ? __scs_string_body as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_string_body = __vouchfxRunCt;
@@ -711,6 +787,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::string_body", out var __sco_string_body) ? __sco_string_body as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::string_body", out var __scs_string_body) ? __scs_string_body as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::string_body", out var __final_string_body)
+        && __final_string_body is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022string-body\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("zeb-67-body-rules");
+    Vars["__outcome::zeb_67_body_rules"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "zeb-67-body-rules",
+        Vars.TryGetValue("__outcome::zeb_67_body_rules", out var __sco_zeb_67_body_rules) ? __sco_zeb_67_body_rules as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::zeb_67_body_rules", out var __scs_zeb_67_body_rules) ? __scs_zeb_67_body_rules as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_zeb_67_body_rules = __vouchfxRunCt;
@@ -753,6 +848,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::zeb_67_body_rules", out var __sco_zeb_67_body_rules) ? __sco_zeb_67_body_rules as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::zeb_67_body_rules", out var __scs_zeb_67_body_rules) ? __scs_zeb_67_body_rules as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::zeb_67_body_rules", out var __final_zeb_67_body_rules)
+        && __final_zeb_67_body_rules is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022zeb-67-body-rules\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("non-finite-and-unreadable-tags");
+    Vars["__outcome::non_finite_and_unreadable_tags"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "non-finite-and-unreadable-tags",
+        Vars.TryGetValue("__outcome::non_finite_and_unreadable_tags", out var __sco_non_finite_and_unreadable_tags) ? __sco_non_finite_and_unreadable_tags as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::non_finite_and_unreadable_tags", out var __scs_non_finite_and_unreadable_tags) ? __scs_non_finite_and_unreadable_tags as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_non_finite_and_unreadable_tags = __vouchfxRunCt;
@@ -794,5 +908,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "non-finite-and-unreadable-tags",
         Vars.TryGetValue("__outcome::non_finite_and_unreadable_tags", out var __sco_non_finite_and_unreadable_tags) ? __sco_non_finite_and_unreadable_tags as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::non_finite_and_unreadable_tags", out var __scs_non_finite_and_unreadable_tags) ? __scs_non_finite_and_unreadable_tags as string : null);
+}
 }
 @@@@ end

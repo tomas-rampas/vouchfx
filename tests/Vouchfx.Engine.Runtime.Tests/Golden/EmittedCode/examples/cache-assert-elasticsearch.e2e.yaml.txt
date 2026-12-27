@@ -255,6 +255,7 @@ using System.Globalization;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_trigger_order = __vouchfxRunCt;
@@ -297,6 +298,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::trigger_order", out var __sco_trigger_order) ? __sco_trigger_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::trigger_order", out var __scs_trigger_order) ? __scs_trigger_order as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::trigger_order", out var __final_trigger_order)
+        && __final_trigger_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022trigger-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("simulate-order-index");
+    Vars["__outcome::simulate_order_index"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "simulate-order-index",
+        Vars.TryGetValue("__outcome::simulate_order_index", out var __sco_simulate_order_index) ? __sco_simulate_order_index as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::simulate_order_index", out var __scs_simulate_order_index) ? __scs_simulate_order_index as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_simulate_order_index = __vouchfxRunCt;
@@ -404,6 +423,25 @@ finally { http.Dispose(); }
         Vars.TryGetValue("__outcome::simulate_order_index", out var __sco_simulate_order_index) ? __sco_simulate_order_index as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::simulate_order_index", out var __scs_simulate_order_index) ? __scs_simulate_order_index as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::simulate_order_index", out var __final_simulate_order_index)
+        && __final_simulate_order_index is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022simulate-order-index\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("check-order-indexed");
+    Vars["__outcome::check_order_indexed"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "check-order-indexed",
+        Vars.TryGetValue("__outcome::check_order_indexed", out var __sco_check_order_indexed) ? __sco_check_order_indexed as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::check_order_indexed", out var __scs_check_order_indexed) ? __scs_check_order_indexed as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("check-order-indexed");
@@ -445,5 +483,6 @@ finally { http.Dispose(); }
         "check-order-indexed",
         Vars.TryGetValue("__outcome::check_order_indexed", out var __sco_check_order_indexed) ? __sco_check_order_indexed as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::check_order_indexed", out var __scs_check_order_indexed) ? __scs_check_order_indexed as string : null);
+}
 }
 @@@@ end

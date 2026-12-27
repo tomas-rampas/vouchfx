@@ -439,6 +439,7 @@ using Vouchfx.Engine.Abstractions.Webhooks;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_rest_get_whoami = __vouchfxRunCt;
@@ -481,6 +482,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::rest_get_whoami", out var __sco_rest_get_whoami) ? __sco_rest_get_whoami as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::rest_get_whoami", out var __scs_rest_get_whoami) ? __scs_rest_get_whoami as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::rest_get_whoami", out var __final_rest_get_whoami)
+        && __final_rest_get_whoami is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022rest-get-whoami\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("db-insert-row");
+    Vars["__outcome::db_insert_row"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "db-insert-row",
+        Vars.TryGetValue("__outcome::db_insert_row", out var __sco_db_insert_row) ? __sco_db_insert_row as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::db_insert_row", out var __scs_db_insert_row) ? __scs_db_insert_row as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_db_insert_row = __vouchfxRunCt;
@@ -544,6 +563,25 @@ try {
         Vars.TryGetValue("__outcome::db_insert_row", out var __sco_db_insert_row) ? __sco_db_insert_row as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::db_insert_row", out var __scs_db_insert_row) ? __scs_db_insert_row as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::db_insert_row", out var __final_db_insert_row)
+        && __final_db_insert_row is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022db-insert-row\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("db-assert-rows");
+    Vars["__outcome::db_assert_rows"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "db-assert-rows",
+        Vars.TryGetValue("__outcome::db_assert_rows", out var __sco_db_assert_rows) ? __sco_db_assert_rows as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::db_assert_rows", out var __scs_db_assert_rows) ? __scs_db_assert_rows as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __captureUnmet_db_assert_rows =
@@ -592,6 +630,25 @@ try {
         Vars.TryGetValue("__capture_status::db_assert_rows", out var __scs_db_assert_rows) ? __scs_db_assert_rows as string : null);
 }
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::db_assert_rows", out var __final_db_assert_rows)
+        && __final_db_assert_rows is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022db-assert-rows\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("kafka-publish-order");
+    Vars["__outcome::kafka_publish_order"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "kafka-publish-order",
+        Vars.TryGetValue("__outcome::kafka_publish_order", out var __sco_kafka_publish_order) ? __sco_kafka_publish_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::kafka_publish_order", out var __scs_kafka_publish_order) ? __scs_kafka_publish_order as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     var __captureUnmet_kafka_publish_order =
@@ -648,6 +705,25 @@ try {
         Vars.TryGetValue("__capture_status::kafka_publish_order", out var __scs_kafka_publish_order) ? __scs_kafka_publish_order as string : null);
 }
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::kafka_publish_order", out var __final_kafka_publish_order)
+        && __final_kafka_publish_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022kafka-publish-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("kafka-expect-order");
+    Vars["__outcome::kafka_expect_order"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "kafka-expect-order",
+        Vars.TryGetValue("__outcome::kafka_expect_order", out var __sco_kafka_expect_order) ? __sco_kafka_expect_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::kafka_expect_order", out var __scs_kafka_expect_order) ? __scs_kafka_expect_order as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("kafka-expect-order");
@@ -695,6 +771,25 @@ try {
         Vars.TryGetValue("__outcome::kafka_expect_order", out var __sco_kafka_expect_order) ? __sco_kafka_expect_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::kafka_expect_order", out var __scs_kafka_expect_order) ? __scs_kafka_expect_order as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::kafka_expect_order", out var __final_kafka_expect_order)
+        && __final_kafka_expect_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022kafka-expect-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("webhook-trigger");
+    Vars["__outcome::webhook_trigger"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "webhook-trigger",
+        Vars.TryGetValue("__outcome::webhook_trigger", out var __sco_webhook_trigger) ? __sco_webhook_trigger as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::webhook_trigger", out var __scs_webhook_trigger) ? __scs_webhook_trigger as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_webhook_trigger = __vouchfxRunCt;
@@ -753,6 +848,25 @@ try {
         Vars.TryGetValue("__outcome::webhook_trigger", out var __sco_webhook_trigger) ? __sco_webhook_trigger as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::webhook_trigger", out var __scs_webhook_trigger) ? __scs_webhook_trigger as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::webhook_trigger", out var __final_webhook_trigger)
+        && __final_webhook_trigger is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022webhook-trigger\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("webhook-await");
+    Vars["__outcome::webhook_await"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "webhook-await",
+        Vars.TryGetValue("__outcome::webhook_await", out var __sco_webhook_await) ? __sco_webhook_await as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::webhook_await", out var __scs_webhook_await) ? __scs_webhook_await as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("webhook-await");
@@ -794,5 +908,6 @@ try {
         "webhook-await",
         Vars.TryGetValue("__outcome::webhook_await", out var __sco_webhook_await) ? __sco_webhook_await as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::webhook_await", out var __scs_webhook_await) ? __scs_webhook_await as string : null);
+}
 }
 @@@@ end

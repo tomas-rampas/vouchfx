@@ -100,6 +100,13 @@ public sealed record StepCompilePlan(
     /// </summary>
     internal IReadOnlyList<StepCaptureDependency> CaptureDependencies { get; init; } =
         Array.Empty<StepCaptureDependency>();
+
+    /// <summary>
+    /// The step's <c>continueOnFailure</c> (§4). When <see langword="false"/> (the default) and
+    /// the step's final verdict is <c>Fail</c>, the later steps of the scenario are not executed
+    /// and end <c>Inconclusive</c> (§12.1, upstream-step-failed).
+    /// </summary>
+    internal bool ContinueOnFailure { get; init; }
 }
 
 /// <summary>A captured variable a step reads, and the step that should have captured it.</summary>
@@ -254,8 +261,12 @@ public static class CsxAssembler
         var blocks = new List<string>(steps.Count);
         var stepIds = new List<string>(steps.Count);
 
-        foreach (var plan in steps)
+        // True once an earlier step can stop the scenario by failing (continueOnFailure: false).
+        var canBeStopped = false;
+
+        for (var stepIndex = 0; stepIndex < steps.Count; stepIndex++)
         {
+            var plan = steps[stepIndex];
             var stepId = plan.StepId;
             var fragment = plan.Fragment;
 
@@ -311,12 +322,23 @@ public static class CsxAssembler
             //   declares no timeout).
             // RETRY: wrap it in the engine-owned polling loop (§7).
             // Either is then guarded when the step reads an earlier step's capture (§12.1).
+            // The outermost guard, for a step after one that can stop the scenario, skips it
+            // once such a step has failed (§4 continueOnFailure).
             var block = plan.Retry
                 ? WrapForRetry(stepId, fragment.StatementBlock, plan.TimeoutMs, plan.PollIntervalMs)
                 : WrapForImmediate(stepId, fragment.StatementBlock, plan.TimeoutMs);
-            blocks.Add(plan.CaptureDependencies.Count == 0
-                ? block
-                : GuardUnmetCaptures(stepId, block, plan.CaptureDependencies));
+            if (plan.CaptureDependencies.Count > 0)
+                block = GuardUnmetCaptures(stepId, block, plan.CaptureDependencies);
+            if (canBeStopped)
+                block = GuardStoppedScenario(stepId, block);
+
+            blocks.Add(block);
+
+            if (!plan.ContinueOnFailure && stepIndex < steps.Count - 1)
+            {
+                blocks.Add(StopScenarioOnFail(stepId));
+                canBeStopped = true;
+            }
         }
 
         // ── Assemble final source ─────────────────────────────────────────────
@@ -345,12 +367,21 @@ public static class CsxAssembler
               .Append(", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken\n")
               .Append("    ? __vouchfxToken : System.Threading.CancellationToken.None;\n");
         }
+
+        // Null until a step stops the scenario; then the observation of every later step.
+        // A script-level local, so it lives for one invocation of the compiled script.
+        if (canBeStopped)
+            sb.Append("string ").Append(StoppedLocal).Append(" = null;\n");
+
         sb.Append(string.Join("\n", blocks));
 
         return new AssembledScript(sb.ToString(), stepIds);
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    // The emitted script-level local that holds the observation of a stopped scenario.
+    private const string StoppedLocal = "__vouchfxStopped";
 
     /// <summary>
     /// Wraps a provider's IMMEDIATE statement block in the per-step cancellation
@@ -661,9 +692,6 @@ public static class CsxAssembler
         string stepId, string wrappedBlock, IReadOnlyList<StepCaptureDependency> dependencies)
     {
         var safe = CsxFragment.SanitiseId(stepId);
-        var rawIdLit = JsonSerializer.Serialize(stepId);
-        var outcomeLit = JsonSerializer.Serialize(VarKeys.Outcome(safe));
-        var captureStatusLit = JsonSerializer.Serialize(VarKeys.CaptureStatus(safe));
 
         var sb = new StringBuilder();
         sb.Append('{').Append('\n');
@@ -687,18 +715,76 @@ public static class CsxAssembler
 
         sb.Append("        null;\n");
         sb.Append("    if (__captureUnmet_").Append(safe).Append(" is not null)\n");
+        AppendSkipOrRun(sb, stepId, "__captureUnmet_" + safe, wrappedBlock);
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Puts a step's block behind a check that no earlier step has stopped the scenario
+    /// (<see cref="StopScenarioOnFail"/>). A stopped scenario skips the block and records an
+    /// <c>Inconclusive</c> outcome (§12.1, upstream-step-failed) that names the failed step.
+    /// </summary>
+    /// <remarks>
+    /// This is the outermost guard, so the failed step is reported even when the step also has an
+    /// unmet capture. As in <see cref="GuardUnmetCaptures"/>, a skipped step arms no timeout,
+    /// starts no polling, records no attempt, and reports one start and one completion.
+    /// </remarks>
+    private static string GuardStoppedScenario(string stepId, string guardedBlock)
+    {
+        var sb = new StringBuilder();
+        sb.Append('{').Append('\n');
+        sb.Append("    __vouchfxRunCt.ThrowIfCancellationRequested();\n");
+        sb.Append("    if (").Append(StoppedLocal).Append(" is not null)\n");
+        AppendSkipOrRun(sb, stepId, StoppedLocal, guardedBlock);
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Emits the block that follows a step without <c>continueOnFailure: true</c>: when the
+    /// step's final outcome is <c>Fail</c>, it stops the scenario. A skipped step is
+    /// <c>Inconclusive</c>, so the observation keeps naming the step that failed.
+    /// </summary>
+    private static string StopScenarioOnFail(string stepId)
+    {
+        var safe = CsxFragment.SanitiseId(stepId);
+        var observation =
+            "{\"reason\":\"upstream-step-failed\",\"failedStepId\":" + JsonSerializer.Serialize(stepId) + "}";
+
+        var sb = new StringBuilder();
+        sb.Append('{').Append('\n');
+        sb.Append("    if (Vars.TryGetValue(").Append(JsonSerializer.Serialize(VarKeys.Outcome(safe)))
+          .Append(", out var __final_").Append(safe).Append(")\n");
+        sb.Append("        && __final_").Append(safe)
+          .Append(" is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })\n");
+        sb.Append("        ").Append(StoppedLocal).Append(" = ")
+          .Append(JsonSerializer.Serialize(observation)).Append(";\n");
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Emits the two branches after a guard's <c>if (…)</c>: record the step as skipped, with
+    /// the observation in <paramref name="observationLocal"/>, or run <paramref name="block"/>.
+    /// </summary>
+    private static void AppendSkipOrRun(StringBuilder sb, string stepId, string observationLocal, string block)
+    {
+        var safe = CsxFragment.SanitiseId(stepId);
+        var rawIdLit = JsonSerializer.Serialize(stepId);
+        var outcomeLit = JsonSerializer.Serialize(VarKeys.Outcome(safe));
+        var captureStatusLit = JsonSerializer.Serialize(VarKeys.CaptureStatus(safe));
+
         sb.Append("    {\n");
         AppendStepStartedCall(sb, rawIdLit);
         sb.Append("    Vars[").Append(outcomeLit)
           .Append("] = new Vouchfx.Engine.Abstractions.StepOutcome(\n");
-        sb.Append("        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __captureUnmet_")
-          .Append(safe).Append(");\n");
+        sb.Append("        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, ")
+          .Append(observationLocal).Append(");\n");
         AppendStepCompletedCall(sb, safe, rawIdLit, outcomeLit, captureStatusLit);
         sb.Append("    }\n");
         sb.Append("    else\n");
-        sb.Append(wrappedBlock).Append('\n');
-        sb.Append('}');
-        return sb.ToString();
+        sb.Append(block).Append('\n');
     }
 
     private static void AppendCallerCancellationCheck(StringBuilder sb, string outcomeLit)

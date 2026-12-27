@@ -426,6 +426,7 @@ using Vouchfx.Engine.Abstractions;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_prime_cache = __vouchfxRunCt;
@@ -468,6 +469,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::prime_cache", out var __sco_prime_cache) ? __sco_prime_cache as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::prime_cache", out var __scs_prime_cache) ? __scs_prime_cache as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::prime_cache", out var __final_prime_cache)
+        && __final_prime_cache is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022prime-cache\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("simulate-session-write");
+    Vars["__outcome::simulate_session_write"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "simulate-session-write",
+        Vars.TryGetValue("__outcome::simulate_session_write", out var __sco_simulate_session_write) ? __sco_simulate_session_write as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::simulate_session_write", out var __scs_simulate_session_write) ? __scs_simulate_session_write as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_simulate_session_write = __vouchfxRunCt;
@@ -540,6 +559,25 @@ finally { muxer.Dispose(); }
         Vars.TryGetValue("__outcome::simulate_session_write", out var __sco_simulate_session_write) ? __sco_simulate_session_write as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::simulate_session_write", out var __scs_simulate_session_write) ? __scs_simulate_session_write as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::simulate_session_write", out var __final_simulate_session_write)
+        && __final_simulate_session_write is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022simulate-session-write\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-session-value");
+    Vars["__outcome::assert_session_value"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-session-value",
+        Vars.TryGetValue("__outcome::assert_session_value", out var __sco_assert_session_value) ? __sco_assert_session_value as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_session_value", out var __scs_assert_session_value) ? __scs_assert_session_value as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-session-value");
@@ -580,6 +618,25 @@ finally { muxer.Dispose(); }
         Vars.TryGetValue("__outcome::assert_session_value", out var __sco_assert_session_value) ? __sco_assert_session_value as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_session_value", out var __scs_assert_session_value) ? __scs_assert_session_value as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_session_value", out var __final_assert_session_value)
+        && __final_assert_session_value is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-session-value\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-session-present");
+    Vars["__outcome::assert_session_present"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-session-present",
+        Vars.TryGetValue("__outcome::assert_session_present", out var __sco_assert_session_present) ? __sco_assert_session_present as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_session_present", out var __scs_assert_session_present) ? __scs_assert_session_present as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_session_present = __vouchfxRunCt;
@@ -610,6 +667,25 @@ finally { muxer.Dispose(); }
         Vars.TryGetValue("__outcome::assert_session_present", out var __sco_assert_session_present) ? __sco_assert_session_present as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_session_present", out var __scs_assert_session_present) ? __scs_assert_session_present as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_session_present", out var __final_assert_session_present)
+        && __final_assert_session_present is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-session-present\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-session-has-ttl");
+    Vars["__outcome::assert_session_has_ttl"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-session-has-ttl",
+        Vars.TryGetValue("__outcome::assert_session_has_ttl", out var __sco_assert_session_has_ttl) ? __sco_assert_session_has_ttl as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_session_has_ttl", out var __scs_assert_session_has_ttl) ? __scs_assert_session_has_ttl as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_session_has_ttl = __vouchfxRunCt;
@@ -640,6 +716,25 @@ finally { muxer.Dispose(); }
         Vars.TryGetValue("__outcome::assert_session_has_ttl", out var __sco_assert_session_has_ttl) ? __sco_assert_session_has_ttl as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_session_has_ttl", out var __scs_assert_session_has_ttl) ? __scs_assert_session_has_ttl as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_session_has_ttl", out var __final_assert_session_has_ttl)
+        && __final_assert_session_has_ttl is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-session-has-ttl\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-profile-status");
+    Vars["__outcome::assert_profile_status"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-profile-status",
+        Vars.TryGetValue("__outcome::assert_profile_status", out var __sco_assert_profile_status) ? __sco_assert_profile_status as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_profile_status", out var __scs_assert_profile_status) ? __scs_assert_profile_status as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_profile_status = __vouchfxRunCt;
@@ -670,6 +765,25 @@ finally { muxer.Dispose(); }
         Vars.TryGetValue("__outcome::assert_profile_status", out var __sco_assert_profile_status) ? __sco_assert_profile_status as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_profile_status", out var __scs_assert_profile_status) ? __scs_assert_profile_status as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_profile_status", out var __final_assert_profile_status)
+        && __final_assert_profile_status is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-profile-status\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-queue-length");
+    Vars["__outcome::assert_queue_length"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-queue-length",
+        Vars.TryGetValue("__outcome::assert_queue_length", out var __sco_assert_queue_length) ? __sco_assert_queue_length as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_queue_length", out var __scs_assert_queue_length) ? __scs_assert_queue_length as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_queue_length = __vouchfxRunCt;
@@ -700,6 +814,25 @@ finally { muxer.Dispose(); }
         Vars.TryGetValue("__outcome::assert_queue_length", out var __sco_assert_queue_length) ? __sco_assert_queue_length as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_queue_length", out var __scs_assert_queue_length) ? __scs_assert_queue_length as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_queue_length", out var __final_assert_queue_length)
+        && __final_assert_queue_length is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-queue-length\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-tag-count");
+    Vars["__outcome::assert_tag_count"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-tag-count",
+        Vars.TryGetValue("__outcome::assert_tag_count", out var __sco_assert_tag_count) ? __sco_assert_tag_count as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_tag_count", out var __scs_assert_tag_count) ? __scs_assert_tag_count as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_tag_count = __vouchfxRunCt;
@@ -729,5 +862,6 @@ finally { muxer.Dispose(); }
         "assert-tag-count",
         Vars.TryGetValue("__outcome::assert_tag_count", out var __sco_assert_tag_count) ? __sco_assert_tag_count as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_tag_count", out var __scs_assert_tag_count) ? __scs_assert_tag_count as string : null);
+}
 }
 @@@@ end

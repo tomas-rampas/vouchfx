@@ -408,6 +408,7 @@ using RabbitMQ.Client;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_kafka_publish_keyed = __vouchfxRunCt;
@@ -447,6 +448,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__capture_status::kafka_publish_keyed", out var __scs_kafka_publish_keyed) ? __scs_kafka_publish_keyed as string : null);
 }
 {
+    if (Vars.TryGetValue("__outcome::kafka_publish_keyed", out var __final_kafka_publish_keyed)
+        && __final_kafka_publish_keyed is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022kafka-publish-keyed\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("kafka-publish-avro");
+    Vars["__outcome::kafka_publish_avro"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "kafka-publish-avro",
+        Vars.TryGetValue("__outcome::kafka_publish_avro", out var __sco_kafka_publish_avro) ? __sco_kafka_publish_avro as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::kafka_publish_avro", out var __scs_kafka_publish_avro) ? __scs_kafka_publish_avro as string : null);
+    }
+    else
+{
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_kafka_publish_avro = __vouchfxRunCt;
     _ = __stepCt_kafka_publish_avro;
@@ -484,6 +503,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::kafka_publish_avro", out var __sco_kafka_publish_avro) ? __sco_kafka_publish_avro as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::kafka_publish_avro", out var __scs_kafka_publish_avro) ? __scs_kafka_publish_avro as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::kafka_publish_avro", out var __final_kafka_publish_avro)
+        && __final_kafka_publish_avro is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022kafka-publish-avro\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("kafka-expect-keyed");
+    Vars["__outcome::kafka_expect_keyed"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "kafka-expect-keyed",
+        Vars.TryGetValue("__outcome::kafka_expect_keyed", out var __sco_kafka_expect_keyed) ? __sco_kafka_expect_keyed as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::kafka_expect_keyed", out var __scs_kafka_expect_keyed) ? __scs_kafka_expect_keyed as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_kafka_expect_keyed = __vouchfxRunCt;
@@ -521,6 +559,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::kafka_expect_keyed", out var __sco_kafka_expect_keyed) ? __sco_kafka_expect_keyed as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::kafka_expect_keyed", out var __scs_kafka_expect_keyed) ? __scs_kafka_expect_keyed as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::kafka_expect_keyed", out var __final_kafka_expect_keyed)
+        && __final_kafka_expect_keyed is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022kafka-expect-keyed\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("kafka-expect-avro");
+    Vars["__outcome::kafka_expect_avro"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "kafka-expect-avro",
+        Vars.TryGetValue("__outcome::kafka_expect_avro", out var __sco_kafka_expect_avro) ? __sco_kafka_expect_avro as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::kafka_expect_avro", out var __scs_kafka_expect_avro) ? __scs_kafka_expect_avro as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_kafka_expect_avro = __vouchfxRunCt;
@@ -558,6 +615,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::kafka_expect_avro", out var __sco_kafka_expect_avro) ? __sco_kafka_expect_avro as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::kafka_expect_avro", out var __scs_kafka_expect_avro) ? __scs_kafka_expect_avro as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::kafka_expect_avro", out var __final_kafka_expect_avro)
+        && __final_kafka_expect_avro is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022kafka-expect-avro\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("nats-publish-stream");
+    Vars["__outcome::nats_publish_stream"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "nats-publish-stream",
+        Vars.TryGetValue("__outcome::nats_publish_stream", out var __sco_nats_publish_stream) ? __sco_nats_publish_stream as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::nats_publish_stream", out var __scs_nats_publish_stream) ? __scs_nats_publish_stream as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_nats_publish_stream = __vouchfxRunCt;
@@ -587,6 +663,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::nats_publish_stream", out var __sco_nats_publish_stream) ? __sco_nats_publish_stream as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::nats_publish_stream", out var __scs_nats_publish_stream) ? __scs_nats_publish_stream as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::nats_publish_stream", out var __final_nats_publish_stream)
+        && __final_nats_publish_stream is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022nats-publish-stream\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("nats-expect-stream");
+    Vars["__outcome::nats_expect_stream"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "nats-expect-stream",
+        Vars.TryGetValue("__outcome::nats_expect_stream", out var __sco_nats_expect_stream) ? __sco_nats_expect_stream as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::nats_expect_stream", out var __scs_nats_expect_stream) ? __scs_nats_expect_stream as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_nats_expect_stream = __vouchfxRunCt;
@@ -618,6 +713,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::nats_expect_stream", out var __sco_nats_expect_stream) ? __sco_nats_expect_stream as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::nats_expect_stream", out var __scs_nats_expect_stream) ? __scs_nats_expect_stream as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::nats_expect_stream", out var __final_nats_expect_stream)
+        && __final_nats_expect_stream is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022nats-expect-stream\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("rabbitmq-publish-exchange");
+    Vars["__outcome::rabbitmq_publish_exchange"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "rabbitmq-publish-exchange",
+        Vars.TryGetValue("__outcome::rabbitmq_publish_exchange", out var __sco_rabbitmq_publish_exchange) ? __sco_rabbitmq_publish_exchange as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::rabbitmq_publish_exchange", out var __scs_rabbitmq_publish_exchange) ? __scs_rabbitmq_publish_exchange as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_rabbitmq_publish_exchange = __vouchfxRunCt;
@@ -648,5 +762,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "rabbitmq-publish-exchange",
         Vars.TryGetValue("__outcome::rabbitmq_publish_exchange", out var __sco_rabbitmq_publish_exchange) ? __sco_rabbitmq_publish_exchange as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::rabbitmq_publish_exchange", out var __scs_rabbitmq_publish_exchange) ? __scs_rabbitmq_publish_exchange as string : null);
+}
 }
 @@@@ end

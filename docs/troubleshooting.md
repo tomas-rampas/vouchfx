@@ -19,6 +19,7 @@ This guide covers real failure modes, what they mean, and how to fix them.
 - [Aspire topology timeouts or hangs](#aspire-topology-timeouts-or-hangs)
 - [Steps run but assertions fail](#steps-run-but-assertions-fail)
 - [Capture fails or placeholder is empty](#capture-fails-or-placeholder-is-empty)
+- [Step is Inconclusive because an earlier step failed](#step-is-inconclusive-because-an-earlier-step-failed)
 - [Kafka messages not consumed (ordering or timing)](#kafka-messages-not-consumed-ordering-or-timing)
 - [RabbitMQ: message not in queue (ownership, durability, publish-after-declare)](#rabbitmq-message-not-in-queue-ownership-durability-publish-after-declare)
 - [NATS: Inconclusive verdict on mq-expect.nats (stream created after publish — lost message)](#nats-inconclusive-verdict-on-mq-expectnats-stream-created-after-publish-lost-message)
@@ -961,6 +962,46 @@ For a skipped step, fix the step named in `originStepId`; the skipped step itsel
    # Later step
    path: "/users/{userid}"  # ERROR: {userid} ≠ {UserId}
    ```
+
+---
+
+## Step is Inconclusive because an earlier step failed
+
+**Symptom:**
+A step is **Inconclusive** with a duration of 0 ms, and has this observation in the event stream (`--events`):
+
+```json
+{"reason":"upstream-step-failed","failedStepId":"create-order"}
+```
+
+**What it means:**
+The step did not run. The earlier step `create-order` ended as Fail and does not set `continueOnFailure: true`, so it stopped the scenario. Every later step of that scenario reports the same `failedStepId`. The scenario verdict is Fail, unless a step before the failed one ended as EnvironmentError, which outranks Fail.
+
+**Fix:**
+
+1. **Fix the step named in `failedStepId`.** The step that did not run needs no change.
+2. **If the later steps must run after that failure**, for example to clean up or to collect diagnostics, set `continueOnFailure: true` on the step that may fail. Do this for each earlier step that may fail. The flag on the clean-up step itself does not make it run:
+   ```yaml
+   - id: create-order
+     type: http.rest
+     target: api
+     method: POST
+     path: /orders
+     expect:
+       status: 201
+     continueOnFailure: true  # The next step runs even if this one fails
+
+   - id: clean-up
+     type: http.rest
+     target: api
+     method: DELETE
+     path: /orders/test-data
+     expect:
+       status: 204
+   ```
+   The scenario verdict is still Fail. If a later step then ends as EnvironmentError, that verdict outranks the Fail.
+
+See [`continueOnFailure`](common-patterns.md#continueonfailure) for the full rule.
 
 ---
 

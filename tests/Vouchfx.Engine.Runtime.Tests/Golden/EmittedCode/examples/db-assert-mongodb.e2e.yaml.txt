@@ -252,6 +252,7 @@ using MongoDB.Bson;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_place_order = __vouchfxRunCt;
@@ -294,6 +295,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::place_order", out var __sco_place_order) ? __sco_place_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::place_order", out var __scs_place_order) ? __scs_place_order as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::place_order", out var __final_place_order)
+        && __final_place_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022place-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("simulate-order-write");
+    Vars["__outcome::simulate_order_write"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "simulate-order-write",
+        Vars.TryGetValue("__outcome::simulate_order_write", out var __sco_simulate_order_write) ? __sco_simulate_order_write as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::simulate_order_write", out var __scs_simulate_order_write) ? __scs_simulate_order_write as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_simulate_order_write = __vouchfxRunCt;
@@ -360,6 +379,25 @@ finally { client.Dispose(); }
         Vars.TryGetValue("__outcome::simulate_order_write", out var __sco_simulate_order_write) ? __sco_simulate_order_write as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::simulate_order_write", out var __scs_simulate_order_write) ? __scs_simulate_order_write as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::simulate_order_write", out var __final_simulate_order_write)
+        && __final_simulate_order_write is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022simulate-order-write\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-order-persisted");
+    Vars["__outcome::assert_order_persisted"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-order-persisted",
+        Vars.TryGetValue("__outcome::assert_order_persisted", out var __sco_assert_order_persisted) ? __sco_assert_order_persisted as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_order_persisted", out var __scs_assert_order_persisted) ? __scs_assert_order_persisted as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-order-persisted");
@@ -400,6 +438,25 @@ finally { client.Dispose(); }
         Vars.TryGetValue("__outcome::assert_order_persisted", out var __sco_assert_order_persisted) ? __sco_assert_order_persisted as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_order_persisted", out var __scs_assert_order_persisted) ? __scs_assert_order_persisted as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_order_persisted", out var __final_assert_order_persisted)
+        && __final_assert_order_persisted is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-order-persisted\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-no-cancelled-orders");
+    Vars["__outcome::assert_no_cancelled_orders"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-no-cancelled-orders",
+        Vars.TryGetValue("__outcome::assert_no_cancelled_orders", out var __sco_assert_no_cancelled_orders) ? __sco_assert_no_cancelled_orders as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_no_cancelled_orders", out var __scs_assert_no_cancelled_orders) ? __scs_assert_no_cancelled_orders as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_no_cancelled_orders = __vouchfxRunCt;
@@ -429,5 +486,6 @@ finally { client.Dispose(); }
         "assert-no-cancelled-orders",
         Vars.TryGetValue("__outcome::assert_no_cancelled_orders", out var __sco_assert_no_cancelled_orders) ? __sco_assert_no_cancelled_orders as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_no_cancelled_orders", out var __scs_assert_no_cancelled_orders) ? __scs_assert_no_cancelled_orders as string : null);
+}
 }
 @@@@ end

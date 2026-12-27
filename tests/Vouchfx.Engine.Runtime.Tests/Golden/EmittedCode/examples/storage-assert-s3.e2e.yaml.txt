@@ -316,6 +316,7 @@ using Amazon.Runtime;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_trigger_export = __vouchfxRunCt;
@@ -358,6 +359,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::trigger_export", out var __sco_trigger_export) ? __sco_trigger_export as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::trigger_export", out var __scs_trigger_export) ? __scs_trigger_export as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::trigger_export", out var __final_trigger_export)
+        && __final_trigger_export is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022trigger-export\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("simulate-report-write");
+    Vars["__outcome::simulate_report_write"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "simulate-report-write",
+        Vars.TryGetValue("__outcome::simulate_report_write", out var __sco_simulate_report_write) ? __sco_simulate_report_write as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::simulate_report_write", out var __scs_simulate_report_write) ? __scs_simulate_report_write as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_simulate_report_write = __vouchfxRunCt;
@@ -457,6 +476,25 @@ finally
         Vars.TryGetValue("__outcome::simulate_report_write", out var __sco_simulate_report_write) ? __sco_simulate_report_write as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::simulate_report_write", out var __scs_simulate_report_write) ? __scs_simulate_report_write as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::simulate_report_write", out var __final_simulate_report_write)
+        && __final_simulate_report_write is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022simulate-report-write\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-report-written");
+    Vars["__outcome::assert_report_written"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-report-written",
+        Vars.TryGetValue("__outcome::assert_report_written", out var __sco_assert_report_written) ? __sco_assert_report_written as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_report_written", out var __scs_assert_report_written) ? __scs_assert_report_written as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     StepEvents?.OnStepStarted("assert-report-written");
@@ -507,6 +545,25 @@ finally
         Vars.TryGetValue("__outcome::assert_report_written", out var __sco_assert_report_written) ? __sco_assert_report_written as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_report_written", out var __scs_assert_report_written) ? __scs_assert_report_written as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::assert_report_written", out var __final_assert_report_written)
+        && __final_assert_report_written is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022assert-report-written\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("assert-report-not-yet-purged");
+    Vars["__outcome::assert_report_not_yet_purged"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "assert-report-not-yet-purged",
+        Vars.TryGetValue("__outcome::assert_report_not_yet_purged", out var __sco_assert_report_not_yet_purged) ? __sco_assert_report_not_yet_purged as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::assert_report_not_yet_purged", out var __scs_assert_report_not_yet_purged) ? __scs_assert_report_not_yet_purged as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_assert_report_not_yet_purged = __vouchfxRunCt;
@@ -546,5 +603,6 @@ finally
         "assert-report-not-yet-purged",
         Vars.TryGetValue("__outcome::assert_report_not_yet_purged", out var __sco_assert_report_not_yet_purged) ? __sco_assert_report_not_yet_purged as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::assert_report_not_yet_purged", out var __scs_assert_report_not_yet_purged) ? __scs_assert_report_not_yet_purged as string : null);
+}
 }
 @@@@ end

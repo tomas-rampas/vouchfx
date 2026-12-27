@@ -315,12 +315,11 @@ steps:
   #   with this step      exit 1, verdict Fail, reported at 0 ms against a step
   #                       whose name and message say exactly what broke
   #
-  # What does NOT change is the wall clock: the run still executes the remaining
-  # steps and still spends the consumer's full 60-second budget, because
-  # `continueOnFailure` abort semantics are parsed but not yet enforced by the
-  # engine. So this step buys the right verdict, the right exit code and the
-  # right attribution — not a faster failure. Worth being exact about, since the
-  # obvious assumption is that a Fail stops the scenario.
+  # The Fail also stops the scenario, because this step does not set
+  # `continueOnFailure: true`. The publish and consume steps below do not run:
+  # each is Inconclusive, with an observation that names this step, and the
+  # consumer does not spend its 60-second budget. So this step buys the right
+  # verdict, the right exit code, the right attribution and an earlier end.
   #
   # It is a script.csharp step because `http.rest`'s `expect` block accepts a
   # status code and nothing else — there is no body assertion to use instead. A

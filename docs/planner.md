@@ -50,7 +50,7 @@ These are not gaps; they are health signals from your history. They do **not** c
 
 **`step-fragile`** — A step shows at least **2** `EnvironmentError` outcomes (configurable, `--fragile-min-env-errors`) — things like unhealthy containers, image-pull failures, or seed failures. The infrastructure around this step is unreliable. **No hints.** Remedy: check container health, seed robustness, or network stability.
 
-**`step-inconclusive-prone`** — A step shows at least **2** `Inconclusive` outcomes (configurable, `--inconclusive-min`) — timeouts, unmet upstream captures, or partition hangs. The step is timing out or the conditions it depends on are flaky. **No hints.** Remedy: increase timeout, debug upstream dependencies, or fix race conditions.
+**`step-inconclusive-prone`** — A step shows at least **2** `Inconclusive` outcomes (configurable, `--inconclusive-min`) — timeouts, unmet upstream captures, partition hangs, or an earlier step that failed and stopped the scenario. The step is timing out, the conditions it depends on are flaky, or it was not run: steps skipped after a failure count towards this finding. **No hints.** Remedy: increase timeout, debug upstream dependencies, fix race conditions, or fix the earlier step that fails.
 
 ### Identity findings
 

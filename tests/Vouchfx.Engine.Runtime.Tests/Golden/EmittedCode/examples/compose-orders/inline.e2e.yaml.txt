@@ -177,6 +177,7 @@ using System.Net.Http;
 
 var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var __vouchfxRunToken) && __vouchfxRunToken is System.Threading.CancellationToken __vouchfxToken
     ? __vouchfxToken : System.Threading.CancellationToken.None;
+string __vouchfxStopped = null;
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_fresh_database = __vouchfxRunCt;
@@ -207,6 +208,24 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::fresh_database", out var __sco_fresh_database) ? __sco_fresh_database as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::fresh_database", out var __scs_fresh_database) ? __scs_fresh_database as string : null);
 }
+{
+    if (Vars.TryGetValue("__outcome::fresh_database", out var __final_fresh_database)
+        && __final_fresh_database is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022fresh-database\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("create-order");
+    Vars["__outcome::create_order"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "create-order",
+        Vars.TryGetValue("__outcome::create_order", out var __sco_create_order) ? __sco_create_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::create_order", out var __scs_create_order) ? __scs_create_order as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_create_order = __vouchfxRunCt;
@@ -249,6 +268,25 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         Vars.TryGetValue("__outcome::create_order", out var __sco_create_order) ? __sco_create_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::create_order", out var __scs_create_order) ? __scs_create_order as string : null);
 }
+}
+{
+    if (Vars.TryGetValue("__outcome::create_order", out var __final_create_order)
+        && __final_create_order is Vouchfx.Engine.Abstractions.StepOutcome { Verdict: Vouchfx.Engine.Abstractions.Verdict.Fail })
+        __vouchfxStopped = "{\u0022reason\u0022:\u0022upstream-step-failed\u0022,\u0022failedStepId\u0022:\u0022create-order\u0022}";
+}
+{
+    __vouchfxRunCt.ThrowIfCancellationRequested();
+    if (__vouchfxStopped is not null)
+    {
+    StepEvents?.OnStepStarted("stored-order");
+    Vars["__outcome::stored_order"] = new Vouchfx.Engine.Abstractions.StepOutcome(
+        Vouchfx.Engine.Abstractions.Verdict.Inconclusive, 0L, __vouchfxStopped);
+    StepEvents?.OnStepCompleted(
+        "stored-order",
+        Vars.TryGetValue("__outcome::stored_order", out var __sco_stored_order) ? __sco_stored_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
+        Vars.TryGetValue("__capture_status::stored_order", out var __scs_stored_order) ? __scs_stored_order as string : null);
+    }
+    else
 {
     __vouchfxRunCt.ThrowIfCancellationRequested();
     System.Threading.CancellationToken __stepCt_stored_order = __vouchfxRunCt;
@@ -278,5 +316,6 @@ var __vouchfxRunCt = Services.TryGetValue("__vouchfx_run_cancellation", out var 
         "stored-order",
         Vars.TryGetValue("__outcome::stored_order", out var __sco_stored_order) ? __sco_stored_order as Vouchfx.Engine.Abstractions.StepOutcome : null,
         Vars.TryGetValue("__capture_status::stored_order", out var __scs_stored_order) ? __scs_stored_order as string : null);
+}
 }
 @@@@ end
