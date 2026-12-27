@@ -1049,15 +1049,15 @@ Every renderer — the terminal, the HTML report, the JUnit XML, the cloud dashb
                                     "observation":{"matched":1, "diff":[{"path":"payload.status",
                                                                             "expected":"PENDING",
                                                                             "observed":"PROCESSING"}]} }
-{"v":1, "type":"step-completed",   "stepId":"expect-billing-event", "verdict":"FAIL",
-                                    "durationMs":30024, "observation":{"matched":1,"diff":[...]},
+{"v":1, "type":"step-completed",   "stepId":"expect-billing-event", "verdict":"INCONCLUSIVE",
+                                    "durationMs":30024, "observation":{"reason":"retry-timeout","attempts":6},
                                     "correlationIds":{"trace":"00-9e1c..."} }
 {"v":1, "type":"reproducibility-envelope", "runId":"r-7f3a", "scenarioId":"users-e2e",
                                     "envSchemaVersion":"v1", "secretReferences":[{"source":"env",
                                     "referenceHash":"sha256:a3f2..."}], "fixtures":[{"reference":
                                     "fixtures/users.sql", "contentHash":"sha256:d4c8..."}] }
-{"v":1, "type":"scenario-completed", "scenarioId":"users-e2e", "verdict":"FAIL",
-                                    "counts":{"pass":2,"fail":1,"envError":0,"inconclusive":0} }
+{"v":1, "type":"scenario-completed", "scenarioId":"users-e2e", "verdict":"INCONCLUSIVE",
+                                    "counts":{"pass":2,"fail":0,"envError":0,"inconclusive":2} }
 ```
 
 The `reproducibility-envelope` event carries per-scenario reproducibility metadata: the hashed secret references (never resolved values) and the content hashes of applied fixtures (see Section 14.7 and Section 17), enabling readers to reproduce the exact run on a different machine.
@@ -1114,10 +1114,10 @@ Fresh topology confirmations are archived and posted to the live feed. A shared 
 
 ## 14.5 Rendering asynchronous flows: the polling timeline
 
-When a `RETRY` step fails, the developer needs to see what happened, not just that it failed. Most existing integration testing tools report only the final pass-or-fail at the end of a timeout window, leaving the developer to read raw broker logs to understand why. The reporting layer here renders the full polling timeline directly: each attempt, its timestamp relative to step start, the observation made on that attempt, and how the observation differed from the expectation. Because the engine's Polly-backed RETRY machinery has already recorded every attempt in the structured stream, the polling timeline costs the architecture nothing to produce; the commitment is to surface it prominently.
+When a `RETRY` step never passes, it ends as Inconclusive, and the developer needs to see what happened, not just that the window ended. Most existing integration testing tools report only the final pass-or-fail at the end of a timeout window, leaving the developer to read raw broker logs to understand why. The reporting layer here renders the full polling timeline directly: each attempt, its timestamp relative to step start, the observation made on that attempt, and how the observation differed from the expectation. Because the engine's Polly-backed RETRY machinery has already recorded every attempt in the structured stream, the polling timeline costs the architecture nothing to produce; the commitment is to surface it prominently.
 
 ```
-Step  expect-billing-event  (mq-expect.kafka)        FAIL  (timeout after 30.0s)
+Step  expect-billing-event  (mq-expect.kafka)        INCONCLUSIVE  (timeout after 30.0s)
 
       t=  0.5s   attempt 1   no message matched the key {newUserId}
       t=  1.5s   attempt 2   1 message matched, payload.status was "PROCESSING"

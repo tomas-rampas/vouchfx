@@ -885,7 +885,7 @@ Between **sequential** scenarios that share a single topology, the engine automa
 | `redis` | FLUSHDB on designated database | Only the discovered database cleared; other databases on the same instance untouched |
 | `elasticsearch` | Delete-by-query across open indices | Mappings, settings and hidden indices preserved; per-document failures fail the reset |
 | Brokers (`kafka`, `rabbitmq`, `nats`, `azureservicebus`) | Not applicable | Messages are consumed/scanned per step; scope topics/queues/subjects per suite to avoid cross-scenario message leakage |
-| `dynamodb`, `minio`, `s3` | Not reset | Add explicit cleanup steps (e.g. `script.csharp` with AWS SDK calls) to clear state between scenarios |
+| `dynamodb`, `minio`, `s3` | Not reset | Add explicit cleanup steps (e.g. `script.csharp` with AWS SDK calls) at the start of each scenario. A cleanup step at the end [doesn't run after a Fail](#continueonfailure) by default |
 
 A failed reset surfaces as an **environment error naming the dependency** — never a test failure. This distinction is critical: if a dependency became unhealthy mid-suite, the user sees `EnvironmentError`, not a false test failure. Check the event stream to diagnose reset failures.
 

@@ -124,7 +124,8 @@ backoff (Polly v8) — authors never write `Thread.Sleep`.
   it — verified at 5,000 load-unload cycles with a net heap delta far below the 2 MB gate, and guarded permanently by a
   [CI memory-leak job](https://vouchfx.io/memory-harness/).
 - **Four verdicts, never three.** **Pass**, **Fail**, **Environment error** (unhealthy container,
-  image-pull or seed failure) and **Inconclusive** (timeout, unmet capture) stay distinct through the
+  image-pull or seed failure) and **Inconclusive** (timeout, unmet capture, or a step
+  not run because an earlier step failed) stay distinct through the
   taxonomy, the reports and the exit codes. **Only `Fail` breaks CI by default** — conflating an
   environment error with a defect destroys trust in the tool. Five deliberate exceptions serve that
   same argument rather than retracting it. A suite that declares a `security:` block the engine cannot

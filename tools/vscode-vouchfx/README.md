@@ -168,7 +168,7 @@ The extension runs the configured vouchfx CLI, parses its `--events` JSON Lines 
 | PASS | passed | The step's assertions held. |
 | FAIL | failed | The step's assertions did not hold; a defect in the system under test. |
 | ENV_ERROR | errored | Infrastructure failure (container did not start, database unreachable, etc.); not a product defect. |
-| INCONCLUSIVE | skipped | The engine could not reach a verdict (timeout, unmet dependency on earlier capture); the test is inconclusive rather than green or red. |
+| INCONCLUSIVE | skipped | The engine could not reach a verdict (timeout, unmet dependency on earlier capture), or the step did not run because an earlier step failed; the test is inconclusive rather than green or red. |
 
 ### Fail-soft behaviour
 

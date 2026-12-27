@@ -364,7 +364,7 @@ vouchfx keeps four outcomes distinct everywhere (reporting, exit codes, CI gatin
 | **Pass** | The scenario and all steps succeeded. | No |
 | **Fail** | A step assertion failed (e.g., status was 500, not 200). This is a product defect. | **Yes** |
 | **Environment error** | Infrastructure broke (container unhealthy, image pull failed, seed failed). | No |
-| **Inconclusive** | The engine could not decide (timeout, unmet capture, partition outlasted grace period). | No |
+| **Inconclusive** | The engine could not decide (timeout, unmet capture, partition outlasted grace period), or the step did not run because an earlier step failed. | No |
 
 By default, only `Fail` breaks the build. Use `--fail-on-env-error` and
 `--fail-on-inconclusive` to gate on ordinary runtime infrastructure and inconclusive outcomes. The
