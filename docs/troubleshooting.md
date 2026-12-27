@@ -862,7 +862,7 @@ The step executed successfully, but the response did not match the expected cond
        System.Console.WriteLine("Response: " + resp);
    ```
 
-3. **Check for state threading issues.** If an earlier step's capture is empty, a placeholder substitution may fail:
+3. **Check the captured value.** A JSONPath capture can match the wrong field, or an empty string. The later step still runs with that value and can fail. If the capture matched nothing and nothing else sets the variable, a later Core step that uses it in a `{placeholder}` is skipped as Inconclusive instead: see [Capture fails or placeholder is empty](#capture-fails-or-placeholder-is-empty). If `variables` or another earlier step set the same name, the later step runs with that value. Steps from external providers aren't skipped.
    ```yaml
    - id: create
      type: http.rest
@@ -870,13 +870,13 @@ The step executed successfully, but the response did not match the expected cond
      method: POST
      path: /resources
      capture:
-       resource_id: "$.id"  # Did this JSONPath actually match?
+       resource_id: "$.id"  # Is this the field you meant?
 
    - id: fetch
      type: http.rest
      target: api
      method: GET
-     path: "/resources/{resource_id}"  # Is {resource_id} really set?
+     path: "/resources/{resource_id}"  # Does {resource_id} hold the right value?
    ```
 
 4. **Re-run the scenario with `--events` to capture raw observations:**

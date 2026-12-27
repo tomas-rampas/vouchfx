@@ -32,7 +32,7 @@ The Planner classifies findings into ten kinds. Five are **coverage gaps** (what
 
 **`suite-never-run`** — A discovered suite that appears in no run of your history. **No hints.** The remedy is to run an existing suite, not to author a step.
 
-**`step-never-exercised`** — A declared step id that has no step event attributed to it in any run. This might mean the suite never ran, or the suite ran but that step was skipped (e.g. via `continueOnFailure`). **Hint:** suggested step type and id. **Target:** the step's service or dependency.
+**`step-never-exercised`** — A declared step id that has no step event attributed to it in any run. This might mean the suite never ran, or the suite ran but that step has no recorded result. A step skipped because an earlier step's capture is unmet isn't listed here: it records an `Inconclusive` result, which counts towards `step-inconclusive-prone`. **Hint:** suggested step type and id. **Target:** the step's service or dependency.
 
 **`dependency-not-asserted`** — A dependency that is targeted by at least one declared step (so it is exercised), but by no step of an **asserting** family. For example, you publish to Kafka with `mq-publish.kafka` but never consume with `mq-expect.kafka`. The seam is exercised but never verified. **Hint:** suggested asserting step type. **Target:** the dependency name.
 

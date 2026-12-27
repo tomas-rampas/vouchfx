@@ -497,7 +497,12 @@ For HTTP responses in XML, use **XPath**:
     rowCount: 1
 ```
 
-Placeholders are substituted at **execution time** (after the earlier step completes). If a capture expression fails to match (e.g., JSONPath `$.missing_field`), the capturing step is **Inconclusive**, not Fail. Later steps that use the value in a `{placeholder}` are not executed: they are skipped as **Inconclusive** too, and their observation names the missing variable and the step that should have captured it. See [Capture fails or placeholder is empty](troubleshooting.md#capture-fails-or-placeholder-is-empty).
+Placeholders are substituted at **execution time** (after the earlier step completes). If a capture expression fails to match (e.g., JSONPath `$.missing_field`), the capturing step is **Inconclusive**, not Fail. The failed match doesn't clear a value the variable already has, so a later Core step that uses the variable in a `{placeholder}` does one of two things:
+
+- **The variable has no value:** the step isn't executed. It's skipped as **Inconclusive** too, and its observation names the missing variable and the step that should have captured it. See [Capture fails or placeholder is empty](troubleshooting.md#capture-fails-or-placeholder-is-empty).
+- **The variable already has a value**, from `variables` or another earlier step: the step runs with that older value.
+
+Of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. A later Core step whose `{placeholder}` names a capture declared on any other Core step type is always skipped, unless something else sets the variable. Steps from external providers aren't skipped.
 
 ### Placeholder and secret syntax
 
