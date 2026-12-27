@@ -1000,7 +1000,7 @@ The four verdicts are defined authoritatively in Section 12.1 — Pass, Fail, En
 | **Pass** | Green check. | Collapsed by default; expandable for drill-down into captured variables and timing. |
 | **Fail** | Red cross. | Expanded by default; carries the expected-versus-observed diff, the polling timeline if RETRY was in play, and the trace correlation id. |
 | **Environment error** | Amber warning. | Counted separately from failures and listed in a dedicated section of the summary; carries the orchestrator's diagnostic and a link to the relevant container, broker, or tunnel log. |
-| **Inconclusive** | Grey circle. | Counted separately again. For sub-cases (c) and (d), the step's observation in the event stream carries the reason (upstream-capture-unmet or upstream-step-failed) and the id of the earlier step: the one whose capture was unmet, or the one that failed. The terminal, HTML and JUnit reports do not show that reason. |
+| **Inconclusive** | Grey circle. | Counted separately again. For sub-cases (c) and (d), the step's observation in the event stream carries the reason (upstream-capture-unmet or upstream-step-failed) and the id of the earlier step: the one whose capture was unmet, or the one that failed. For these two codes, and for `step-timeout`, `retry-timeout` and `retry-exhausted`, the terminal and HTML reports print a fixed sentence under the step with the code and that step id, or the timeout or attempt count. The JUnit report adds the same sentences to the `<skipped>` text of an Inconclusive scenario. No other observation is printed as a reason. |
 
 Separating defect from environment failure is the most important contribution the reporting layer makes here, and it is the contribution most existing testing tools fail at. A failure that says “your Kafka container did not start” is fundamentally different from “your code is broken,” and a report that conflates the two destroys trust in the tool within days. Inconclusive deserves the same care: a step skipped because an earlier capture was unmet is not a defect in the system under test, and rendering it as a failure would falsely accuse a downstream component of misbehaviour. The conservative behaviour — four verdicts, four colours, four counters — is what keeps each case legible. In the planned cloud-backed Team and Enterprise tiers, these classifications would also drive notification routing into the customer's existing alerting channels; in the free local core they are purely presentational.
 
@@ -1066,7 +1066,7 @@ Two design decisions in this stream are worth underlining. First, every step-att
 
 An optional third point: `step-completed` events may also carry a `observation` field — the structured provider observation (e.g. a failed assertion's expected-vs-observed diff) — which renderers use at render time to compute human-readable diffs (Section 14.10). This field is omitted when the step recorded no observation; it is purely structured data, never rendered diff text. Adding this optional field preserves backward compatibility — older renderers ignore it via `[JsonExtensionData]` — and costs the engine only the work of forwarding the observation from the runtime to the event.
 
-**Persistence to disk:** The raw event stream can be persisted to a file via the CLI's `--events <path>` option (alias `--json`), which writes the buffered stream verbatim — one JSON object per line, UTF-8 without a BOM — for consumption by downstream tooling such as the VSCode Test Explorer. This is a purely additive facility that re-emits the frozen v1 stream byte-for-byte without any record or wire-contract change; the stream itself remains a private implementation detail rendered differently by each consumer, and persisting it to disk does not alter that contract. **Security note:** Unlike HTML and JUnit reports (which summarise step observations to their structure, never their values), the event stream persists step observations verbatim; authors using `script.csharp` steps must not embed revealed secret values in thrown exception messages, since those messages become step observations in the stream.
+**Persistence to disk:** The raw event stream can be persisted to a file via the CLI's `--events <path>` option (alias `--json`), which writes the buffered stream verbatim — one JSON object per line, UTF-8 without a BOM — for consumption by downstream tooling such as the VSCode Test Explorer. This is a purely additive facility that re-emits the frozen v1 stream byte-for-byte without any record or wire-contract change; the stream itself remains a private implementation detail rendered differently by each consumer, and persisting it to disk does not alter that contract. **Security note:** Unlike HTML and JUnit reports (which do not print the raw observation: apart from a failed step's diff in the HTML report, they show at most its structure and, for an Inconclusive step with a known reason, the reason code with one step id or number; see Section 14.2), the event stream persists step observations verbatim; authors using `script.csharp` steps must not embed revealed secret values in thrown exception messages, since those messages become step observations in the stream.
 
 ### 14.4.1 Environment-error events and image-pull diagnostics
 
@@ -1153,12 +1153,13 @@ Scenario  users-e2e
       captured 'newUserId' <- step 'create-user' ($.id)
 
   2. expect-billing-event    INCONCLUSIVE (30024ms)
+    reason: the retry window ended before the step passed (attempts: 6) [retry-timeout]
     provenance:
       substituted '{newUserId}' (from step 'create-user') -> step 'expect-billing-event'
       captured 'billingAccountId' <- step 'expect-billing-event' ($.account.id)   (no match)
 
   3. assert-projection       INCONCLUSIVE (skipped)
-       reason  depends on billingAccountId from step 2, which was not captured
+    reason: depends on a value that step 'expect-billing-event' did not capture [upstream-capture-unmet]
 ```
 
 The thread above does more than show variables; it shows why step 3 is inconclusive rather than failed. A scenario whose later steps depend on values that earlier steps did not produce is not a scenario whose later steps are broken. Rendering this distinction prevents a single root-cause failure from cascading into a wall of red unrelated to the real defect. Secret-derived substitutions are always rendered redacted (reference label only, never the value), preserving the security invariant even in the report (§17).

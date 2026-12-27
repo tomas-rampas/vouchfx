@@ -44,6 +44,9 @@
 //   • No resolved secret value ever appears.  Messages are kept to the verdict + the
 //     scenario id + a redacted, shape-only summary; no observation or captured value is
 //     dumped verbatim, and only NAMED Extra fields are read (Extra is never dumped).
+//   • A <skipped> message also says why each Inconclusive step is Inconclusive, for the
+//     reason codes the engine writes: InconclusiveReason gives a fixed sentence that holds
+//     the code and at most one step id or integer.  Any other observation is not printed.
 //   • A secret-derived substitution is summarised by its non-sensitive REFERENCE label
 //     plus a (redacted) marker — never a value (the value is never in the stream).
 //   • EVERY dynamic string emitted is XML-escaped via XmlEscape (& FIRST, then < > " '),
@@ -82,7 +85,8 @@ namespace Vouchfx.Engine.Reporting;
 /// <para>
 /// <strong>Secret-safety (§17).</strong>  The report contains no resolved secret value:
 /// messages are kept to the verdict plus the scenario / step id plus a redacted,
-/// shape-only summary, only named <c>Extra</c> fields are read (never dumped verbatim),
+/// shape-only summary and, for an Inconclusive scenario, a fixed sentence for each step
+/// with a known reason; only named <c>Extra</c> fields are read (never dumped verbatim),
 /// secret-derived substitutions render the reference label plus a <c>(redacted)</c>
 /// marker, and every dynamic string is XML-escaped.
 /// </para>
@@ -216,12 +220,31 @@ public sealed class JunitXmlRenderer
                             break;
                         }
 
-                    // Step and other events do not change the per-scenario JUnit shape (JUnit
-                    // carries verdicts + messages, not per-step rows or rendered diffs), so
-                    // they are ignored here — along with every unknown / future event type,
-                    // the core §14 forward-compatibility guarantee.  Crucially this means no
-                    // step observation or captured value is ever read, keeping the report
-                    // secret-safe by construction.
+                    // JUnit has no per-step rows, so a step only contributes the reason it is
+                    // Inconclusive.  Of any other step line nothing but the verdict is read.
+                    case EventTypes.StepCompleted:
+                        {
+                            var verdict = GetStr(envelope, "verdict");
+                            if (!string.Equals(verdict, "INCONCLUSIVE", StringComparison.Ordinal))
+                            {
+                                break;
+                            }
+
+                            var stepId = GetStr(envelope, "stepId");
+                            var reason = InconclusiveReason.Describe(verdict, envelope);
+                            if (stepId is not null)
+                            {
+                                model.LastScenarioForRun(envelope.RunId)?.SetStepReason(stepId, reason);
+                            }
+
+                            break;
+                        }
+
+                    // Other events do not change the per-scenario JUnit shape (JUnit carries
+                    // verdicts + messages, not per-step rows or rendered diffs), so they are
+                    // ignored here — along with every unknown / future event type, the core
+                    // §14 forward-compatibility guarantee.  No captured value is ever read,
+                    // and an observation is read only through InconclusiveReason above.
                     default:
                         break;
                 }
@@ -385,8 +408,9 @@ public sealed class JunitXmlRenderer
 
             case "INCONCLUSIVE":
                 // The faithful JUnit primitive for "could not determine correctness".
-                // NOT a failure.
-                WriteOutcomeElement(output, "skipped", message);
+                // NOT a failure.  The step reasons follow the summary, which stays an
+                // unchanged prefix.
+                WriteOutcomeElement(output, "skipped", message + BuildStepReasons(scenario));
                 break;
 
             default:
@@ -415,8 +439,10 @@ public sealed class JunitXmlRenderer
 
     /// <summary>
     /// Builds the secret-safe summary message for a scenario's outcome element: the
-    /// verdict token, the scenario id, and the per-verdict step counts (shape only).
-    /// No observation, captured value, or secret value is ever included (§17).
+    /// verdict token, the scenario id, and the per-verdict step counts (shape only),
+    /// then the scenario-level cause when the stream carried one.  No observation,
+    /// captured value, or secret value is ever included (§17); the step reasons a
+    /// <c>&lt;skipped&gt;</c> message adds come from <see cref="BuildStepReasons"/>.
     /// </summary>
     private static string BuildSummaryMessage(ScenarioModel scenario, string verdictToken)
     {
@@ -443,6 +469,15 @@ public sealed class JunitXmlRenderer
             ? summary
             : summary + ": " + scenario.Message;
     }
+
+    /// <summary>
+    /// Builds the suffix that says why each Inconclusive step of the scenario is
+    /// Inconclusive, in the order the steps first appeared.  Empty when no reason is known.
+    /// </summary>
+    private static string BuildStepReasons(ScenarioModel scenario)
+        => string.Concat(scenario.StepReasons
+            .Where(static step => step.Reason is not null)
+            .Select(static step => $"; step '{step.StepId}': {step.Reason}"));
 
     /// <summary>
     /// Formats a millisecond duration as a JUnit <c>time</c> attribute value: seconds
@@ -669,6 +704,10 @@ public sealed class JunitXmlRenderer
     {
         private readonly Dictionary<(string RunId, string ScenarioId), ScenarioModel> _scenarioIndex = new();
 
+        // The most recently ADDED scenario per run, as in HtmlRenderer: step events carry no
+        // scenarioId, so a step belongs to the scenario its run added last.
+        private readonly Dictionary<string, ScenarioModel> _lastScenarioByRun = new();
+
         public List<ScenarioModel> Scenarios { get; } = new();
 
         public List<SecurityConfirmationEvent> SecurityConfirmations { get; } = new();
@@ -691,10 +730,14 @@ public sealed class JunitXmlRenderer
                 scenario = new ScenarioModel(scenarioId);
                 _scenarioIndex[key] = scenario;
                 Scenarios.Add(scenario);
+                _lastScenarioByRun[runId] = scenario;
             }
 
             return scenario;
         }
+
+        public ScenarioModel? LastScenarioForRun(string runId)
+            => _lastScenarioByRun.TryGetValue(runId, out var scenario) ? scenario : null;
     }
 
     private sealed class ScenarioModel
@@ -721,5 +764,25 @@ public sealed class JunitXmlRenderer
 
         /// <summary>The scenario-level cause, when the stream carried one (#372).</summary>
         public string? Message { get; set; }
+
+        /// <summary>
+        /// The Inconclusive steps in the order they first appeared, each with its reason, or
+        /// <see langword="null"/> when the reason is not known.
+        /// </summary>
+        public List<(string StepId, string? Reason)> StepReasons { get; } = new();
+
+        /// <summary>Records a step's reason; a later line for the same step replaces it.</summary>
+        public void SetStepReason(string stepId, string? reason)
+        {
+            var index = StepReasons.FindIndex(step => step.StepId == stepId);
+            if (index < 0)
+            {
+                StepReasons.Add((stepId, reason));
+            }
+            else
+            {
+                StepReasons[index] = (stepId, reason);
+            }
+        }
     }
 }

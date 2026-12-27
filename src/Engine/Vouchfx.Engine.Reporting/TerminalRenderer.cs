@@ -35,10 +35,12 @@
 // points every such field value passes through before reaching this renderer's string
 // domain, so DisplaySanitiser.SanitiseForDisplay is applied THERE, once, rather than at each
 // of the many call sites individually — any future field read through either accessor is
-// covered by construction. The one value that does NOT flow through either accessor is the
-// provider-rendered expected-vs-observed diff text (RenderStepDiff, below): it arrives from
-// an IStepDiffRenderer delegate, not from Extra, so it is sanitised separately at its own
-// write site. This does NOT touch the accessibility decorations (Decorations.GlyphPrefix /
+// covered by construction. Two values do NOT flow through either accessor, so each is
+// sanitised separately at its own write site: the provider-rendered expected-vs-observed diff
+// text (RenderStepDiff, below), which arrives from an IStepDiffRenderer delegate, not from
+// Extra; and the reason line of an Inconclusive step (RenderInconclusiveReason, below), whose
+// text InconclusiveReason builds unescaped for all three renderers and which may hold a step
+// id from the stream. This does NOT touch the accessibility decorations (Decorations.GlyphPrefix /
 // Colourise, at the bottom of this file): those are engine-authored ANSI/glyphs, never
 // derived from event-stream content, and are spliced into the rendered line AFTER the
 // (already-sanitised) verdict token — sanitising them away would break the --decorate
@@ -423,6 +425,8 @@ public sealed class TerminalRenderer
                             verdictToken,
                             durationSuffix));
 
+                    RenderInconclusiveReason(envelope, output, verdict);
+
                     // S07-G-01: render a provider-specific expected-vs-observed diff
                     // under a FAILED step when a diff lookup is supplied and the step
                     // carries a structured observation.  The diff is computed here, at
@@ -504,6 +508,22 @@ public sealed class TerminalRenderer
             default:
                 break;
         }
+    }
+
+    /// <summary>
+    /// Writes one <c>reason:</c> line under an Inconclusive step whose observation carries a
+    /// reason code the engine writes (see <see cref="InconclusiveReason"/>).  A no-op otherwise.
+    /// </summary>
+    private static void RenderInconclusiveReason(EventEnvelope envelope, TextWriter output, string verdict)
+    {
+        var reason = DisplaySanitiser.SanitiseForDisplay(InconclusiveReason.Describe(verdict, envelope));
+        if (string.IsNullOrEmpty(reason))
+        {
+            return;
+        }
+
+        // SanitiseForDisplay keeps \n and \t, so a step id could otherwise start a new line.
+        output.WriteLine("    reason: " + reason.Replace('\n', ' ').Replace('\t', ' '));
     }
 
     /// <summary>
