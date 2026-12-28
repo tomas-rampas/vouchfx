@@ -668,6 +668,18 @@ Parse, authoring, no-execution and provider/engine refusal rules are listed in t
 
 An aggregate `Fail` exits 1. The existing aggregate ranking places `EnvironmentError` above `Fail`, so a completed assertion failure beside an unconfirmed secured target's own readiness failure aggregates to `EnvironmentError` and exits 3. A topology failure with no attributable security failure or other refusal still exits 0 by default, or 3 with `--fail-on-env-error`. See [CI integration](ci-integration.md) for mixed-result precedence.
 
+**Why is a step Inconclusive?** When the engine recorded one of these reasons, the terminal and HTML reports show it on a `reason:` line under the step, with the code in square brackets:
+
+| Code | Meaning |
+|------|---------|
+| `step-timeout` | The step did not finish within its `timeout`. |
+| `retry-timeout` | The polling window of a `verifyMode: RETRY` step ended before the step passed. |
+| `retry-exhausted` | A `verifyMode: RETRY` step reached its retry limit before it passed. |
+| `upstream-capture-unmet` | The step was not run: it uses a value that an earlier step did not capture. See [Capture fails or placeholder is empty](#capture-fails-or-placeholder-is-empty). |
+| `upstream-step-failed` | The step was not run: an earlier step failed. See [Step is Inconclusive because an earlier step failed](#step-is-inconclusive-because-an-earlier-step-failed). |
+
+Not every Inconclusive step has a `reason:` line. A `verifyMode: IMMEDIATE` step whose own capture did not match has none; its `provenance:` section shows `(no match)`. For any other step without the line, read its observation in the event stream (`--events`); the reports do not print it, because it may hold captured data.
+
 **Opt into stricter gating with flags:**
 ```bash
 # Fail breaks CI; environment errors do not (default)
@@ -895,7 +907,13 @@ The step executed successfully, but the response did not match the expected cond
 Capture failed: JSONPath '$.missing_field' did not match the response
 ```
 
-or a later step is **Inconclusive** without having run, with this observation in the event stream:
+or a later step is **Inconclusive** without having run, and the terminal and HTML reports show this line under it:
+
+```
+reason: depends on a value that step 'create' did not capture [upstream-capture-unmet]
+```
+
+The step's observation in the event stream (`--events`) also names the variable:
 
 ```json
 {"captureUnmet":"resource_id","reason":"upstream-capture-unmet","originStepId":"create"}
@@ -909,7 +927,7 @@ or a placeholder resolves to an empty string or stays as literal text.
 - **A later step was skipped.** It uses `{resource_id}`, which the earlier step `create` should have captured but did not. The engine does not execute such a step, because an empty value could make it fail and blame the wrong component. Under `verifyMode: RETRY` it does not poll. Steps that depend on the skipped step's own captures are skipped as well.
 - **A placeholder is empty or stays as written.** No earlier step declares the name under `capture`, and nothing else sets it. This is usually a misspelt name. The step still runs. In most fields the value is an empty string; in the `filter` of `db-assert.mongodb`, the `key` of `db-assert.dynamodb` and the `query` of `cache-assert.elasticsearch` the text `{name}` stays as written. `http.rest` body assertions make the step Inconclusive (`placeholderUnmet`) instead.
 
-For a skipped step, fix the step named in `originStepId`; the skipped step itself needs no change. If that step passed, check its type: of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. For an external provider, check that provider's documentation. A run whose only problem is Inconclusive steps exits 0 unless you pass `--fail-on-inconclusive`.
+For a skipped step, fix the step that the reason names (`originStepId` in the event stream); the skipped step itself needs no change. If that step passed, check its type: of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. For an external provider, check that provider's documentation. A run whose only problem is Inconclusive steps exits 0 unless you pass `--fail-on-inconclusive`.
 
 **Fix:**
 
@@ -968,18 +986,24 @@ For a skipped step, fix the step named in `originStepId`; the skipped step itsel
 ## Step is Inconclusive because an earlier step failed
 
 **Symptom:**
-A step is **Inconclusive** with a duration of 0 ms, and has this observation in the event stream (`--events`):
+A step is **Inconclusive** with a duration of 0 ms, and the terminal and HTML reports show this line under it:
+
+```
+reason: not run because step 'create-order' failed [upstream-step-failed]
+```
+
+The event stream (`--events`) holds the same reason as the step's observation:
 
 ```json
 {"reason":"upstream-step-failed","failedStepId":"create-order"}
 ```
 
 **What it means:**
-The step did not run. The earlier step `create-order` ended as Fail and does not set `continueOnFailure: true`, so it stopped the scenario. Every later step of that scenario reports the same `failedStepId`. The scenario verdict is Fail, unless a step before the failed one ended as EnvironmentError, which outranks Fail.
+The step did not run. The earlier step `create-order` ended as Fail and does not set `continueOnFailure: true`, so it stopped the scenario. Every later step of that scenario names the same failed step. The scenario verdict is Fail, unless a step before the failed one ended as EnvironmentError, which outranks Fail.
 
 **Fix:**
 
-1. **Fix the step named in `failedStepId`.** The step that did not run needs no change.
+1. **Fix the step that the reason names** (`failedStepId` in the event stream). The step that did not run needs no change.
 2. **If the later steps must run after that failure**, for example to clean up or to collect diagnostics, set `continueOnFailure: true` on the step that may fail. Do this for each earlier step that may fail. The flag on the clean-up step itself does not make it run:
    ```yaml
    - id: create-order

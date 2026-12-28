@@ -40,10 +40,18 @@ public sealed class ContinueOnFailureRunTests
             Assert.Equal("check-order", observation.GetProperty("failedStepId").GetString());
         }
 
-        // The reports show the skipped step with its verdict. Like every observation of an
-        // Inconclusive step, the reason itself is in the event streams only.
+        // The terminal and HTML reports show the skipped step with its verdict and the reason,
+        // which names the step that failed.
         Assert.Matches("(?m)^.*'clean-up'.*INCONCLUSIVE", run.Terminal);
+        Assert.Contains(
+            "    reason: not run because step 'check-order' failed [upstream-step-failed]",
+            run.Terminal,
+            StringComparison.Ordinal);
         Assert.Contains("clean-up", run.Html, StringComparison.Ordinal);
+        Assert.Contains(
+            "not run because step &#39;check-order&#39; failed [upstream-step-failed]",
+            run.Html,
+            StringComparison.Ordinal);
 
         // JUnit has one case per scenario: it stays a failure, and its message counts the skip.
         var failure = Assert.Single(XDocument.Parse(run.JUnit).Descendants("testcase")).Element("failure");

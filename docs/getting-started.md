@@ -353,7 +353,7 @@ On an interactive terminal, the verdict is colour-coded and prefixed with a shap
 
 - **ENV_ERROR — HealthGate timeout:** the `whoami` container failed to become healthy. When a health check had reported an error, the message includes the most recent one after `last health-check error:`. Check that Docker is running and can pull `traefik/whoami`. Run `docker pull traefik/whoami:v1.11.0` to warm the cache. Note that a cold image pull can trip a shorter internal DCP per-resource startup window (120 seconds is our outer gate, but DCP has internal timeouts — so pre-pulling and warming images helps on first run).
 - **FAIL — assertion error:** a step assertion failed (e.g., the HTTP status was 500, not 200). You will see a diff of expected vs. actual beneath the step line. Verify the service is running and the path `/api` is correct.
-- **INCONCLUSIVE — timeout or unmet condition:** the step took longer than its timeout, or a capture expression did not match the response. Unlikely on localhost; more common with slow networks or overloaded machines.
+- **INCONCLUSIVE — timeout or unmet condition:** the step took longer than its timeout, or a capture expression did not match the response. If the step declares a `timeout` and exceeds it, a `reason:` line under the step says so. Unlikely on localhost; more common with slow networks or overloaded machines.
 
 ## The four verdicts
 
@@ -394,7 +394,7 @@ For CI integration (GitHub Actions, GitLab, Jenkins):
 vouchfx run examples/getting-started --junit results.xml
 ```
 
-The XML file maps vouchfx verdicts to standard JUnit elements (`<failure>` for Fail, `<error>` for EnvironmentError, `<skipped>` for Inconclusive), so your CI system can ingest and visualise results natively. Each `<testcase>` `time` is the scenario's wall-clock duration from its `scenario-started` to its `scenario-completed` event, script compilation included and topology startup excluded, and the suite `time` is their sum, so it is not the run's elapsed time.
+The XML file maps vouchfx verdicts to standard JUnit elements (`<failure>` for Fail, `<error>` for EnvironmentError, `<skipped>` for Inconclusive), so your CI system can ingest and visualise results natively. The `<skipped>` text also names each Inconclusive step that has a [known reason](troubleshooting.md#understanding-the-four-verdicts), with that reason; the `<failure>` and `<error>` text does not. Each `<testcase>` `time` is the scenario's wall-clock duration from its `scenario-started` to its `scenario-completed` event, script compilation included and topology startup excluded, and the suite `time` is their sum, so it is not the run's elapsed time.
 
 ### Streaming JSON Lines events
 

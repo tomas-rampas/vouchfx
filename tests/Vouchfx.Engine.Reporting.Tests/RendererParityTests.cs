@@ -1051,7 +1051,8 @@ public sealed class RendererParityTests
     //     three count 4); `file` on scenario-started by JunitXmlRenderer alone
     //     (OnlyJunitRenderer_...); a step-completed line's `captured` entries, and the
     //     `observation` a diff lookup reads, by the terminal and HTML renderers but not
-    //     by JunitXmlRenderer, which reads no step event (TerminalAndHtml_...).
+    //     by JunitXmlRenderer, which reads only the verdict of a step-completed line and,
+    //     when that is INCONCLUSIVE, its stepId and observation (TerminalAndHtml_...).
     // -------------------------------------------------------------------------
 
     [Fact]
@@ -1261,9 +1262,9 @@ public sealed class RendererParityTests
     {
         // captured[0].name carries a lone-surrogate escape in its VALUE. The terminal and
         // HTML renderers both read a step-completed line's captured entries inside their
-        // per-line guard, so both count the line. JunitXmlRenderer reads no step event at
-        // all (its BuildModel handles scenario-started and scenario-completed only), so
-        // the line is never read there and nothing is counted.
+        // per-line guard, so both count the line. JunitXmlRenderer never reads captured
+        // entries (of a PASS step's line it reads the verdict only), so the value is never
+        // decoded there and nothing is counted.
         const string PoisonedCaptureLine =
             """{"v":1,"schemaVersion":"v1","type":"step-completed","ts":"2026-01-01T00:00:01Z","runId":"run-cap","stepId":"cap-step","verdict":"PASS","durationMs":3,"captured":[{"name":"bad\uD800var","path":"$.id","matched":true}]}""";
 

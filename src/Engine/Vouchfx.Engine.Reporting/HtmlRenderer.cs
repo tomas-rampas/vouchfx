@@ -32,7 +32,10 @@
 //     begin with; the marker makes the secret-derived provenance visible WITHOUT it.
 //   • An observation is summarised by SHAPE / value-KIND only (<string>/<number>/
 //     <bool> for a scalar, {keys} for an object, [n item(s)] for an array) — never
-//     its literal value.
+//     its literal value.  There are two exceptions: a FAIL step's provider diff, which
+//     can show observed values, and the reason of an Inconclusive step: for the reason
+//     codes the engine writes, InconclusiveReason gives a fixed sentence that holds the
+//     code and at most one step id or integer.
 //   • EVERY dynamic string emitted (step ids, scenario names, observations,
 //     references, diffs, hashes) is HTML-escaped via HtmlEscape — both to neutralise
 //     HTML/script injection and so that no value can sneak through the markup.
@@ -61,9 +64,10 @@ namespace Vouchfx.Engine.Reporting;
 /// <para>
 /// <strong>Secret-safety (§17).</strong>  The report contains no resolved secret
 /// value: secret-derived substitutions render the reference label plus a
-/// <c>(redacted)</c> marker, observations are summarised by shape / value-kind only,
-/// and every dynamic string is HTML-escaped.  This is the same discipline the
-/// terminal renderer applies, ported here verbatim.
+/// <c>(redacted)</c> marker, observations are summarised by shape / value-kind only
+/// (apart from a failed step's provider diff and the fixed sentence for a known reason of
+/// an Inconclusive step), and every dynamic string is HTML-escaped.  This is the same
+/// discipline the terminal renderer applies, ported here verbatim.
 /// </para>
 /// </remarks>
 public sealed class HtmlRenderer
@@ -272,15 +276,17 @@ public sealed class HtmlRenderer
 
                             // A later step-completed line for the same step replaces what an
                             // earlier one recorded (last line wins), so clear it first.
+                            step.Reason = null;
                             step.Diff = null;
                             step.HasProvenance = false;
                             step.Captures.Clear();
                             step.Substitutions.Clear();
 
-                            // Same order as TerminalRenderer's step-completed case: the diff,
-                            // then the provenance thread.  A read that throws part-way leaves
-                            // what was read before it in the model, the same prefix the
+                            // Same order as TerminalRenderer's step-completed case: the reason,
+                            // the diff, then the provenance thread.  A read that throws part-way
+                            // leaves what was read before it in the model, the same prefix the
                             // terminal renderer prints before its own per-line catch fires.
+                            step.Reason = InconclusiveReason.Describe(step.Verdict, envelope);
                             step.Diff = ComputeStepDiff(envelope, stepId, step.Verdict, stepKinds, diffLookup);
                             ReadProvenance(envelope, step);
                             break;
@@ -663,6 +669,7 @@ public sealed class HtmlRenderer
         // NO `outline: none` anywhere, which would suppress the default indicator.
         output.WriteLine("a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #1b4fd6; outline-offset: 2px; }");
         output.WriteLine(".timeline { font-family: monospace; font-size: 0.9rem; margin: 0.3rem 0 0.3rem 1rem; }");
+        output.WriteLine(".reason { margin: 0.3rem 0 0.3rem 1rem; font-size: 0.9rem; overflow-wrap: anywhere; }");
         output.WriteLine(".provenance { margin: 0.3rem 0 0.3rem 1rem; font-size: 0.9rem; }");
         output.WriteLine(".redacted { font-style: italic; color: #6b4600; }");
         output.WriteLine(".diff { font-family: monospace; white-space: pre-wrap; background: #f5f5f5; padding: 0.4rem 0.6rem; margin: 0.3rem 0 0.3rem 1rem; border-radius: 3px; }");
@@ -811,6 +818,16 @@ public sealed class HtmlRenderer
             HtmlEscape(step.StepId),
             HtmlEscape(verdict),
             HtmlEscape(durationSuffix)));
+
+        // Why the step is Inconclusive, in words.  The text may hold a step id from the
+        // stream, so it is escaped like every other dynamic string.
+        if (step.Reason is not null)
+        {
+            output.WriteLine(string.Format(
+                CultureInfo.InvariantCulture,
+                "<div class=\"reason\"><strong>reason:</strong> {0}</div>",
+                HtmlEscape(step.Reason)));
+        }
 
         WriteAttemptTimeline(output, step);
         WriteStepDiff(output, step);
@@ -1498,6 +1515,9 @@ public sealed class HtmlRenderer
         public long? DurationMs { get; set; }
 
         public List<AttemptRow> Attempts { get; } = new();
+
+        /// <summary>Why the step is Inconclusive, if known (see <see cref="InconclusiveReason"/>).</summary>
+        public string? Reason { get; set; }
 
         /// <summary>The provider diff for this step, if any (see <see cref="ComputeStepDiff"/>).</summary>
         public string? Diff { get; set; }

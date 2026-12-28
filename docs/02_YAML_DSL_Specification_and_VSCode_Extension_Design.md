@@ -2059,11 +2059,12 @@ Scenario  users-e2e
        captured  newUserId       = "u-8af2-c13e"   (from $.id in the response)
 
   2. expect-billing-event    INCONCLUSIVE (30024ms)
+       reason: the retry window ended before the step passed (attempts: 6) [retry-timeout]
        substituted  newUserId    = "u-8af2-c13e"   (from step 1)
        captured     billingAccountId = (none — not captured)
 
   3. assert-projection       INCONCLUSIVE (skipped)
-       reason  depends on billingAccountId from step 2, which was not captured
+       reason: depends on a value that step 'expect-billing-event' did not capture [upstream-capture-unmet]
 ```
 
 Notice the third step's verdict. It is not a failure; it is inconclusive. Step 3 depends on a value step 2 never produced, so reporting it as a failure would falsely accuse the database of misbehaviour. Rendering this distinction prevents a single root-cause failure from cascading into a wall of red unrelated to the real defect, which is one of the most common failure modes of integration testing reports as a category.
@@ -2112,7 +2113,7 @@ Both the language and the extension carry design risks worth stating plainly, so
 | Inconsistent provider naming or field conventions across the catalogue confuses authors. | Reserved registry of family names governed by the platform team; a style guide in CONTRIBUTING.md that defines casing, common field names, and the use of target and expect; review by core maintainers at Vouched badge award. |
 | Schema-fragment quality varies between Community providers, weakening the editor experience. | A schema-fragment validation fixture in the official integration matrix that every Vouched provider must pass; the Vouched status is surfaced in the editor and in diagnostics so authors know what they have installed. |
 | A provider supplies a poor failure-diff renderer, producing reports authors cannot read. | Provider-supplied renderers are reviewed at Vouched badge award against a corpus of representative failures; a provider omitting `IStepDiffRenderer` will have its diff line omitted from the report but the verdict and all other output are unaffected (issue #485). |
-| Authors mistake an inconclusive verdict for a failure (or vice versa) and chase the wrong defect. | Distinct colour, distinct counter, and distinct documentation; the inconclusive verdict's reason line is mandatory in the report and tells the author which earlier step's capture was unmet. |
+| Authors mistake an inconclusive verdict for a failure (or vice versa) and chase the wrong defect. | Distinct colour, distinct counter, and distinct documentation; when a step was not run because an earlier step's capture was unmet or an earlier step failed, the terminal and HTML reports print a reason line that names that earlier step. A step that exceeds its declared `timeout`, or a RETRY step that gives up, has a reason line too; other inconclusive steps may have none, for example an HTTP step without a `timeout` that hits the built-in transport timeout. |
 | Authors inline a literal credential into a field rather than using a secret reference. | The ${secret:…} syntax is documented as the only sanctioned way to supply credentials; a future lint rule flags secret-shaped literals in test files; report redaction limits the blast radius if one slips through. |
 | A seed fixture drifts out of step with the schema of the dependency it loads. | Seeds are applied inside the health-gated lifecycle and a failed seed is an environment error with a clear message; fixtures live in source control beside the test so they are reviewed and versioned together with it. |
 
