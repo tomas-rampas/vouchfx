@@ -366,6 +366,20 @@ on GitLab — so artefacts are available precisely when a suite does not pass:
   When the HTML renderer could not read a line, the report states how many after its run summary
   and warns that it may be incomplete.
 
+**Why was a step Inconclusive?** Both reports give the reason when the engine recorded a
+[known reason code](troubleshooting.md#understanding-the-four-verdicts):
+
+- **`report.html`** shows a `reason:` line under the step, whatever the scenario's verdict.
+- **`results.xml`** adds the step id and the reason to the `<skipped>` text, after the scenario
+  summary:
+
+```text
+Scenario 'flow' INCONCLUSIVE (pass=0 fail=0 envError=0 inconclusive=1); step 'the-step': the step did not finish within its 5000 ms timeout [step-timeout]
+```
+
+`<failure>` and `<error>` text carries no step reasons. When a scenario ends as Fail or
+EnvironmentError, look in `report.html` for the steps that didn't run.
+
 ### Build your test backend
 
 An inline service's `image:` must be available locally or pullable from a registry
