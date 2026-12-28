@@ -499,7 +499,7 @@ For HTTP responses in XML, use **XPath**:
 
 Placeholders are substituted at **execution time** (after the earlier step completes). If a capture expression fails to match (e.g., JSONPath `$.missing_field`), the capturing step is **Inconclusive**, not Fail. The failed match doesn't clear a value the variable already has, so a later Core step that uses the variable in a `{placeholder}` does one of two things:
 
-- **The variable has no value:** the step isn't executed. It's skipped as **Inconclusive** too, and its observation names the missing variable and the step that should have captured it. See [Capture fails or placeholder is empty](troubleshooting.md#capture-fails-or-placeholder-is-empty).
+- **The variable has no value:** the step isn't executed. It's skipped as **Inconclusive** too. The terminal and HTML reports name the step that should have captured the value; the step's observation in the event stream (`--events`) also names the variable. See [Capture fails or placeholder is empty](troubleshooting.md#capture-fails-or-placeholder-is-empty).
 - **The variable already has a value**, from `variables` or another earlier step: the step runs with that older value.
 
 Of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. A later Core step whose `{placeholder}` names a capture declared on any other Core step type is always skipped, unless something else sets the variable. Steps from external providers aren't skipped.
@@ -549,7 +549,13 @@ By default, **only Fail breaks CI** — environment errors and inconclusive resu
 
 ### `continueOnFailure`
 
-By default, a step whose verdict is **Fail** stops its scenario. The later steps do not run. Each one is reported as **Inconclusive**, and its observation in the event stream names the step that failed:
+By default, a step whose verdict is **Fail** stops its scenario. The later steps do not run. Each one is reported as **Inconclusive**, and the terminal and HTML reports name the step that failed on a line under it:
+
+```text
+reason: not run because step 'create-order' failed [upstream-step-failed]
+```
+
+The step's observation in the event stream (`--events`) holds the same reason:
 
 ```json
 {"reason":"upstream-step-failed","failedStepId":"create-order"}
