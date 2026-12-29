@@ -208,9 +208,14 @@ flag the bundled `Aspire.Hosting` or `Aspire.Hosting.AppHost` 13.4.x against
 this advisory. That finding is expected for v1.4.0 and earlier, and for
 `v1.5.0-rc.1`; it does not mean the dashboard is running.
 
-The repository builds with no NuGet audit suppression and no audit-level
-override. A guard test fails CI if either is added to the repository's build
-files or workflows. Dependabot holds Aspire and YamlDotNet major updates.
+The repository's own build has no NuGet audit suppression and no audit-level
+override, so it fails on an advisory. A guard test fails CI if either is added
+to the build files or workflows, with one exemption: the
+[GitHub workflow and the GitLab template](https://vouchfx.io/ci-integration/#installation-model)
+that build the engine at the ref you pin report NU1901 to NU1904 as warnings.
+The audit stays on in both. See
+[A CI recipe build reports NU1903](https://vouchfx.io/troubleshooting/#a-ci-recipe-build-reports-nu1903).
+Dependabot holds Aspire and YamlDotNet major updates.
 
 What to do:
 
