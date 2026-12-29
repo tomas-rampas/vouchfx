@@ -116,6 +116,12 @@ in the GitHub template. A consumer tracking a released engine pins `VOUCHFX_REF`
 tag (e.g. the stable `v1.0.0` baseline), still as a source build. A packaged-tool install could become an
 optional mode later; the install step is intentionally the only thing that would change.
 
+An advisory can be published for a package after the release you pinned. The build reports such known
+package advisories (NU1901 to NU1904) as warnings, so the pinned release still builds. The warning is
+real: move `VOUCHFX_REF` to a release with the fixed package, once one is published. If the build
+stops on `error NU1903`, your copy of the template predates this behaviour, so update it. See
+[the troubleshooting entry](../../docs/troubleshooting.md#a-ci-recipe-build-reports-nu1903).
+
 The default image is .NET 10 (pin it to a digest in production). The image is the whole runtime
 boundary: unlike
 [the GitHub workflow](../../docs/ci-integration.md#isolated-sdk-on-github-actions), this template
@@ -173,7 +179,7 @@ supply digests — mirroring the GitHub header guidance.)
 | vouchfx ref | `vouchfx-ref` (no default; required unless called from `tomas-rampas/vouchfx`, where it is `github.sha`) | `VOUCHFX_REF` (default `$CI_COMMIT_SHA`) |
 | .NET SDK | `dotnet-version` (default `10.0.x`; `8.0` and `9.0` are accepted for an older `vouchfx-ref`) installed by `setup-dotnet` into an isolated tree, then reduced to that major | `VOUCHFX_DOTNET_IMAGE` (default `mcr.microsoft.com/dotnet/sdk:10.0`, which current source needs). The image is the boundary; extra majors inside it are left in place |
 | Docker for topology | runner provides Docker (`ubuntu-latest`) | `docker:dind` service + `DOCKER_HOST`/TLS for the job; the engine runs in an owned SDK container on the daemon's network and Unix socket (privileged runner; socket-bind alternative) |
-| Install | checkout vouchfx → `dotnet build -c Release` | `git clone` vouchfx → `dotnet build -c Release` |
+| Install | checkout vouchfx → `dotnet build -c Release`, package advisories reported as warnings | `git clone` vouchfx → `dotnet build -c Release`, package advisories reported as warnings |
 | Image pre-warm | `prewarm-images`, per-image `docker pull \|\| echo` (best-effort) | `VOUCHFX_PREWARM_IMAGES`, per-image `docker pull \|\| echo` (best-effort) |
 | Run | `dotnet run --project … -c Release --no-build -- run "$SCENARIO_PATH" --junit … --html …` | identical `dotnet run … -- run "$VOUCHFX_SCENARIO_PATH" --junit … --html …` |
 | `--fail-on-env-error` | `${{ inputs.fail-on-env-error && '--flag' \|\| '' }}` | appended when `VOUCHFX_FAIL_ON_ENV_ERROR` is truthy |

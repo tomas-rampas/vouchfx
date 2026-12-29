@@ -76,7 +76,8 @@ namespace Vouchfx.Engine.Compilation.Tests;
 /// assignment inside a task attribute such as <c>Properties</c>. An XML value here is an attribute
 /// value or an element's text: all of its own text joined, and each text node on its own when there
 /// are several. XML comments are not values and are not scanned. In the text files every line is
-/// scanned, comments included. A <c>TreatWarningsAsErrors</c> value is the exception to the decoding
+/// scanned, comments included, with the one exemption described in the next paragraph.
+/// A <c>TreatWarningsAsErrors</c> value is the exception to the decoding
 /// and is decoded once, as MSBuild does, so <c>%2574rue</c> is not accepted as true. Every
 /// <c>&lt;TreatWarningsAsErrors&gt;</c> element's value, trimmed, must be <c>true</c>, the root
 /// <c>Directory.Build.props</c> must set it to <c>true</c> in a <c>PropertyGroup</c> directly under
@@ -91,6 +92,19 @@ namespace Vouchfx.Engine.Compilation.Tests;
 /// <c>no</c>, a variable, <c>true$X</c>, <c>true-x</c> and <c>true%20x</c> therefore fail, as does
 /// <c>-warnaserror-</c>, because a value this guard cannot read as true may turn NU190x back into a
 /// warning.
+/// </para>
+/// <para>
+/// One argument is exempt from the audit patterns: <c>-p:WarningsNotAsErrors</c> with exactly the four
+/// audit finding codes, spelled as in <c>RecipeAuditArgument</c>, once in each of the two CI recipes,
+/// <c>.github/workflows/vouchfx-run.yml</c> and <c>ci/gitlab/vouchfx-run.gitlab-ci.yml</c>. Those
+/// commands build the engine at the ref the caller pins. This repository's reference workflow also
+/// runs the GitHub recipe on its own commit; <c>build.yml</c> does not use this argument and still
+/// fails on an advisory. An advisory published after a pinned release cannot be fixed in it, so the
+/// recipe reports the finding as a warning instead of refusing to build. The text is compared before
+/// decoding and with regard to case, must stand between spaces or line ends, and is not exempt after a
+/// <c>#</c> at the start of the line or after white space. A shell comment directly after an operator
+/// (<c>;#</c>) is not recognised. Only the argument is taken out: the rest of its line is scanned like
+/// any other.
 /// </para>
 /// <para>
 /// It does not run NuGet audit, resolve transitive Aspire packages, or start a topology. Code that
@@ -227,6 +241,16 @@ public sealed class AspireAuditSuppressionGuardTests
 
     private const string TopologyRelativePath = "src/Engine/Vouchfx.Engine.Orchestration/HeadlessTopology.cs";
 
+    /// <summary>
+    /// The only audit setting allowed in a text file, and only in <see cref="RecipePaths"/>: it keeps
+    /// audit findings visible as warnings while a CI recipe builds the engine at the ref the caller pins.
+    /// </summary>
+    private const string RecipeAuditArgument = "-p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904";
+
+    private const string GitHubRecipePath = ".github/workflows/vouchfx-run.yml";
+
+    private const string GitLabRecipePath = "ci/gitlab/vouchfx-run.gitlab-ci.yml";
+
     private const string DismissalHint =
         "If this is deliberate, get a maintainer decision first and change this test in the same change.";
 
@@ -243,6 +267,15 @@ public sealed class AspireAuditSuppressionGuardTests
         (ScriptsRelativePath, new[] { ".sh", ".ps1" }),
         (ExamplesRelativePath, new[] { ".sh", ".ps1" }),
     };
+
+    /// <summary>The CI recipes, which build the engine at the ref the caller pins; this repository's reference workflow also runs the GitHub recipe on its own commit.</summary>
+    private static readonly string[] RecipePaths = { GitHubRecipePath, GitLabRecipePath };
+
+    /// <summary><see cref="RecipeAuditArgument"/> as a whole argument: nothing but white space or a line end touches it.</summary>
+    private static readonly Regex RecipeAuditArgumentPattern = new(@"(?<!\S)" + Regex.Escape(RecipeAuditArgument) + @"(?!\S)", RegexOptions.CultureInvariant);
+
+    /// <summary>A <c>#</c> at the start of the line or after white space, which starts a comment in YAML and shell. A shell comment directly after an operator (<c>;#</c>) is not recognised.</summary>
+    private static readonly Regex CommentStart = new(@"(?<!\S)#", RegexOptions.CultureInvariant);
 
     private static readonly string[] SkippedDirectoryNames = { "bin", "obj", "node_modules" };
 
@@ -572,14 +605,9 @@ public sealed class AspireAuditSuppressionGuardTests
         foreach (var path in files)
         {
             var lines = TryReadAllLines(path);
+            violations.AddRange(TextAuditProblems(Relative(root, path), lines));
             for (var index = 0; index < lines.Length; index++)
             {
-                var match = FindAuditText(lines[index]);
-                if (match.Success)
-                {
-                    violations.Add($"{Relative(root, path)}:{index + 1}: {match.Value}");
-                }
-
                 if (FindWarningsAsErrorsOff(lines[index], textFileLine: true) is { } off)
                 {
                     warningViolations.Add($"{Relative(root, path)}:{index + 1}: {off}");
@@ -594,7 +622,11 @@ public sealed class AspireAuditSuppressionGuardTests
             + "a CI definition under ci or installer, or a script (*.sh, *.ps1 under scripts, examples, installer or ci), for example with "
             + "-p:NuGetAudit=false, /nowarn:NU1903 or a NuGetAudit environment variable, because that would hide "
             + $"advisories other than {AdvisoryId} where this guard's MSBuild checks cannot see it. Any change, "
-            + "including a stricter one, needs a deliberate edit of this test. Remove these: "
+            + "including a stricter one, needs a deliberate edit of this test. The one exemption is the exact argument "
+            + $"{RecipeAuditArgument}, once in each of [{string.Join(", ", RecipePaths)}] and not after a # at the start of the line or "
+            + "after white space, because those commands build the engine at the ref the caller pins, and an advisory "
+            + "published after a pinned release cannot be fixed in it. build.yml does not use this argument and still "
+            + "fails on an advisory. Remove these: "
             + $"[{string.Join("; ", violations)}]. {DismissalHint}");
         Assert.True(
             warningViolations.Count == 0,
@@ -606,6 +638,60 @@ public sealed class AspireAuditSuppressionGuardTests
             + "If the value is true and a character such as ), ], }, |, &, > or a backtick follows it directly, put a "
             + "space after true. Change or remove these: "
             + $"[{string.Join("; ", warningViolations)}]. {DismissalHint}");
+    }
+
+    [Theory]
+    [InlineData(GitHubRecipePath)]
+    [InlineData(GitLabRecipePath)]
+    public void GivenARecipe_WhenTheExactAuditArgumentAppearsOnce_ThenItIsAccepted(string path)
+    {
+        Assert.Empty(TextAuditProblems(path, new[] { "run: dotnet build x.csproj -c Release " + RecipeAuditArgument }));
+        Assert.Empty(TextAuditProblems(path, new[] { "dotnet build x.csproj \\", "  " + RecipeAuditArgument }));
+    }
+
+    [Theory]
+    [InlineData(".github/workflows/build.yml")]
+    [InlineData(".github/workflows/VOUCHFX-RUN.yml")]
+    [InlineData("ci/vouchfx-run.yml")]
+    [InlineData("scripts/vouchfx-run.gitlab-ci.yml")]
+    [InlineData("build.rsp")]
+    public void GivenAnyOtherFile_WhenTheRecipeAuditArgumentAppears_ThenItIsRefused(string path)
+    {
+        Assert.Single(TextAuditProblems(path, new[] { "dotnet build " + RecipeAuditArgument }));
+    }
+
+    [Theory]
+    [InlineData("# " + RecipeAuditArgument)]
+    [InlineData("      # dotnet build x.csproj " + RecipeAuditArgument)]
+    [InlineData("dotnet build x.csproj # " + RecipeAuditArgument)]
+    [InlineData("dotnet build " + RecipeAuditArgument + "%3BNU1905")]
+    [InlineData("dotnet build " + RecipeAuditArgument + "%3BNU1605")]
+    [InlineData("dotnet build " + RecipeAuditArgument + ";CS1591")]
+    [InlineData("dotnet build -p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1905")]
+    [InlineData("dotnet build -p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903")]
+    [InlineData("dotnet build -p:WarningsNotAsErrors=NU1901%3bNU1902%3bNU1903%3bNU1904")]
+    [InlineData("dotnet build -p:warningsnotaserrors=NU1901%3BNU1902%3BNU1903%3BNU1904")]
+    [InlineData("dotnet build " + RecipeAuditArgument + " -p:NuGetAudit=false")]
+    [InlineData("dotnet build -p:NuGetAudit=false " + RecipeAuditArgument)]
+    [InlineData("dotnet build " + RecipeAuditArgument + " /nowarn:NU1903")]
+    [InlineData("dotnet build " + RecipeAuditArgument + " " + RecipeAuditArgument)]
+    public void GivenARecipe_WhenALineHasMoreOrOtherThanTheExactAuditArgument_ThenItIsRefused(string line)
+    {
+        foreach (var path in RecipePaths)
+        {
+            Assert.Single(TextAuditProblems(path, new[] { line }));
+        }
+    }
+
+    [Fact]
+    public void GivenARecipe_WhenTheAuditArgumentAppearsOnASecondLine_ThenTheSecondIsRefused()
+    {
+        foreach (var path in RecipePaths)
+        {
+            var lines = new[] { "dotnet build a.csproj " + RecipeAuditArgument, "", "dotnet build b.csproj " + RecipeAuditArgument };
+
+            Assert.Equal($"{path}:3: NU1901", Assert.Single(TextAuditProblems(path, lines)));
+        }
     }
 
     [Fact]
@@ -1382,6 +1468,37 @@ public sealed class AspireAuditSuppressionGuardTests
     private static Match FindAuditWarningCode(string text) => AuditWarningCode.Match(DecodeEscapes(text));
 
     private static Match FindAuditText(string text) => AuditTextPattern.Match(DecodeEscapes(text));
+
+    /// <summary>
+    /// Every line of a text file that mentions a NuGet audit setting or an NU190x code, as
+    /// <c>path:line: match</c>. In a CI recipe (<see cref="RecipePaths"/>) the first
+    /// <see cref="RecipeAuditArgument"/> that no <see cref="CommentStart"/> match precedes on its line is
+    /// taken out before its line is scanned.
+    /// </summary>
+    private static List<string> TextAuditProblems(string relativePath, string[] lines)
+    {
+        var problems = new List<string>();
+        var exemptionLeft = RecipePaths.Contains(relativePath, StringComparer.Ordinal);
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var line = lines[index];
+            if (exemptionLeft
+                && RecipeAuditArgumentPattern.Match(line) is { Success: true } argument
+                && !CommentStart.IsMatch(line[..argument.Index]))
+            {
+                line = line.Remove(argument.Index, argument.Length);
+                exemptionLeft = false;
+            }
+
+            var match = FindAuditText(line);
+            if (match.Success)
+            {
+                problems.Add($"{relativePath}:{index + 1}: {match.Value}");
+            }
+        }
+
+        return problems;
+    }
 
     /// <summary>
     /// The first text in <paramref name="text"/> that turns warnings-as-errors off, or null. A

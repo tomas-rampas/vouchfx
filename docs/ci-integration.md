@@ -412,6 +412,12 @@ That is the recommended path for local use. **Both CI integrations deliberately 
 the pinned ref instead, keeping the runner's engine in lock-step with the workflow/template definition
 you pinned — pin a release tag or SHA to track a released engine.
 
+An advisory can be published for a package after the release you pinned. Both recipes report such
+known package advisories (NU1901 to NU1904, for example NU1903 for high severity) as build warnings,
+so the pinned release still builds. The warning is real: the engine that runs your suite contains the
+affected package. The remedy is to move the pin to a release with the fixed package, once one
+is published. See [A CI recipe build reports NU1903](troubleshooting.md#a-ci-recipe-build-reports-nu1903).
+
 Published `1.0.0-rc.6` requires matching Aspire **13.4.2** native DCP tools provisioned separately for
 the host platform, usually through an AppHost restore; set `ASPIRE_DCP_PATH` to their existing tools
 directory. Core `1.0.0` introduced bundled matching native tools for installed distributions on
