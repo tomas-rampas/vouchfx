@@ -392,6 +392,8 @@
       # compile failure happens before any scenario runs, so the job keeps the build's exit
       # code and prints no verdict legend, which would otherwise label exit 1 as a product Fail.
       # Each exec receives its own copy of the private file and deletes it before running.
+      # A pinned release can gain a package advisory after it ships. The argument at the end of
+      # the build command reports such an advisory as a warning, so it does not stop the build.
       build_exit=0
       docker cp "$vouchfx_private/environment.sh" "$vouchfx_runner:/tmp/vouchfx-environment.sh"
       docker exec "$vouchfx_runner" bash -c '
@@ -401,7 +403,8 @@
         unset DOCKER_TLS_CERTDIR DOCKER_TLS_VERIFY DOCKER_CERT_PATH
         export DOCKER_HOST=unix:///var/run/docker.sock
         cd "$CI_PROJECT_DIR"
-        dotnet build "$VOUCHFX_SRC_DIR/src/Cli/Vouchfx.Cli/Vouchfx.Cli.csproj" -c Release
+        dotnet build "$VOUCHFX_SRC_DIR/src/Cli/Vouchfx.Cli/Vouchfx.Cli.csproj" -c Release \
+          -p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904
       ' || build_exit=$?
       if [ "$build_exit" -ne 0 ]; then
         echo "ERROR: the vouchfx build failed (exit $build_exit) before any scenario ran; no verdict." >&2

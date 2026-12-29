@@ -13,6 +13,7 @@ This guide covers real failure modes, what they mean, and how to fix them.
 - [Script body, document, and YAML expansion limits](#script-body-document-and-yaml-expansion-limits)
 - [Isolated script compilation (`--isolate-compile`)](#isolated-script-compilation-isolate-compile)
 - [GitHub Actions rejects the requested .NET SDK](#github-actions-rejects-the-requested-net-sdk)
+- [A CI recipe build reports NU1903](#a-ci-recipe-build-reports-nu1903)
 - [Understanding the four verdicts](#understanding-the-four-verdicts)
 - [Secret leakage in exception messages](#secret-leakage-in-exception-messages)
 - [Build fails with warnings-as-errors](#build-fails-with-warnings-as-errors)
@@ -638,6 +639,30 @@ The following `dotnet --version` check runs inside the vouchfx checkout, so the 
 3. Do not point `DOTNET_INSTALL_DIR` at a shared or pre-warmed SDK for this workflow. The selector only accepts a physical directory directly under `RUNNER_TEMP` named `vouchfx-suite-dotnet`.
 4. If the selected shared frameworks are missing, the requested SDK channel did not install both `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App`. Retry with a complete `8.0.x`, `9.0.x` or `10.0.x` channel.
 5. On GitLab, choose the SDK with `VOUCHFX_DOTNET_IMAGE` instead. That template does not run this selector. It builds vouchfx from source, so the image must contain a .NET 10 SDK; `global.json` refuses an image that has only a newer-major SDK. Roll-forward applies only to running the built CLI.
+
+---
+
+## A CI recipe build reports NU1903
+
+**Symptom:**
+
+The step that builds vouchfx from source prints a line such as this one, as a warning or as an error:
+
+```text
+<project>.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+```
+
+As an error, it reads `error NU1903: Warning As Error: Package ...` and the build stops before any scenario runs. NU1901, NU1902 and NU1904 are the same finding at low, moderate and critical severity.
+
+**What it means:**
+
+NuGet audit found a published advisory for a package that the engine uses. An advisory can appear after a release ships, so a pinned engine that built yesterday can report one today. The engine's own build treats every warning as an error. The [GitHub workflow and the GitLab template](ci-integration.md#installation-model) report these four codes as warnings instead, because they build a release that you pinned and cannot change.
+
+**Fix:**
+
+- **NU1903 is a warning:** the build continues and your suite runs. The finding is still real, so read the linked advisory and plan to move `vouchfx-ref` or `VOUCHFX_REF` to a release with the fixed package, once one is published.
+- **NU1903 is an error in a recipe build:** your copy of the recipe predates this behaviour. Update the ref in the workflow's `uses:` line, or the `include:` ref or copied file of the GitLab template, to a version that has it.
+- **NU1903 is an error when you build the engine repository yourself:** this is intended, and the package has to be updated. See [Handling a security advisory and stale pull requests](https://github.com/tomas-rampas/vouchfx/blob/main/CONTRIBUTING.md#handling-a-security-advisory-and-stale-pull-requests).
 
 ---
 

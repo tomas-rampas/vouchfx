@@ -473,9 +473,11 @@ jobs:
       #    Core providers it references; the resulting `vouchfx` executable is the Aspire
       #    host that carries the embedded DCP metadata (Aspire.AppHost.Sdk + IsAspireHost).
       # Isolated install; runs in .vouchfx-src, so the engine's global.json applies.
+      # A pinned release can gain a package advisory after it ships. The argument at the end of
+      # the command reports such an advisory as a warning, so that it does not stop the build.
       - name: Build vouchfx (Release, from source)
         working-directory: .vouchfx-src
-        run: dotnet build src/Cli/Vouchfx.Cli/Vouchfx.Cli.csproj -c Release
+        run: dotnet build src/Cli/Vouchfx.Cli/Vouchfx.Cli.csproj -c Release -p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904
 
       # 5. OPTIONAL image pre-warm. Pull each requested image BEFORE the run so DCP's
       #    internal ~20s per-resource startup watchdog is never spent on a cold pull (the
