@@ -3,10 +3,10 @@
 // A public, topology-free "compile-validate" entry point: runs the SAME pre-topology
 // gate ScenarioRunner.RunScenarioOwningTopologyAsync runs before it ever calls
 // SuiteTopology.StartAsync (schema validation, parse/AST build, the provider
-// pipeline's bind/validate/emit, and the topology-free secret-reference syntax
-// check), then goes one step further and calls RoslynScriptCompiler.CompileOnce —
-// proving the assembled CSX actually compiles — WITHOUT starting any Aspire
-// topology and therefore WITHOUT touching Docker.
+// pipeline's bind/validate/emit, and the topology-free secret-reference syntax and
+// placeholder-name checks), then goes one step further and calls
+// RoslynScriptCompiler.CompileOnce — proving the assembled CSX actually compiles —
+// WITHOUT starting any Aspire topology and therefore WITHOUT touching Docker.
 //
 // This is the engine-side seam behind `vouchfx validate` (Vouchfx.Cli.ValidateCommand)
 // and is deliberately public so it can be consumed directly by other hosts (e.g. a
@@ -25,7 +25,8 @@
 // SAME engine entry points the run path calls (DocumentValidator.Validate,
 // AstBuilder.Build, ScenarioRunner.RunPreTopologyAuthoringDoor,
 // ScenarioRunner.BclReferencePaths, RoslynScriptCompiler.CompileOnce). The common door
-// retains separate typed diagnostics for independent pipeline and secret-reference faults.
+// retains separate typed diagnostics for independent pipeline, secret-reference and
+// placeholder-name faults.
 using Vouchfx.Engine.Authoring;
 using Vouchfx.Engine.Authoring.Ast;
 using Vouchfx.Engine.Compilation;
@@ -70,9 +71,11 @@ public enum ValidationStage
     /// <summary>
     /// The scenario parsed and built, but the provider pipeline's bind/validate/emit pass
     /// (<see cref="ProviderPipeline.Compile"/>) — including the topology-free
-    /// secret-reference syntax check — reported a failure (e.g. a step's model failed its
-    /// provider's own <c>IStepValidator&lt;T&gt;.Validate</c>, or a
-    /// <c>${secret:source/path}</c> reference names an unknown source).
+    /// secret-reference syntax check and the placeholder-name check — reported a failure
+    /// (e.g. a step's model failed its provider's own
+    /// <c>IStepValidator&lt;T&gt;.Validate</c>, a <c>${secret:source/path}</c> reference
+    /// names an unknown source, or a <c>{placeholder}</c> names a declared variable, capture,
+    /// listener or receiver whose name its field cannot substitute).
     /// </summary>
     Pipeline,
 
@@ -109,7 +112,8 @@ public sealed record ValidationDiagnostic(ValidationStage Stage, string Message)
 /// </param>
 /// <param name="IsValid">
 /// <see langword="true"/> when every stage passed — schema, parse, provider pipeline
-/// (including the secret-reference syntax check), and the Roslyn compile-once.
+/// (including the secret-reference syntax check and the placeholder-name check), and the
+/// Roslyn compile-once.
 /// </param>
 /// <param name="Diagnostics">
 /// The findings that made <paramref name="IsValid"/> <see langword="false"/>, or an empty
@@ -183,8 +187,8 @@ public sealed record ScenarioSource(string Path, string YamlText, string? SeedBa
 /// <see cref="ValidateScenario"/> runs the full pre-topology gate the run path
 /// (<see cref="ScenarioRunner.RunScenarioOwningTopologyAsync"/>) runs before it ever calls
 /// <c>SuiteTopology.StartAsync</c> — schema validation, parse/AST build, the provider
-/// pipeline's bind/validate/emit, and the topology-free secret-reference syntax check —
-/// and then goes one step further: it calls
+/// pipeline's bind/validate/emit, and the topology-free secret-reference syntax and
+/// placeholder-name checks — and then goes one step further: it calls
 /// <see cref="RoslynScriptCompiler.CompileOnce"/> so a scenario that reaches
 /// <see cref="ValidationStage.Roslyn"/> is PROVEN to compile, not merely assumed to. No
 /// Aspire topology is built and no container runtime is touched at any stage.
@@ -218,8 +222,8 @@ public static class ScenarioValidator
     /// <returns>
     /// A <see cref="ScenarioValidationResult"/> whose <see cref="ScenarioValidationResult.IsValid"/>
     /// is <see langword="true"/> only when schema validation, parse/AST build, the
-    /// provider pipeline (bind/validate/emit + the secret-reference syntax check), and the
-    /// Roslyn compile-once all succeed.
+    /// provider pipeline (bind/validate/emit + the secret-reference syntax check + the
+    /// placeholder-name check), and the Roslyn compile-once all succeed.
     /// </returns>
     public static ScenarioValidationResult ValidateScenario(
         string yamlText,

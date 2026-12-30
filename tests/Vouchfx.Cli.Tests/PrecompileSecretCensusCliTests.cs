@@ -104,6 +104,58 @@ public sealed class PrecompileSecretCensusCliTests
             && !line.Contains("passing-sibling", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A placeholder that names a capture the field cannot substitute is refused before the
+    /// environment is acquired, on the shared-topology and the isolated run paths alike.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Run_HyphenatedCapturePlaceholder_IsRefusedBeforeAcquisition(int? parallel)
+    {
+        var directory = Directory.CreateTempSubdirectory("vouchfx-placeholder-run-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "environment.yaml"), "test-owned");
+            File.WriteAllText(Path.Combine(directory, "refused.e2e.yaml"), """
+                environment:
+                  source: {driver: secret-census-test, config: ./environment.yaml}
+                steps:
+                  - id: create
+                    type: http.rest
+                    target: api
+                    method: POST
+                    path: /orders
+                    capture:
+                      order-id: $.id
+                  - id: fetch
+                    type: http.rest
+                    target: api
+                    method: GET
+                    path: /orders/{order-id}
+                """);
+            var driver = new CensusDriver();
+            var output = new StringWriter();
+
+            var exit = await RunCommand.ExecuteAsync(directory, SelectionCriteria.None, parallel, watch: false,
+                failOnEnvironmentError: false, failOnInconclusive: false, htmlReportPath: null,
+                junitReportPath: null, eventsReportPath: null, eventsStreamPath: null,
+                decorate: false, output, telemetryHook: null, CancellationToken.None,
+                environmentDrivers: new EnvironmentDriverRegistry(new[] { driver }));
+
+            Assert.Equal(4, exit);
+            Assert.Contains("step 'fetch': ", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("'{order-id}'", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("(field 'path')", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(0, driver.StartCount);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("soap", 4)]
     [InlineData("kafka", 4)]

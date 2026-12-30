@@ -964,20 +964,24 @@ public static class ScenarioRunner
 
         // ── Steps 4 + 5c: the pre-topology authoring passes, run TOGETHER ─────
         //
-        // Provider pipeline (bind / validate / resources / emit) and the central, provider-uniform
-        // secret-reference pass over every substitutable field text. Both run BEFORE the topology
-        // is started and BEFORE CompileOnce, so an authoring fault costs no containers — the
-        // scenario never ran, so the verdict is Inconclusive, not Fail.
+        // Provider pipeline (bind / validate / resources / emit), the central, provider-uniform
+        // secret-reference pass over every substitutable field text, and the placeholder-name walk
+        // over the same fields. All three run BEFORE the topology is started and BEFORE
+        // CompileOnce, so an authoring fault costs no containers — the scenario never ran, so the
+        // verdict is Inconclusive, not Fail.
         //
-        // THEY ARE ONE DOOR REPORTING BOTH FAULTS, and that is #399's actual remainder. They used
-        // to be two sequential doors, and the shared-topology path ran them in the OPPOSITE order,
-        // so a document with a security preflight fault AND a step secret fault reported the
-        // preflight one under `--parallel` and the step one under `run` — two paths naming
-        // different faults in the same document, with an exit code (4, from at least four doors on
-        // this surface) that could not tell an author which. Neither pass READS THE OTHER'S RESULT
-        // — that independence is what makes running both sound — and running both and reporting
-        // both makes the reported diagnosis a property of the DOCUMENT rather than of which pass
-        // ran first, which is the same rule the assurance derivation applies to the exit code.
+        // THEY ARE ONE DOOR REPORTING THE FAULTS OF EACH, and that is #399's actual remainder. The
+        // first two used to be two sequential doors, and the shared-topology path ran them in the
+        // OPPOSITE order, so a document with a security preflight fault AND a step secret fault
+        // reported the preflight one under `--parallel` and the step one under `run` — two paths
+        // naming different faults in the same document, with an exit code (4, from at least four
+        // doors on this surface) that could not tell an author which. Neither of those two passes
+        // READS THE OTHER'S RESULT — that independence is what makes running both sound — and
+        // running both and reporting both makes the reported diagnosis a property of the DOCUMENT
+        // rather than of which pass ran first, which is the same rule the assurance derivation
+        // applies to the exit code. The placeholder-name walk does read the pipeline's result, for
+        // listener and receiver names, so it runs last and checks those names only once the compile
+        // succeeds.
         //
         // "BOTH ARE PURE WALKS OVER THE SAME AST" IS RETRACTED: it was true of the secret pass and
         // false of ProviderPipeline.Compile, which reads the filesystem (Directory.
@@ -2063,10 +2067,11 @@ public static class ScenarioRunner
 
             // The pre-topology authoring passes, run TOGETHER and reported together — the twin of
             // the merged door in RunScenarioOwningTopologyAsync, in the SAME order, which is the
-            // whole point of merging them. Provider pipeline compile (which resolves `file:`/other
-            // relative step fields against THIS scenario's own directory (#268), not the suite-wide
-            // seed base directory) and the secret-reference pass (§17, S05-B-01), both before the
-            // topology is built so an authoring fault costs no containers.
+            // whole point of merging them. They are the provider pipeline compile (which resolves
+            // `file:`/other relative step fields against THIS scenario's own directory (#268), not
+            // the suite-wide seed base directory), the secret-reference pass (§17, S05-B-01) and the
+            // placeholder-name walk, all before the topology is built so an authoring fault costs no
+            // containers.
             //
             // THIS PATH USED TO RUN THEM IN THE OPPOSITE ORDER TO THE OTHER PATH, and each stopped
             // at its first fault, so a document carrying a security preflight fault AND a step
@@ -3433,13 +3438,16 @@ public static class ScenarioRunner
     };
 
     /// <summary>
-    /// Runs the shared topology-free pipeline and secret-reference walk. Independent findings
-    /// remain typed; run/watch join them only when writing their existing textual cause.
+    /// Runs the shared topology-free pipeline, the secret-reference walk and the placeholder-name
+    /// walk (<see cref="UnsubstitutablePlaceholders"/>). Independent findings remain typed;
+    /// run/watch join them only when writing their existing textual cause.
     /// </summary>
     /// <remarks>
-    /// Both walks run even when one refuses the document. Unexpected pipeline escapes carry
-    /// engine-fault provenance from the frame that owns that phase; actual caller cancellation
-    /// propagates. Secret validation never resolves a reference and preserves withholding.
+    /// All three run even when one refuses the document. A refused pipeline returns no host
+    /// resources, so listener and receiver names are checked once that refusal is fixed.
+    /// Unexpected pipeline escapes carry engine-fault provenance from the frame that owns that
+    /// phase; actual caller cancellation propagates. Secret validation never resolves a reference
+    /// and preserves withholding.
     /// </remarks>
     internal static PreTopologyAuthoringResult RunPreTopologyAuthoringDoor(
         ScenarioAst ast, StepKindRegistry registry, string? baseDirectory,
@@ -3453,6 +3461,8 @@ public static class ScenarioRunner
             diagnostics.Add(new ValidationDiagnostic(ValidationStage.Pipeline, pipelineFailure.Message));
         foreach (var fault in CollectSecretReferenceFaults(ast))
             diagnostics.Add(new ValidationDiagnostic(ValidationStage.Pipeline, fault.Message));
+        foreach (var message in UnsubstitutablePlaceholders.Collect(ast, pipelineResult.HostResourcePlan))
+            diagnostics.Add(new ValidationDiagnostic(ValidationStage.Pipeline, message));
         cancellationToken.ThrowIfCancellationRequested();
         return new PreTopologyAuthoringResult(pipelineResult, diagnostics.AsReadOnly());
     }

@@ -406,9 +406,6 @@ environment:
   services:
     notification-system:
       image: myorg/notifications:latest
-      env:
-        # Pass the container-reachable form of the callback URL
-        WEBHOOK_CALLBACK_URL: "{webhook-listener_container}/callbacks/delivery"
 
 steps:
   - id: setup-webhook
@@ -417,13 +414,14 @@ steps:
     method: POST
     path: "/register"
     body:
-      callbackUrl: "{webhook-listener_container}"
+      # The container-reachable form of the listener URL, which ends with "/"
+      callbackUrl: "{webhook_listener_container}callbacks/delivery"
     expect:
       status: 200
 
   - id: wait-for-notification
     type: webhook-listen.http
-    listener: webhook-listener
+    listener: webhook_listener
     verifyMode: RETRY
     timeout: 30s
     match:
@@ -432,7 +430,7 @@ steps:
       bodyContains: "notification-id-123"
 ```
 
-Both `{webhook-listener}` (loopback, for host-local consumers) and `{webhook-listener_container}` (host-gateway, for containerised consumers) are available in `Vars`. The engine automatically configures each containerised service with `--add-host=host.docker.internal:host-gateway`, making the container-form addresses reachable.
+Both `{webhook_listener}` (loopback, for host-local consumers) and `{webhook_listener_container}` (host-gateway, for containerised consumers) are available in `Vars`. Pass the address in a step, as above: a service's `env` map does not substitute `{placeholder}` text. The engine automatically configures each containerised service with `--add-host=host.docker.internal:host-gateway`, making the container-form addresses reachable.
 
 **See also:** [docs/02 §3.2.6](02_YAML_DSL_Specification_and_VSCode_Extension_Design.md#326-configuring-the-system-under-test) for the complete specification of a service's `env`, connection parts, and validation rules, and [§3.2.6c](02_YAML_DSL_Specification_and_VSCode_Extension_Design.md#326c-configuring-a-managed-dependency) for a managed dependency's. For real-world worked examples, see the [vouchfx-samples](https://github.com/tomas-rampas/vouchfx-samples) repository.
 
@@ -511,6 +509,8 @@ Fields documented as templates in the [Language Reference](language-reference.md
 - **`{placeholder}`** — Replaced with a captured value or a variable.
 - **`${secret:env/VAR}`** — Replaced with the value of the environment variable `VAR`, resolved at execution time and redacted from output.
 - **`${secret:vault/path}`** — Replaced with a secret from a Vault backend, resolved at execution time and redacted from output.
+
+Name variables, captures, webhook listeners and OTLP receivers with letters, digits and underscores only, and do not start the name with a digit. Most fields cannot substitute any other name. If a field contains `{order-id}` and the scenario declares `order-id`, `vouchfx validate` and `run` refuse the scenario before it starts any container, and the message names the step, the field and the placeholder. Rename it to `order_id` in both places. The one exception is the `query` field of `cache-assert.elasticsearch`, which also accepts hyphens. See [DSL §6.2](02_YAML_DSL_Specification_and_VSCode_Extension_Design.md#62-substituting-values).
 
 `vouchfx validate` and `run` reject malformed or unknown-source secret references in every Core field that resolves secret templates, before acquiring an environment. A `${secret:` with no closing `}` is malformed there too. A structured HTTP REST `body` is checked one string at a time, each member name and string value with the rule a header gets, so an unclosed `${secret:` in any of its strings is rejected even when a later string would complete it. An authoring refusal cannot exit **0**, including beside a passing scenario: it yields **4** unless another policy already selected a nonzero code (for example, an assertion failure yields **1**). Validation checks references and never reads their values. Step-completion provenance records reference labels, and the reproducibility envelope hashes references, not resolved credentials.
 
@@ -731,7 +731,7 @@ Scripts run within the same compiled delegate as all other steps. State threads 
 ```yaml
 - id: wait-for-notification
   type: webhook-listen.http
-  listener: notification-receiver
+  listener: notification_receiver
   match:
     method: POST
     path: "/webhook/.*"
@@ -742,7 +742,7 @@ Scripts run within the same compiled delegate as all other steps. State threads 
 ```
 
 **Fields:**
-- **`listener`** — Logical name of the webhook receiver (the engine stands up a Kestrel listener on an unguessable path and stages its URL at `svc::listener-name`).
+- **`listener`** — Logical name of the webhook receiver (the engine stands up a Kestrel listener on an unguessable path and stages its URL at `<listener>`, which a step uses as `{<listener>}`, and at `svc::<listener>`).
 - **`match`** — Criteria the inbound request must satisfy (method, path, headers, bodyContains).
 - **`timeout`** (optional) — Upper bound on how long to wait for a matching request.
 - **`capture`** (optional) — Extract the request body or headers.
@@ -834,7 +834,7 @@ steps:
   # Step 4: Stand up a webhook listener and wait for a notification
   - id: wait-for-notification
     type: webhook-listen.http
-    listener: order-notification
+    listener: order_notification
     match:
       method: POST
       path: "/webhook/order-status"
