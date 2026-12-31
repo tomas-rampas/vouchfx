@@ -280,13 +280,15 @@ public sealed partial class EventContractFreezeTests
         typeof(CapturedVar),     // nested in StepCompletedEvent (captured[])
         typeof(SubstitutionRef), // nested in StepCompletedEvent (substitutions[])
 
-        // The next two live in the Vouchfx.Engine.Abstractions.Reproducibility
+        // The next four live in the Vouchfx.Engine.Abstractions.Reproducibility
         // namespace (NOT Events), but are nested in the reproducibility envelope event
-        // (ReproducibilityEnvelopeEvent.SecretReferences[] / .Fixtures[]) and so are
+        // (.SecretReferences[] / .Fixtures[] / .Providers[] / .Images[]) and so are
         // part of the envelope wire contract. Listed explicitly because the Events
         // completeness guard cannot reach a different namespace.
         typeof(SecretReferenceDigest), // nested in ReproducibilityEnvelopeEvent (secretReferences[])
         typeof(FixtureDigest),         // nested in ReproducibilityEnvelopeEvent (fixtures[])
+        typeof(ProviderVersionRecord), // nested in ReproducibilityEnvelopeEvent (providers[])
+        typeof(ContainerImageDigest),  // nested in ReproducibilityEnvelopeEvent (images[])
     };
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using Vouchfx.Engine.Abstractions;
+using Vouchfx.Engine.Abstractions.Reproducibility;
 using Vouchfx.Engine.Abstractions.Secrets;
 using Vouchfx.Engine.Authoring.Model;
 using Vouchfx.Engine.Orchestration.Environments;
@@ -269,6 +270,75 @@ public sealed class ComposeTcpEnvironmentTests
         AssertClean(inputs, process);
     }
 
+    [Fact]
+    public async Task StartedLease_ReportsTheImagesOfItsContainers_ThroughItsOwnDaemon()
+    {
+        using var inputs = new Inputs("tcp");
+        await using var listener = new ReadyTcpServer();
+        var digest = "sha256:" + new string('d', 64);
+        var process = new FakeProcess(listener.Port) { ImageReference = "broker:1.0", RepositoryDigest = "broker@" + digest };
+        var lease = await Start(inputs, process);
+
+        Assert.Equal(new ContainerImageDigest("broker:1.0", digest), Assert.Single(lease.ImageDigests));
+        var inspections = process.Calls.Where(c => c.IsImageInspection).ToArray();
+        Assert.Equal(2, inspections.Length);
+        Assert.All(inspections, c => Assert.Equal("unix:///var/run/docker.sock", c.DockerHost));
+
+        await lease.DisposeAsync();
+        AssertClean(inputs, process);
+    }
+
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("exit")]
+    [InlineData("missing-cli")]
+    [InlineData("stall-past-startup-deadline")]
+    public async Task FailedImageInspection_StillReturnsTheReadyLease(string failure)
+    {
+        using var inputs = new Inputs("tcp", startupSeconds: failure.StartsWith("stall", StringComparison.Ordinal) ? 1 : 30);
+        await using var listener = new ReadyTcpServer();
+        var process = new FakeProcess(listener.Port)
+        {
+            OnImageInspection = async token =>
+            {
+                if (failure == "missing-cli") throw ComposeProcess.Failure("Docker CLI could not start.");
+                // Outlasts the one-second start-up deadline: the environment is ready by then, so
+                // that deadline must not reach the lookup.
+                if (failure.StartsWith("stall", StringComparison.Ordinal)) await Task.Delay(TimeSpan.FromSeconds(1.5), token);
+                return new ComposeProcessResult(failure == "exit" ? 1 : 0, Canary);
+            },
+        };
+        var lease = await Start(inputs, process);
+
+        Assert.Equal($"127.0.0.1:{listener.Port}", lease.DiscoveredServices["broker"]);
+        Assert.Empty(lease.ImageDigests);
+        Assert.True(process.HasOwnedResources);
+        Assert.Contains(process.Calls, c => c.IsImageInspection);
+
+        await lease.DisposeAsync();
+        AssertClean(inputs, process);
+    }
+
+    [Fact]
+    public async Task CallerCancellationDuringImageInspection_CleansOwnedResources()
+    {
+        using var inputs = new Inputs("tcp");
+        await using var listener = new ReadyTcpServer();
+        using var cancellation = new CancellationTokenSource();
+        var process = new FakeProcess(listener.Port)
+        {
+            OnImageInspection = token =>
+            {
+                cancellation.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(new ComposeProcessResult(0, ""));
+            },
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Start(inputs, process, cancellation.Token));
+        AssertClean(inputs, process);
+    }
+
     private static Task<IKeptTopology> Start(Inputs inputs, FakeProcess process, CancellationToken ct = default)
         => ComposeLease.StartAsync(ComposeConfiguration.Load(inputs.Config), process, NullSecretAccessor.Instance, ct, inputs.Journals);
 
@@ -321,10 +391,12 @@ public sealed class ComposeTcpEnvironmentTests
         public void Dispose() => Directory.Delete(DirectoryPath, recursive: true);
     }
 
-    private sealed record Call(IReadOnlyList<string> Arguments, string? Input, bool Cancelled)
+    private sealed record Call(IReadOnlyList<string> Arguments, string? Input, bool Cancelled, string? DockerHost)
     {
+        internal bool IsImageInspection => Arguments[0] == "image"
+            || (Arguments[0] == "container" && Arguments[1] == "inspect" && Arguments[3].Contains(".Config.Image", StringComparison.Ordinal));
         internal bool IsHealthInspection => Arguments[0] == "container" && Arguments[1] == "inspect" && Arguments[3].Contains(".State.Health.Status", StringComparison.Ordinal);
-        internal bool IsCleanup => Arguments[0] is "container" or "network" or "volume" && !IsHealthInspection;
+        internal bool IsCleanup => Arguments[0] is "container" or "network" or "volume" && !IsHealthInspection && !IsImageInspection;
     }
 
     private sealed class FakeProcess : IComposeProcess
@@ -348,17 +420,22 @@ public sealed class ComposeTcpEnvironmentTests
         internal string? PublishedEndpoint { get; init; }
         internal Action<CancellationToken>? OnUp { get; init; }
         internal Action<CancellationToken>? OnHealthInspection { get; init; }
+        internal string? ImageReference { get; init; }
+        internal string? RepositoryDigest { get; init; }
+        internal Func<CancellationToken, Task<ComposeProcessResult>>? OnImageInspection { get; init; }
         internal int HealthInspections { get; private set; }
         internal int RemovedContainers { get; private set; }
         internal bool HasOwnedResources => _container || _network || _volume;
 
-        public Task<ComposeProcessResult> RunAsync(IReadOnlyList<string> arguments, string directory,
+        public async Task<ComposeProcessResult> RunAsync(IReadOnlyList<string> arguments, string directory,
             IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken, string? standardInput = null)
         {
-            var call = new Call(arguments, standardInput, cancellationToken.IsCancellationRequested);
+            var call = new Call(arguments, standardInput, cancellationToken.IsCancellationRequested,
+                environment.GetValueOrDefault("DOCKER_HOST"));
             Calls.Add(call);
             cancellationToken.ThrowIfCancellationRequested();
             var output = "";
+            if (call.IsImageInspection && OnImageInspection is not null) return await OnImageInspection(cancellationToken);
             if (arguments[0] == "context") output = "\"unix:///var/run/docker.sock\"";
             else if (arguments[0] == "compose")
             {
@@ -384,6 +461,13 @@ public sealed class ComposeTcpEnvironmentTests
                 OnHealthInspection?.Invoke(cancellationToken);
                 output = HealthProjection();
             }
+            else if (call.IsImageInspection && ImageReference is not null)
+            {
+                var imageId = "sha256:" + new string('1', 64);
+                output = arguments[0] == "container"
+                    ? JsonSerializer.Serialize(new[] { ImageReference, imageId })
+                    : JsonSerializer.Serialize(new object?[] { imageId, new[] { RepositoryDigest } });
+            }
             else if (arguments[1] == "ls")
                 output = arguments[0] switch
                 {
@@ -399,7 +483,7 @@ public sealed class ComposeTcpEnvironmentTests
                 if (arguments[0] == "network") _network = false;
                 if (arguments[0] == "volume") _volume = false;
             }
-            return Task.FromResult(new ComposeProcessResult(0, output));
+            return new ComposeProcessResult(0, output);
         }
 
         private string HealthProjection()

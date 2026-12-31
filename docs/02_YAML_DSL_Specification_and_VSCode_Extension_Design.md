@@ -2084,7 +2084,7 @@ For every assertion in a failing step, the report shows what the YAML expected a
 
 ### 14.5 The reproducibility envelope on every report
 
-Every report carries the context needed to reproduce the run elsewhere: the engine version, the schema version, the list of providers and their versions, the resolved container image digests, the seeded variable values, and the content hash of every YAML file. The author can share a failed report with a teammate and that teammate can reproduce the exact failure on a different machine without guessing. This eliminates the “works on my machine” debate before it begins; it is also the artifact an auditor requires in regulated industries.
+The HTML report and the event stream carry the context needed to set up the same run elsewhere: the engine version, the envelope's schema version, the list of registered providers and their versions, the container image references with their registry digests where the container runtime knows them, hashes of the secret references, and the content hashes of seed fixtures, `script.csharp` files and the listeners' certificate and key files. The values of `variables` are not recorded, because they can hold sensitive data, and the suite file's own content hash is on the `scenario-started` event. The terminal and JUnit output do not show the envelope, and a scenario whose steps never ran has none. The author can share a failed report with a teammate, who can see which versions, images and fixtures the failure came from. This eliminates the “works on my machine” debate before it begins; it is also the artifact an auditor requires in regulated industries.
 
 ### 14.6 Where the author sees the report
 

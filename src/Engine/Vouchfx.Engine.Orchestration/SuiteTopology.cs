@@ -18,8 +18,11 @@
 
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.DependencyInjection;
+using Vouchfx.Engine.Abstractions.Reproducibility;
 using Vouchfx.Engine.Abstractions.Security;
 using Vouchfx.Engine.Authoring.Model;
+using Vouchfx.Engine.Orchestration.Environments;
 
 namespace Vouchfx.Engine.Orchestration;
 
@@ -207,6 +210,18 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
     /// declares no dependencies.
     /// </remarks>
     public IReadOnlyDictionary<string, string> DependencyTypes { get; }
+
+    /// <summary>
+    /// Gets the images of this topology's containers, with the registry digest of each where the
+    /// container runtime knows one.
+    /// </summary>
+    /// <remarks>
+    /// Looked up once, at the end of <see cref="StartAsync"/>. The lookup is best effort: when it
+    /// fails, an image is listed without a digest and the topology still starts. A service that
+    /// runs from a project has no image and is not listed.
+    /// </remarks>
+    public IReadOnlyList<ContainerImageDigest> ImageDigests { get; private init; } =
+        Array.Empty<ContainerImageDigest>();
 
     /// <summary>
     /// Gets the underlying <see cref="DistributedApplication"/> instance.
@@ -729,6 +744,9 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
             // written; a start that worked is of no diagnostic use to anyone.
             topology.DropDiagnostics();
 
+            // Best effort and bounded: only the caller's cancellation throws from here.
+            var imageDigests = await ResolveImageDigestsAsync(app, cancellationToken).ConfigureAwait(false);
+
             return new SuiteTopology(
                 topology,
                 discoveredServices,
@@ -738,7 +756,10 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
                 securityConfirmations,
                 mapped.EndpointSelectionNotices,
                 mapped.EndpointTrustNotices,
-                pathDisclosures);
+                pathDisclosures)
+            {
+                ImageDigests = imageDigests,
+            };
         }
         catch (Exception ex)
         {
@@ -771,6 +792,29 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
                 await topology.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static Task<IReadOnlyList<ContainerImageDigest>> ResolveImageDigestsAsync(
+        DistributedApplication app, CancellationToken cancellationToken)
+        => new ImageDigestResolver(
+                new ComposeProcess(), AppContext.BaseDirectory, new Dictionary<string, string>())
+            .ResolveAsync(_ => Task.FromResult<IReadOnlyCollection<ImageDigestSource>>(ListContainers(app)),
+                cancellationToken);
+
+    private static List<ImageDigestSource> ListContainers(DistributedApplication app)
+    {
+        var containers = new List<ImageDigestSource>();
+        foreach (var resource in app.Services.GetRequiredService<DistributedApplicationModel>().Resources)
+        {
+            // A project service has no image.
+            if (resource.TryGetContainerImageName(out var reference))
+            {
+                containers.Add(new ImageDigestSource(
+                    ResourceCreationEvidence.ContainerIdOf(app, resource.Name) ?? string.Empty, reference));
+            }
+        }
+
+        return containers;
     }
 
     /// <summary>

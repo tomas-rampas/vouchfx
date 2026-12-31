@@ -615,13 +615,15 @@ public sealed record ScenarioCompletedEvent
 /// <remarks>
 /// <para>
 /// Wire shape is flat: <c>scenarioId</c>, <c>envSchemaVersion</c>,
-/// <c>secretReferences</c>, and <c>fixtures</c> are siblings of the envelope
-/// fields.  The two arrays are the envelope's payload (see
-/// <see cref="ReproducibilityEnvelope"/>).
+/// <c>secretReferences</c>, <c>fixtures</c>, <c>engineVersion</c>, <c>providers</c>
+/// and <c>images</c> are siblings of the envelope fields (see
+/// <see cref="ReproducibilityEnvelope"/>).  The last three are optional: a stream
+/// written by an engine that did not record them has no such keys.
 /// </para>
 /// <para>
 /// <strong>Secret-safe by construction (§17):</strong> the envelope is built from
-/// reference text and fixture content only — the secret resolver is never invoked
+/// reference text, fixture content, versions and image references only, and never
+/// from variable values — the secret resolver is never invoked
 /// — so no resolved secret value can appear in this event.  The terminal renderer
 /// does not yet have a case for this type and therefore silently ignores it via
 /// its <c>default:</c> branch (§14 forward-compatibility); the envelope is for the
@@ -694,6 +696,27 @@ public sealed record ReproducibilityEnvelopeEvent
     /// </summary>
     [JsonPropertyName("fixtures")]
     public required IReadOnlyList<FixtureDigest> Fixtures { get; init; }
+
+    /// <summary>
+    /// The version of the engine that ran the scenario.  Omitted from the wire when
+    /// <see langword="null"/>.
+    /// </summary>
+    [JsonPropertyName("engineVersion")]
+    public string? EngineVersion { get; init; }
+
+    /// <summary>
+    /// Every provider registered for the run, ordered by kind.  Omitted from the wire when
+    /// <see langword="null"/>.
+    /// </summary>
+    [JsonPropertyName("providers")]
+    public IReadOnlyList<ProviderVersionRecord>? Providers { get; init; }
+
+    /// <summary>
+    /// The container images of the topology, ordered by reference.  Omitted from the wire when
+    /// <see langword="null"/>.
+    /// </summary>
+    [JsonPropertyName("images")]
+    public IReadOnlyList<ContainerImageDigest>? Images { get; init; }
 }
 
 // ---------------------------------------------------------------------------

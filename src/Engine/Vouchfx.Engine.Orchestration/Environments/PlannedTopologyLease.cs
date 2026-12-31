@@ -1,3 +1,5 @@
+using Vouchfx.Engine.Abstractions.Reproducibility;
+
 namespace Vouchfx.Engine.Orchestration.Environments;
 
 /// <summary>Caller lifecycle: bounded/idempotent cleanup never erases a primary verdict.</summary>
@@ -19,6 +21,7 @@ internal sealed class PlannedTopologyLease : IKeptTopology
     }
 
     public EnvironmentStatePolicy StatePolicy { get; }
+    public IReadOnlyList<ContainerImageDigest> ImageDigests => _inner.ImageDigests;
     public IReadOnlyList<SecurityConfirmation> SecurityConfirmations => _inner.SecurityConfirmations;
     public IReadOnlyList<EndpointSelectionNotice> EndpointSelectionNotices => _inner.EndpointSelectionNotices;
     public IReadOnlyList<EndpointTrustNotice> EndpointTrustNotices => _inner.EndpointTrustNotices;

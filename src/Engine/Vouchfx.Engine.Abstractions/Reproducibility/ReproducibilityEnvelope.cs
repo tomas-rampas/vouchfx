@@ -3,11 +3,15 @@
 // The reproducibility envelope records, for a single scenario, the verbatim
 // evidence needed to reason about *what the run depended on* without ever
 // capturing a secret VALUE:
-//   • every distinct secret REFERENCE (the ${secret:src/path} token), hashed; and
-//   • the content hash of every applied seed fixture.
+//   • every distinct secret REFERENCE (the ${secret:src/path} token), hashed;
+//   • the content hash of every applied seed fixture; and
+//   • the engine version, the registered provider versions and the container images
+//     with their registry digests, when the producer supplies them.
+// Variable VALUES are never recorded: they can hold sensitive data.
 //
 // Secret-safety by construction (§17 — the headline guarantee of this task):
-//   • This type is built from REFERENCE TEXT and FIXTURE CONTENT only.  The
+//   • This type is built from REFERENCE TEXT, FIXTURE CONTENT, versions and image
+//     references/digests only.  The
 //     secret RESOLVER is NEVER invoked here — there is no code path through
 //     which a resolved secret value can enter the envelope.  Hashing the
 //     reference (not the value) means the same reference yields the same digest
@@ -123,9 +127,33 @@ public sealed record FixtureDigest(
     [property: JsonPropertyName("contentHash")] string? ContentHash);
 
 /// <summary>
+/// One registered step provider and its version (blueprint §14.7).
+/// </summary>
+/// <param name="Kind">The step kind, <c>&lt;family&gt;.&lt;provider&gt;</c>, e.g. <c>"http.rest"</c>.</param>
+/// <param name="Version">The version the provider declares in its metadata.</param>
+public sealed record ProviderVersionRecord(
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("version")] string Version);
+
+/// <summary>
+/// One container image of the topology and its digest (blueprint §14.7).
+/// </summary>
+/// <param name="Reference">The image reference the container was started from, e.g. <c>"postgres:16"</c>.</param>
+/// <param name="Digest">
+/// The digest, <c>sha256:</c> and 64 lower-case hexadecimal characters, or <see langword="null"/>
+/// when none was found. On the wire there is no null: the <c>digest</c> key is absent. An absent
+/// key does not say why; the container runtime may know no digest for the image, or the lookup
+/// may have failed.
+/// </param>
+public sealed record ContainerImageDigest(
+    [property: JsonPropertyName("reference")] string Reference,
+    [property: JsonPropertyName("digest")] string? Digest);
+
+/// <summary>
 /// The reproducibility envelope for a single scenario (§17, docs/02 §3.2.2):
-/// a hash of every distinct secret reference and the content hash of every
-/// applied fixture, with provably no resolved secret material.
+/// a hash of every distinct secret reference, the content hash of every applied
+/// fixture, and the engine, provider and image versions the run used, with no
+/// resolved secret material and no variable values.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -163,6 +191,28 @@ public sealed record ReproducibilityEnvelope(
     /// The current envelope schema version string.
     /// </summary>
     public const string CurrentSchemaVersion = "v1";
+
+    /// <summary>
+    /// The version of the engine that ran the scenario, or <see langword="null"/> when the
+    /// producer did not record it.
+    /// </summary>
+    [JsonPropertyName("engineVersion")]
+    public string? EngineVersion { get; init; }
+
+    /// <summary>
+    /// Every provider registered for the run, used by the scenario or not, ordered by kind; or
+    /// <see langword="null"/> when the producer did not record them.
+    /// </summary>
+    [JsonPropertyName("providers")]
+    public IReadOnlyList<ProviderVersionRecord>? Providers { get; init; }
+
+    /// <summary>
+    /// The container images of the topology, ordered by reference; or <see langword="null"/>
+    /// when the producer did not record them. The producer must redact any resolved secret value
+    /// from a reference before it sets this.
+    /// </summary>
+    [JsonPropertyName("images")]
+    public IReadOnlyList<ContainerImageDigest>? Images { get; init; }
 
     /// <summary>
     /// Computes the lower-case hexadecimal SHA-256 of the UTF-8 bytes of

@@ -58,12 +58,13 @@ public sealed class DiagnosticCompositionCensusTests
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.RunSuiteAsync | DisplaySanitiser.SanitiseForDisplay(seedRootSplit)
         """;
 
-    // Event observations/causes and declared-path substitutions retain their raw content
+    // Event observations/causes, envelope image references and declared-path substitutions retain their raw content
     // scrubs. They must not acquire terminal rewriting or new primitive calls unnoticed.
     private const string ReviewedRawContent = """
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.BuildStepObservation | ScrubDiagnostic(accessor,pathLedger,rawObservation)
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.EnvironmentErrorLine | sharedLedger?.Scrub(info.Detail)
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.EnvironmentErrorLine | sharedPathLedger?.Scrub(scrubbed)
+        src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.RunScenarioCoreAsync | sharedLedger?.Scrub(image.Reference)
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.RunScenarioOwningTopologyAsync | DiagnosticText.Scrub(rawEnvironmentFault,runSecretLedger,runPathLedger)
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.RunSuiteAsync | DiagnosticText.Scrub(rawEnvironmentFault,runSecretLedger,runPathLedger)
         src/Engine/Vouchfx.Engine.Runtime/ScenarioRunner.cs:ScenarioRunner.RunSuiteAsync | DiagnosticText.Scrub(rawTopologyFailure,runSecretLedger,runPathLedger)

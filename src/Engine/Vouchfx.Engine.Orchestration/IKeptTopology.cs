@@ -9,13 +9,16 @@
 // reset/reseed ordering, anything added later — was assertable at unit speed. Every one of the
 // three was found by a human running a container drill.
 //
-// WHY IT IS EXACTLY THESE SEVEN MEMBERS AND NOT THE WHOLE TYPE. `SuiteTopology.Application`
+// WHY IT IS THESE MEMBERS AND NOT THE WHOLE TYPE. `SuiteTopology.Application`
 // returns Aspire's DistributedApplication. An interface carrying it would drag Aspire into every
 // fake and reinstate the DCP dependency this seam exists to remove. Measured: the kept-topology
-// path and its callees touch SecurityConfirmations, EndpointSelectionNotices,
-// EndpointTrustNotices, DiscoveredServices, DependencyNames, DependencyTypes, ReseedAsync and
-// DisposeAsync — and nothing else. `Application` is the only member left out, and leaving it out
-// is what makes the seam viable.
+// path and its callees touch StatePolicy, ImageDigests, SecurityConfirmations,
+// EndpointSelectionNotices, EndpointTrustNotices, DiscoveredServices, DependencyNames,
+// DependencyTypes, ReseedAsync and DisposeAsync — and nothing else. `Application` is the only
+// member left out, and leaving it out is what makes the seam viable.
+//
+// StatePolicy and ImageDigests have defaults, so a double need not implement them. A WRAPPER must
+// forward them: forgetting one compiles and silently reports the default.
 //
 // WHAT A FAKE PROVES, AND WHAT IT DOES NOT. SuiteTopology.SecurityConfirmations documents an
 // invariant a fake cannot carry: reaching that property at all means every declared security block
@@ -28,6 +31,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Vouchfx.Engine.Abstractions.Reproducibility;
 
 namespace Vouchfx.Engine.Orchestration;
 
@@ -52,6 +56,13 @@ public interface IKeptTopology : IAsyncDisposable
 {
     /// <summary>Ownership and state permissions; dependency names remain available regardless.</summary>
     Environments.EnvironmentStatePolicy StatePolicy => Environments.EnvironmentStatePolicy.Inline;
+
+    /// <summary>
+    /// Gets the container images this topology runs, with the registry digest of each where the
+    /// container runtime knows one. Looked up once, when the topology started; empty when the
+    /// topology has no containers or does not report them.
+    /// </summary>
+    IReadOnlyList<ContainerImageDigest> ImageDigests => Array.Empty<ContainerImageDigest>();
 
     /// <summary>
     /// Gets the declared-versus-observed security confirmations REQ-005's probe produced when this

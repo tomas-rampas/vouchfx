@@ -249,6 +249,54 @@ public sealed class ReproducibilityEnvelopeTests
     }
 
     // -------------------------------------------------------------------------
+    // 6b. Engine version, providers and images: optional on the wire.
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void Event_WithVersionsAndImages_RoundTrips()
+    {
+        var digest = "sha256:" + new string('a', 64);
+        var line = EventStreamJson.ToLine(new ReproducibilityEnvelopeEvent
+        {
+            RunId = "run-1",
+            ScenarioId = "scenario-1",
+            EnvSchemaVersion = "v1",
+            SecretReferences = Array.Empty<SecretReferenceDigest>(),
+            Fixtures = Array.Empty<FixtureDigest>(),
+            EngineVersion = "1.2.3",
+            Providers = new[] { new ProviderVersionRecord("http.rest", "1.0.0") },
+            Images = new[] { new ContainerImageDigest("postgres:16", digest), new ContainerImageDigest("app:dev", null) },
+        });
+
+        Assert.EndsWith(
+            "\"engineVersion\":\"1.2.3\",\"providers\":[{\"kind\":\"http.rest\",\"version\":\"1.0.0\"}],"
+            + "\"images\":[{\"reference\":\"postgres:16\",\"digest\":\"" + digest + "\"},{\"reference\":\"app:dev\"}]}",
+            line,
+            StringComparison.Ordinal);
+
+        var back = EventStreamJson.FromLine<ReproducibilityEnvelopeEvent>(line);
+        Assert.Equal("1.2.3", back.EngineVersion);
+        Assert.Equal(new[] { new ProviderVersionRecord("http.rest", "1.0.0") }, back.Providers);
+        Assert.Equal(
+            new[] { new ContainerImageDigest("postgres:16", digest), new ContainerImageDigest("app:dev", null) },
+            back.Images);
+    }
+
+    [Fact]
+    public void Event_FromAnEngineWithoutVersionsAndImages_StillParses()
+    {
+        const string line =
+            """{"v":1,"schemaVersion":"v1","type":"reproducibility-envelope","ts":"2026-01-01T00:00:00Z","runId":"r","scenarioId":"s","envSchemaVersion":"v1","secretReferences":[],"fixtures":[]}""";
+
+        var evt = EventStreamJson.FromLine<ReproducibilityEnvelopeEvent>(line);
+
+        Assert.Equal("s", evt.ScenarioId);
+        Assert.Null(evt.EngineVersion);
+        Assert.Null(evt.Providers);
+        Assert.Null(evt.Images);
+    }
+
+    // -------------------------------------------------------------------------
     // 7. HashReference rejects null.
     // -------------------------------------------------------------------------
 

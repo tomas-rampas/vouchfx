@@ -488,8 +488,9 @@ public sealed class HtmlRenderer
     }
 
     /// <summary>
-    /// Reads a <c>reproducibility-envelope</c> line's <c>secretReferences</c> and
-    /// <c>fixtures</c> arrays into <paramref name="row"/>.  Non-object entries are
+    /// Reads a <c>reproducibility-envelope</c> line's <c>secretReferences</c>,
+    /// <c>fixtures</c>, <c>providers</c> and <c>images</c> arrays and its
+    /// <c>engineVersion</c> into <paramref name="row"/>.  Non-object entries are
     /// skipped; each entry is appended as soon as it has been read, so a read that throws
     /// leaves the entries before it in place and the line is counted by
     /// <see cref="BuildModel"/>'s per-line catch.
@@ -541,6 +542,44 @@ public sealed class HtmlRenderer
             // out-of-process consumers). It is simply cheap to reverse later.
             var contentHash = GetStrFromObject(fixture, "contentHash") ?? "(no hash recorded)";
             row.Fixtures.Add(new FixtureRow(reference, contentHash));
+        }
+
+        // Optional fields: an older engine wrote none of them. A null list means the line has no
+        // such array, and the panel then omits the heading.
+        row.EngineVersion = GetStr(envelope, "engineVersion");
+
+        if (HasArray(envelope, "providers"))
+        {
+            row.Providers = new List<ProviderRow>();
+            foreach (var provider in ReadArray(envelope, "providers"))
+            {
+                if (provider.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var kind = GetStrFromObject(provider, "kind") ?? "(unknown)";
+                var version = GetStrFromObject(provider, "version") ?? "(unknown)";
+                row.Providers.Add(new ProviderRow(kind, version));
+            }
+        }
+
+        if (HasArray(envelope, "images"))
+        {
+            row.Images = new List<ImageRow>();
+            foreach (var image in ReadArray(envelope, "images"))
+            {
+                if (image.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                // Cause-neutral, like the fixture token above: the stream does not say why an
+                // image has no digest.
+                var reference = GetStrFromObject(image, "reference") ?? "(unknown)";
+                var digest = GetStrFromObject(image, "digest") ?? "(no digest recorded)";
+                row.Images.Add(new ImageRow(reference, digest));
+            }
         }
     }
 
@@ -981,10 +1020,11 @@ public sealed class HtmlRenderer
     }
 
     /// <summary>
-    /// Writes the reproducibility-envelope panel — the secret REFERENCE digests and
-    /// the seed-fixture digests (§17, docs/02 §3.2.2).  This is the panel the terminal
-    /// renderer does not draw.  Every value here is a non-sensitive reference, source
-    /// id, or content hash by construction (the secret resolver is never invoked to
+    /// Writes the reproducibility-envelope panel — the engine version, the provider
+    /// versions, the container images, the secret REFERENCE digests and the
+    /// seed-fixture digests (§17, docs/02 §3.2.2).  This is the panel the terminal
+    /// renderer does not draw.  Every value here is a version, a non-sensitive reference,
+    /// source id, or content hash by construction (the secret resolver is never invoked to
     /// build the envelope); each is still HTML-escaped on the way out.
     /// </summary>
     private static void WriteReproducibilityEnvelopes(TextWriter output, ReportModel model)
@@ -1004,6 +1044,44 @@ public sealed class HtmlRenderer
                 "<h3>Scenario: {0} <span class=\"mono\">(schema {1})</span></h3>",
                 HtmlEscape(envelope.ScenarioId),
                 HtmlEscape(envelope.EnvSchemaVersion ?? "(unknown)")));
+
+            if (envelope.EngineVersion is not null)
+            {
+                output.WriteLine(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "<h4>Engine version</h4><p class=\"mono\">{0}</p>",
+                    HtmlEscape(envelope.EngineVersion)));
+            }
+
+            if (envelope.Providers is not null)
+            {
+                output.WriteLine("<h4>Providers</h4><ul>");
+                foreach (var provider in envelope.Providers)
+                {
+                    output.WriteLine(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "<li><span class=\"mono\">{0}</span> version <span class=\"mono\">{1}</span></li>",
+                        HtmlEscape(provider.Kind),
+                        HtmlEscape(provider.Version)));
+                }
+
+                output.WriteLine("</ul>");
+            }
+
+            if (envelope.Images is not null)
+            {
+                output.WriteLine("<h4>Container images</h4><ul>");
+                foreach (var image in envelope.Images)
+                {
+                    output.WriteLine(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "<li><span class=\"mono\">{0}</span> digest <span class=\"mono\">{1}</span></li>",
+                        HtmlEscape(image.Reference),
+                        HtmlEscape(image.Digest)));
+                }
+
+                output.WriteLine("</ul>");
+            }
 
             output.WriteLine("<h4>Secret references</h4><ul>");
             foreach (var reference in envelope.SecretReferences)
@@ -1320,6 +1398,11 @@ public sealed class HtmlRenderer
         return 0;
     }
 
+    private static bool HasArray(EventEnvelope envelope, string key)
+        => envelope.Extra is not null
+            && envelope.Extra.TryGetValue(key, out var element)
+            && element.ValueKind == JsonValueKind.Array;
+
     private static JsonElement[] ReadArray(EventEnvelope envelope, string key)
     {
         if (envelope.Extra is not null
@@ -1557,9 +1640,21 @@ public sealed class HtmlRenderer
         public List<SecretReferenceRow> SecretReferences { get; } = new();
 
         public List<FixtureRow> Fixtures { get; } = new();
+
+        public string? EngineVersion { get; set; }
+
+        /// <summary><see langword="null"/> when the line has no <c>providers</c> array.</summary>
+        public List<ProviderRow>? Providers { get; set; }
+
+        /// <summary><see langword="null"/> when the line has no <c>images</c> array.</summary>
+        public List<ImageRow>? Images { get; set; }
     }
 
     private sealed record SecretReferenceRow(string Source, string ReferenceHash);
 
     private sealed record FixtureRow(string Reference, string ContentHash);
+
+    private sealed record ProviderRow(string Kind, string Version);
+
+    private sealed record ImageRow(string Reference, string Digest);
 }

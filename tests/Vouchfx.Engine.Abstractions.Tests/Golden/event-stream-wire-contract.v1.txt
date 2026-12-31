@@ -74,8 +74,11 @@ record ScenarioCompletedEvent
 
 record ReproducibilityEnvelopeEvent
   property System.Collections.Generic.IReadOnlyDictionary<System.String,System.String> CorrelationIds [wire=correlationIds] [init]
+  property System.String EngineVersion [wire=engineVersion] [init]
   property System.String EnvSchemaVersion [wire=envSchemaVersion] [required] [init]
   property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest> Fixtures [wire=fixtures] [required] [init]
+  property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.ContainerImageDigest> Images [wire=images] [init]
+  property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.ProviderVersionRecord> Providers [wire=providers] [init]
   property System.String RunId [wire=runId] [required] [init]
   property System.String ScenarioId [wire=scenarioId] [required] [init]
   property System.String SchemaVersion [wire=schemaVersion] [init]
@@ -135,4 +138,12 @@ record SecretReferenceDigest
 
 record FixtureDigest
   property System.String ContentHash [wire=contentHash] [init]
+  property System.String Reference [wire=reference] [init]
+
+record ProviderVersionRecord
+  property System.String Kind [wire=kind] [init]
+  property System.String Version [wire=version] [init]
+
+record ContainerImageDigest
+  property System.String Digest [wire=digest] [init]
   property System.String Reference [wire=reference] [init]
