@@ -765,7 +765,7 @@ The `--events` JSON Lines stream passes through the same scrubbing as the termin
    - **Tier 2: Redaction in output** — Terminal output, HTML report, JUnit XML, and `--events` JSON Lines all redact secret values and substitute declared paths (values appear as `***REDACTED***`; resolved paths appear as the author's original declared text).
    - **Tier 3: Author discipline** — Beyond the engine's automated redaction, authors must still avoid embedding secrets in exception messages because the scrub cannot catch deliberately transformed values (base64, HMAC, substrings).
 
-**Best practice:** Treat exception messages as user-visible; never embed secrets in them. The reproducibility envelope records the **reference hash**, not the value — use that for reproducibility without embedding secrets.
+**Best practice:** Treat exception messages as user-visible; never embed secrets in them. Don't rely on the reproducibility envelope to show which secret a script used: it records no hash for a reference that appears only in `script.csharp` code (see blueprint [§14.7](01_Technical_Architecture_and_Engineering_Blueprint.md#147-the-reproducibility-envelope)).
 
 ---
 
