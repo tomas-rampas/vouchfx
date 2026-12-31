@@ -301,12 +301,7 @@ public sealed class WatchIterationPlan
         var now = DateTimeOffset.UtcNow;
         return new[]
         {
-            EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }),
+            StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity: null),
             StepEventBuilder.ScenarioCompletedLine(
                 runId,
                 now,

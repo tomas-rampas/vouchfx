@@ -729,6 +729,10 @@ public static class ScenarioRunner
     /// Base directory for relative <c>environment.seed</c> SQL file paths (S05-A-01).
     /// </param>
     /// <param name="cancellationToken">Propagated to all async operations.</param>
+    /// <param name="fileIdentity">
+    /// The suite file this scenario came from, recorded on its <c>scenario-started</c> line, or
+    /// <see langword="null"/> when the caller has none.
+    /// </param>
     /// <returns>
     /// A tuple of the aggregate <see cref="Verdict"/> and the complete event buffer
     /// for the chosen path; the buffer is non-empty and always contains a
@@ -744,7 +748,8 @@ public static class ScenarioRunner
         string? seedBaseDirectory,
         LiveEventPump? livePump,
         CancellationToken cancellationToken,
-        EnvironmentDriverRegistry? environmentDrivers = null)
+        EnvironmentDriverRegistry? environmentDrivers = null,
+        ScenarioFileIdentity? fileIdentity = null)
     {
         ArgumentNullException.ThrowIfNull(declaredTargets);
 
@@ -794,12 +799,7 @@ public static class ScenarioRunner
             // whose serialisation gap (measured at 10 to 23 ms: a parallel refusal rendered
             // `time="0.010"`) should show up as a non-zero duration.
             var now = DateTimeOffset.UtcNow;
-            buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }));
+            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity));
 
             // #372 stamped at THIS seam too. The terminal keeps one line per error below; the
             // record carries them joined, in the same shape WatchIterationPlan's schema door
@@ -877,12 +877,7 @@ public static class ScenarioRunner
             // unparseable document executed nothing, so its archive pair must record ONE
             // instant rather than two straddling UtcNow reads (issue #566).
             var now = DateTimeOffset.UtcNow;
-            buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }));
+            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity));
 
             var parseFault = $"Parse / AST error: {ex.Message}";
 
@@ -1009,12 +1004,7 @@ public static class ScenarioRunner
         if (authoringFault is not null)
         {
             var nowAuthoring = DateTimeOffset.UtcNow;
-            buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = nowAuthoring,
-                ScenarioId = scenarioName,
-            }));
+            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, nowAuthoring, scenarioName, fileIdentity));
             buffer.Add(StepEventBuilder.ScenarioCompletedLine(
                 runId,
                 nowAuthoring,
@@ -1130,12 +1120,7 @@ public static class ScenarioRunner
             // may throw ArgumentException after starting work, so its type alone proves neither
             // authoring provenance nor the no-acquisition security invariant.
             var now = DateTimeOffset.UtcNow;
-            buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }));
+            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity));
             // Scrubbed AT CONSTRUCTION, not only at the stamp: this catch sits INSIDE the try
             // that builds the probe's security accessor and calls StartAsync, so a
             // `clientKeyPassword` may already have resolved into `runSecretLedger` by the time an
@@ -1175,12 +1160,7 @@ public static class ScenarioRunner
         catch (OrchestrationException oex)
         {
             var now = DateTimeOffset.UtcNow;
-            buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }));
+            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity));
             // Scrubbed (REQ-010): this is the PROBE's own failure path — a `clientKeyPassword`
             // that resolved and then failed the load arrives here with the resolved value folded
             // into oex.Info.Detail (SecuredEndpointProbe folds SecurityMaterialException.Message
@@ -1330,7 +1310,8 @@ public static class ScenarioRunner
                 cancellationToken,
                 livePump: livePump,
                 sharedLedger: runSecretLedger,
-                sharedPathLedger: runPathLedger).ConfigureAwait(false);
+                sharedPathLedger: runPathLedger,
+                fileIdentity: fileIdentity).ConfigureAwait(false);
 
             // The topology came up and every declared block was confirmed — reaching here at all
             // means that (a failure aborts StartAsync). What was confirmed is carried rather than
@@ -1497,6 +1478,12 @@ public static class ScenarioRunner
     /// <param name="cancellationToken">
     /// Propagated to all async operations.
     /// </param>
+    /// <param name="fileIdentities">
+    /// The suite file each scenario came from, in the same order as <paramref name="scenarios"/>,
+    /// recorded as <c>file</c> and <c>contentHash</c> on its <c>scenario-started</c> line.
+    /// <see langword="null"/> (the default), or a <see langword="null"/> element, omits both fields.
+    /// When supplied, must have the same length as <paramref name="scenarios"/>.
+    /// </param>
     /// <returns>
     /// A <see cref="SuiteResult"/> containing the per-scenario verdicts and the
     /// suite-level aggregate verdict.
@@ -1539,7 +1526,8 @@ public static class ScenarioRunner
         bool decorate = false,
         IReadOnlyList<UnbuiltDocument>? unbuiltDocuments = null,
         CancellationToken cancellationToken = default,
-        EnvironmentDriverRegistry? environmentDrivers = null)
+        EnvironmentDriverRegistry? environmentDrivers = null,
+        IReadOnlyList<ScenarioFileIdentity?>? fileIdentities = null)
     {
         ArgumentNullException.ThrowIfNull(scenarios);
         ArgumentNullException.ThrowIfNull(scenarioNames);
@@ -1551,6 +1539,8 @@ public static class ScenarioRunner
         // acquires a fresh lease and disposes it before the next slot (concurrency one).
         if (scenarioBaseDirectories is not null && scenarioBaseDirectories.Count != scenarios.Count)
             throw new ArgumentException("scenarioBaseDirectories must have the same length as scenarios.", nameof(scenarioBaseDirectories));
+        if (fileIdentities is not null && fileIdentities.Count != scenarios.Count)
+            throw new ArgumentException("fileIdentities must have the same length as scenarios.", nameof(fileIdentities));
         if (scenarios.Count != 0 && (scenarioNames.Count != scenarios.Count || yamlTexts.Count != scenarios.Count))
             throw new ArgumentException("scenarios, scenarioNames and yamlTexts must have the same length.", nameof(scenarios));
         var registry = HostProviderRegistry.Build(providerAssemblies);
@@ -1578,7 +1568,7 @@ public static class ScenarioRunner
             var refusedAssurance = SecurityAssurance.None
                 .Declaring(scenarios.SelectMany(ast => SecurityDeclarations.Enumerate(ast, seedBaseDirectory)).ToList())
                 .Refusing(SecurityAbortKind.AuthoringFault);
-            return await CompleteWithoutTopologyAsync(refused,
+            return await CompleteWithoutTopologyAsync(refused, fileIdentities,
                 SecurityAssurance.Worse(refusedAssurance,
                     AssureUnbuiltDocumentsAlone(unbuiltDocuments, providerAssemblies)),
                 output, decorate, BuildDiffLookup(registry, output),
@@ -1593,7 +1583,8 @@ public static class ScenarioRunner
                 seedBaseDirectory: seedBaseDirectory, seedBaseDirectories: scenarioBaseDirectories,
                 htmlReportPath: htmlReportPath, junitReportPath: junitReportPath, eventsReportPath: eventsReportPath,
                 eventsStreamPath: eventsStreamPath, decorate: decorate, unbuiltDocuments: unbuiltDocuments,
-                cancellationToken: cancellationToken, environmentDrivers: environmentDrivers).ConfigureAwait(false);
+                cancellationToken: cancellationToken, environmentDrivers: environmentDrivers,
+                fileIdentities: fileIdentities).ConfigureAwait(false);
         }
 
         // THIS ARM RETURNS BEFORE THE ASSURANCE WALK BELOW, SO IT ANSWERS THE SAME QUESTION HERE
@@ -2023,6 +2014,7 @@ public static class ScenarioRunner
                 return await CompleteWithoutTopologyAsync(
                         StampWhereUnjudged(
                             compilations, Verdict.Inconclusive, divergentEnvironment),
+                        fileIdentities,
                         WithUnbuiltDocuments(assurance.Refusing(SecurityAbortKind.AuthoringFault)),
                         output,
                         decorate,
@@ -2136,6 +2128,7 @@ public static class ScenarioRunner
         {
             return await CompleteWithoutTopologyAsync(
                     compilations,
+                    fileIdentities,
                     WithUnbuiltDocuments(assurance),
                     output,
                     decorate,
@@ -2224,6 +2217,7 @@ public static class ScenarioRunner
 
             return await CompleteWithoutTopologyAsync(
                     StampWhereUnjudged(compilations, Verdict.Inconclusive, seedRootSplit),
+                    fileIdentities,
                     WithUnbuiltDocuments(assurance.Refusing(SecurityAbortKind.AuthoringFault)),
                     output,
                     decorate,
@@ -2312,6 +2306,7 @@ public static class ScenarioRunner
 
             return await CompleteWithoutTopologyAsync(
                     StampWhereUnjudged(compilations, Verdict.Inconclusive, divergence),
+                    fileIdentities,
                     WithUnbuiltDocuments(assurance.Refusing(SecurityAbortKind.AuthoringFault)),
                     output,
                     decorate,
@@ -2428,6 +2423,7 @@ public static class ScenarioRunner
             // unsecured scenarios to see it.
             return await CompleteWithoutTopologyAsync(
                     StampWhereUnjudged(compilations, Verdict.Inconclusive, protocolConflict),
+                    fileIdentities,
                     WithUnbuiltDocuments(assurance.Refusing(SecurityAbortKind.AuthoringFault)),
                     output,
                     decorate,
@@ -2540,6 +2536,7 @@ public static class ScenarioRunner
             // Complete the existing event/report path even though no scenario executed.
             return await CompleteWithoutTopologyAsync(
                     StampWhereUnjudged(compilations, Verdict.Inconclusive, environmentFault),
+                    fileIdentities,
                     WithUnbuiltDocuments(topologyAuthoringRefusal
                         ? assurance.Refusing(SecurityAbortKind.AuthoringFault) : assurance),
                     output,
@@ -2629,6 +2626,7 @@ public static class ScenarioRunner
             // See the acquisition-classification paragraph above for the full distinction.
             return await CompleteWithoutTopologyAsync(
                     StampWhereUnjudged(compilations, Verdict.EnvironmentError, topologyFailure),
+                    fileIdentities,
                     WithUnbuiltDocuments(assurance.WithAcquisitionFailure(oex)),
                     output,
                     decorate,
@@ -2779,12 +2777,7 @@ public static class ScenarioRunner
                         scenarioAssurances[i] = scenarioAssurances[i].Refusing(
                             schemaRefusalKinds[i] ?? assurance.Refusal ?? SecurityAbortKind.AuthoringFault);
                         var now = DateTimeOffset.UtcNow;
-                        buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-                        {
-                            RunId = runId,
-                            Timestamp = now,
-                            ScenarioId = name,
-                        }));
+                        buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, name, fileIdentities?[i]));
                         // #372 AT THE MIXED-SUITE SEAM — the gap #372 left, and the one an author
                         // is most likely to hit: `vouchfx run tests/` with ONE broken file beside
                         // runnable siblings does not reach CompleteWithoutTopologyAsync (the
@@ -2827,12 +2820,7 @@ public static class ScenarioRunner
                     catch (OrchestrationException oex)
                     {
                         var now = DateTimeOffset.UtcNow;
-                        buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-                        {
-                            RunId = runId,
-                            Timestamp = now,
-                            ScenarioId = name,
-                        }));
+                        buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, name, fileIdentities?[i]));
                         // Scrubbed through the suite ledger (REQ-010): the isolation reset's
                         // Detail folds the store client's own exception message, and by this
                         // point the probe and every earlier scenario have already recorded
@@ -2896,7 +2884,8 @@ public static class ScenarioRunner
                         scriptBaseDirectory: scenarioBaseDirectory,
                         livePump: livePump,
                         sharedLedger: runSecretLedger,
-                        sharedPathLedger: runPathLedger).ConfigureAwait(false);
+                        sharedPathLedger: runPathLedger,
+                        fileIdentity: fileIdentities?[i]).ConfigureAwait(false);
 
                     authoringRefusalObserved |= execution.AuthoringRefusalObserved;
                     scenarioAssurances[i] = scenarioAssurances[i].Confirming(
@@ -3246,6 +3235,10 @@ public static class ScenarioRunner
     /// sprung it.
     /// </para>
     /// </remarks>
+    /// <param name="fileIdentities">
+    /// <see cref="RunSuiteAsync"/>'s list of the same name. <paramref name="compilations"/> holds
+    /// one entry per scenario in declaration order, so the two share an index.
+    /// </param>
     /// <param name="runSecretLedger">
     /// The suite's resolved-secret ledger, or <see langword="null"/> when the caller holds none.
     /// The four guards that run ABOVE the topology-build seam pass <see langword="null"/> and that
@@ -3308,6 +3301,7 @@ public static class ScenarioRunner
             Verdict? EarlyVerdict,
             string? EarlyMessage,
             string? ScenarioBaseDirectory)> compilations,
+        IReadOnlyList<ScenarioFileIdentity?>? fileIdentities,
         SecurityAssurance assurance,
         TextWriter output,
         bool decorate,
@@ -3330,18 +3324,14 @@ public static class ScenarioRunner
             ? new LiveEventPump(eventsStreamPath, output)
             : null;
 
-        foreach (var (name, _, _, earlyVerdict, earlyMessage, _) in compilations)
+        for (var i = 0; i < compilations.Count; i++)
         {
+            var (name, _, _, earlyVerdict, earlyMessage, _) = compilations[i];
             var runId = Guid.NewGuid().ToString("n");
             var now = DateTimeOffset.UtcNow;
             var buffer = new List<string>
             {
-                EventStreamJson.ToLine(new ScenarioStartedEvent
-                {
-                    RunId = runId,
-                    Timestamp = now,
-                    ScenarioId = name,
-                }),
+                StepEventBuilder.ScenarioStartedLine(runId, now, name, fileIdentities?[i]),
                 // #372: the cause reaches the WRITTEN artefacts, not only the terminal.
                 //
                 // Carried whether or not the terminal print below is suppressed. Suppression
@@ -4272,12 +4262,7 @@ public static class ScenarioRunner
             catch (OrchestrationException oex)
             {
                 var nowR = DateTimeOffset.UtcNow;
-                buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-                {
-                    RunId = runId,
-                    Timestamp = nowR,
-                    ScenarioId = scenarioName,
-                }));
+                buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, nowR, scenarioName, fileIdentity: null));
                 // Scrubbed through the SESSION ledger the caller supplies (EDGE-007). This line is
                 // the reason that parameter exists: this is the `--watch` kept-topology entry
                 // point, so nothing THIS method owns has resolved anything by here — the probe
@@ -4480,11 +4465,12 @@ public static class ScenarioRunner
         string? scriptBaseDirectory = null,
         LiveEventPump? livePump = null,
         ResolvedSecretLedger? sharedLedger = null,
-        SecurityPathDisclosureLedger? sharedPathLedger = null)
+        SecurityPathDisclosureLedger? sharedPathLedger = null,
+        ScenarioFileIdentity? fileIdentity = null)
         => (await RunScenarioExecutionAgainstTopologyAsync(ast, scenarioName, runId, suite,
             assembled, compileReferencePaths, hostResourcePlan, buffer, isolation, output,
             seedBaseDirectory, cancellationToken, scriptBaseDirectory, livePump, sharedLedger,
-            sharedPathLedger).ConfigureAwait(false)).Verdict;
+            sharedPathLedger, fileIdentity).ConfigureAwait(false)).Verdict;
 
     internal sealed record ScenarioExecutionOutcome(Verdict Verdict, bool AuthoringRefusalObserved = false)
     {
@@ -4508,7 +4494,8 @@ public static class ScenarioRunner
         string? scriptBaseDirectory = null,
         LiveEventPump? livePump = null,
         ResolvedSecretLedger? sharedLedger = null,
-        SecurityPathDisclosureLedger? sharedPathLedger = null)
+        SecurityPathDisclosureLedger? sharedPathLedger = null,
+        ScenarioFileIdentity? fileIdentity = null)
     {
         // isolation.BeginScenarioAsync is called by the suite loop (or is a no-op for RunAsync).
         _ = isolation;
@@ -4698,12 +4685,7 @@ public static class ScenarioRunner
                     var info = new OrchestrationErrorInfo(
                         OrchestrationErrorKind.SecurityConfirmation,
                         startingListener ?? ast.Listeners.Keys.First(), null, null, detail);
-                    buffer.Add(EventStreamJson.ToLine(new ScenarioStartedEvent
-                    {
-                        RunId = runId,
-                        Timestamp = now,
-                        ScenarioId = scenarioName,
-                    }));
+                    buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity));
                     buffer.Add(EnvironmentErrorLine(sharedLedger, sharedPathLedger, info, runId, now));
                     buffer.Add(StepEventBuilder.ScenarioCompletedLine(
                         runId, now, scenarioName, Verdict.EnvironmentError,
@@ -4733,6 +4715,7 @@ public static class ScenarioRunner
                 buffer,
                 output,
                 seedBaseDirectory,
+                fileIdentity,
                 cancellationToken,
                 scriptBaseDirectory: scriptBaseDirectory,
                 livePump: livePump,
@@ -4843,6 +4826,7 @@ public static class ScenarioRunner
         List<string> buffer,
         TextWriter output,
         string? seedBaseDirectory,
+        ScenarioFileIdentity? fileIdentity,
         CancellationToken cancellationToken,
         string? scriptBaseDirectory = null,
         LiveEventPump? livePump = null,
@@ -4887,7 +4871,7 @@ public static class ScenarioRunner
         // since both this timestamp and `UtcNow` at completion are adjustable system
         // clock reads, not a monotonic clock.
         var scenarioStartedAt = DateTimeOffset.UtcNow;
-        livePump?.Post(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName));
+        livePump?.Post(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName, fileIdentity));
 
         // ── Stage the `variables` block constants (DSL §3) ────────────────────
         // Pre-loaded into the shared context under their bare names (no prefix) so
@@ -5084,7 +5068,7 @@ public static class ScenarioRunner
                 // that started and then failed here reports the time until the failure,
                 // not a near-zero delta from stamping both events at the same instant.
                 var nowSE = DateTimeOffset.UtcNow;
-                buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName));
+                buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName, fileIdentity));
 
                 // The record carries the SAME reference-only text the terminal gets (#372),
                 // built once. It is reference-only by construction, so the ledger pass over it
@@ -5119,7 +5103,7 @@ public static class ScenarioRunner
                 // the archive started line uses the scenario's REAL start (scenarioStartedAt),
                 // not this catch's own later instant.
                 var nowCE = DateTimeOffset.UtcNow;
-                buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName));
+                buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName, fileIdentity));
 
                 // Built BEFORE the emit, not after it, so the record can carry it (#372). A CSX
                 // compilation failure is the scenario's cause and belongs in --junit/--html/
@@ -5174,7 +5158,7 @@ public static class ScenarioRunner
             // lines below (StepStartedLine / BuildAttemptEventLines / StepCompletedLine),
             // which is the reconstruction batch's own timestamp and unrelated to this fix.
             var now9 = DateTimeOffset.UtcNow;
-            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName));
+            buffer.Add(StepEventBuilder.ScenarioStartedLine(runId, scenarioStartedAt, scenarioName, fileIdentity));
 
             var aggregate = Verdict.Pass;
             var counts = new int[4];

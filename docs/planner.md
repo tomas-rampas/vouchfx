@@ -77,7 +77,9 @@ Steps are attributed to scenarios by **exact `runId` equality** — never by pos
 
 A suite counts as **exercised** when a `scenario-started` event's `scenarioId` matches a declared suite. The `scenarioId` is derived as `metadata.name ?? filename stem`.
 
-**Ambiguity caveat:** The engine does not yet populate the `file` field on scenario-started events (planned for a follow-up). History matching is by `scenarioId` only. If two of your suites share the same `metadata.name`, the Planner reports them as ambiguous and marks findings involving them. Name them uniquely or rename one of the files.
+**Ambiguity caveat:** History matching is by `scenarioId`. If two of your suites share the same `metadata.name`, the Planner reports them as ambiguous and marks findings involving them. Give each suite a unique `metadata.name`. Renaming a file helps only when that suite has no `metadata.name`, because its `scenarioId` then comes from the file name.
+
+**Renamed and deleted files:** The engine also records the suite `file` on each `scenario-started` event, relative to the path given to `vouchfx run` (for a single-file run, the file name). The Planner uses `file` only when no declared suite has the run's `scenarioId`: if the recorded file no longer exists under the analysed path, the run is reported as `suite-identity-ambiguous`, because the suite was probably renamed or deleted. Give `vouchfx run` and `vouchfx plan` the same path. A file recorded under another root, for example by a single-file run of a suite in a subdirectory, can be reported as renamed although it still exists. Histories written by engines that did not record `file` have no such value, and their unmatched runs are only counted.
 
 ## Exit codes
 

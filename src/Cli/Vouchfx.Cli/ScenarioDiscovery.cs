@@ -18,9 +18,11 @@
 // (and its raw text with it, for the shapes that walk cannot see), and its `metadata`, so a
 // `--tag`/`--owner` filter no longer silently drops the file before that walk happens.
 
+using System.Text;
 using Vouchfx.Engine.Authoring;
 using Vouchfx.Engine.Authoring.Ast;
 using Vouchfx.Engine.Authoring.Model;
+using Vouchfx.Engine.Runtime;
 using Vouchfx.Sdk;
 
 namespace Vouchfx.Cli;
@@ -59,6 +61,12 @@ internal sealed record DiscoveredScenario(
     /// what it DECLARED and how it is LABELLED, never a claim that it is usable.
     /// </remarks>
     public bool Failed => Ast is null;
+
+    /// <summary>
+    /// The file's path relative to the discovery root and the hash of its bytes, for the
+    /// <c>scenario-started</c> event, or <see langword="null"/> when the file was not read.
+    /// </summary>
+    public ScenarioFileIdentity? FileIdentity { get; init; }
 
     /// <summary>
     /// The bound document of a file that <em>parsed</em> but whose AST could not be built —
@@ -233,7 +241,7 @@ internal static class ScenarioDiscovery
         var results = new List<DiscoveredScenario>(files.Count);
         foreach (var path in files)
         {
-            results.Add(ParseFile(path, registry));
+            results.Add(ParseFile(path, registry, fullRoot));
         }
 
         return results;
@@ -247,9 +255,17 @@ internal static class ScenarioDiscovery
     /// Exposed as <see langword="internal"/> so the no-docker tests can exercise the
     /// parse-failure-capture path against a single temp file.
     /// </remarks>
-    internal static DiscoveredScenario ParseFile(string absolutePath, StepKindRegistry registry)
+    /// <param name="absolutePath">The absolute path of the file.</param>
+    /// <param name="registry">The frozen provider registry used to build the AST.</param>
+    /// <param name="rootDirectory">
+    /// The directory <see cref="DiscoveredScenario.FileIdentity"/> is relative to, or
+    /// <see langword="null"/> (the default) for the file's own directory.
+    /// </param>
+    internal static DiscoveredScenario ParseFile(
+        string absolutePath, StepKindRegistry registry, string? rootDirectory = null)
     {
         string yamlText;
+        ScenarioFileIdentity fileIdentity;
         try
         {
             // Document-size cap (issue #266 — hostile-input hardening): reject an
@@ -268,7 +284,12 @@ internal static class ScenarioDiscovery
                         + "split the suite into smaller files.");
             }
 
-            yamlText = File.ReadAllText(absolutePath);
+            // One read gives both the text that runs and the bytes the recorded hash covers, so
+            // the two cannot describe different versions of the file.
+            var content = File.ReadAllBytes(absolutePath);
+            yamlText = Decode(content);
+            fileIdentity = ScenarioFileIdentity.Create(
+                rootDirectory ?? Path.GetDirectoryName(absolutePath)!, absolutePath, content);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -309,13 +330,19 @@ internal static class ScenarioDiscovery
             // to the runner and neither the canonical walk nor the schema door is asked about it.
             // See DiscoveredScenario.RecoveredDocument for why a raw-YAML scan is refused.
             return new DiscoveredScenario(absolutePath, yamlText, Ast: null,
-                ParseError: $"Parse / AST error: {ex.Message}");
+                ParseError: $"Parse / AST error: {ex.Message}")
+            {
+                FileIdentity = fileIdentity,
+            };
         }
 
         try
         {
             var ast = AstBuilder.Build(doc, registry);
-            return new DiscoveredScenario(absolutePath, yamlText, ast, ParseError: null);
+            return new DiscoveredScenario(absolutePath, yamlText, ast, ParseError: null)
+            {
+                FileIdentity = fileIdentity,
+            };
         }
         catch (Exception ex)
         {
@@ -326,7 +353,19 @@ internal static class ScenarioDiscovery
                 ParseError: $"Parse / AST error: {ex.Message}")
             {
                 RecoveredDocument = doc,
+                FileIdentity = fileIdentity,
             };
         }
+    }
+
+    /// <summary>
+    /// Decodes file content exactly as <see cref="File.ReadAllText(string)"/> does: UTF-8 unless a
+    /// byte order mark names another encoding, and without the mark itself.
+    /// </summary>
+    private static string Decode(byte[] content)
+    {
+        using var reader = new StreamReader(
+            new MemoryStream(content), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 }

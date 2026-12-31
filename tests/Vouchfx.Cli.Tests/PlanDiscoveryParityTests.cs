@@ -7,8 +7,8 @@
 // root, so the clone cannot silently drift from the original (a directory glob, a single-file
 // root, and a nested path).
 //
-// F-19: SuiteSetLoader's derived ScenarioId is the sole event-history correlation key
-// (REQ-008, given ScenarioStartedEvent.File is never emitted — flag F-1) and MUST equal
+// F-19: SuiteSetLoader's derived ScenarioId is the event-history correlation key (REQ-008;
+// ScenarioStartedEvent.File is read only when no declared suite has the id) and MUST equal
 // RunCommand.ScenarioName's derivation character-for-character. A divergence here would
 // silently make every suite read as never-run, with no other test failing — so this is a
 // table-driven parity gate across every case that could plausibly diverge: metadata.name
