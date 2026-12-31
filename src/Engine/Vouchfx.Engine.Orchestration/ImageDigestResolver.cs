@@ -23,6 +23,11 @@ internal sealed record ImageDigestSource(string ContainerId, string? DeclaredRef
 /// caller's own cancellation propagates.
 /// </para>
 /// <para>
+/// After a failure, an image with a declared reference stays listed without a digest. A container
+/// whose reference was to come from the failed inspection is left out, and a failed container
+/// listing gives an empty list.
+/// </para>
+/// <para>
 /// The commands select single fields. A container's whole inspection document holds its environment
 /// variables, and so its credentials.
 /// </para>
@@ -32,7 +37,7 @@ internal sealed partial class ImageDigestResolver
     // One JSON array per inspected object, one object per line, in argument order.
     private const string ContainerTemplate = "[{{json .Config.Image}},{{json .Image}}]";
     private const string ImageTemplate = "[{{json .Id}},{{json .RepoDigests}}]";
-    private static readonly TimeSpan s_defaultBudget = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan DefaultBudget = TimeSpan.FromSeconds(10);
 
     private readonly IComposeProcess _process;
     private readonly string _directory;
@@ -45,7 +50,7 @@ internal sealed partial class ImageDigestResolver
         _process = process;
         _directory = directory;
         _environment = environment;
-        _budget = budget ?? s_defaultBudget;
+        _budget = budget ?? DefaultBudget;
     }
 
     internal Task<IReadOnlyList<ContainerImageDigest>> ResolveAsync(
@@ -156,7 +161,7 @@ internal sealed partial class ImageDigestResolver
                 .Order(StringComparer.Ordinal)
                 .FirstOrDefault();
 
-    // Docker Hub's official images have three spellings: postgres, library/postgres and
+    // Docker Hub's official images have several spellings, such as postgres, library/postgres and
     // docker.io/library/postgres.
     private static string FamiliarName(string repository)
         => WithoutPrefix(WithoutPrefix(repository, "docker.io/"), "library/");

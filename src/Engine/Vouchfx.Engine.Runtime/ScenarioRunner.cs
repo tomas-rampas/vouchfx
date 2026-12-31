@@ -6298,12 +6298,13 @@ public static class ScenarioRunner
     /// </returns>
     /// <remarks>
     /// <para>
-    /// <strong>Secret-safe by construction (§17 — the headline guarantee):</strong>
-    /// the envelope is built from REFERENCE TEXT, FIXTURE CONTENT, versions and the
-    /// supplied image references only, and never from variable values.  The
-    /// secret resolver (<c>ISecretResolver</c>) is never invoked on this code path,
-    /// so there is no mechanism by which a resolved secret value can enter the
-    /// envelope.  Secret references are discovered via the same
+    /// <strong>Secret safety (§17 — the headline guarantee):</strong>
+    /// the envelope is built from secret REFERENCE TEXT, FIXTURE CONTENT HASHES, versions
+    /// and the supplied image references only, and never from variable values.  The
+    /// secret resolver (<c>ISecretResolver</c>) is never invoked here.  Reference text,
+    /// content hashes and versions cannot hold a resolved secret; an image reference can,
+    /// so the runner redacts resolved values from it before it calls this method.
+    /// Secret references are discovered via the same
     /// <see cref="CollectSubstitutableTexts"/> + <see cref="SecretReference.FindAll"/>
     /// scan used for provenance and pre-compile validation, and hashed from
     /// <see cref="SecretReference.Raw"/> (the verbatim token) so the digest is

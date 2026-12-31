@@ -21,6 +21,16 @@ namespace Vouchfx.Engine.Runtime.Tests;
 /// </summary>
 public sealed class ReproducibilityEnvelopeWiringTests
 {
+    private const string Yaml = """
+        environment:
+          source: { driver: envelope-wiring, config: unused.fixture }
+        steps:
+          - id: touch
+            type: script.csharp
+            code: |
+              Vars["touched"] = true;
+        """;
+
     private static readonly string[] s_scenarioNames = { "envelope-wiring" };
     private static readonly Assembly[] s_providers =
     {
@@ -36,14 +46,23 @@ public sealed class ReproducibilityEnvelopeWiringTests
 
         foreach (var envelope in await RunAsync(images))
         {
-            Assert.Equal(HostProviderRegistry.EngineVersion, envelope.EngineVersion);
-            Assert.Equal(
-                s_registry.All
-                    .Select(p => new ProviderVersionRecord($"{p.Kind.Family}.{p.Kind.Provider}", p.Metadata.Version))
-                    .OrderBy(p => p.Kind, StringComparer.Ordinal),
-                envelope.Providers);
-            Assert.Equal(images, envelope.Images);
+            AssertCarriesVersionsAndImages(images, envelope);
         }
+    }
+
+    /// <summary>The path a parallel run takes: each scenario starts and owns its topology.</summary>
+    [Fact]
+    public async Task RunScenarioOwningTopology_Envelope_CarriesEngineVersionProvidersAndTheLeasesImages()
+    {
+        var images = new[] { new ContainerImageDigest("postgres:16", s_digest) };
+
+        var result = await ScenarioRunner.RunScenarioOwningTopologyAsync(
+            s_registry, Yaml, "envelope-wiring", Array.Empty<SecurityDeclarationIdentity>(), "unused-host",
+            new StringWriter(), null, null, CancellationToken.None,
+            new EnvironmentDriverRegistry(new[] { new ImageDriver(images, null) }));
+
+        Assert.Equal(Verdict.Pass, result.Verdict);
+        AssertCarriesVersionsAndImages(images, SingleEnvelope(result.Buffer));
     }
 
     /// <summary>
@@ -73,31 +92,32 @@ public sealed class ReproducibilityEnvelopeWiringTests
         }
     }
 
+    private static void AssertCarriesVersionsAndImages(
+        IReadOnlyList<ContainerImageDigest> images, ReproducibilityEnvelopeEvent envelope)
+    {
+        Assert.Equal(HostProviderRegistry.EngineVersion, envelope.EngineVersion);
+        Assert.Equal(
+            s_registry.All
+                .Select(p => new ProviderVersionRecord($"{p.Kind.Family}.{p.Kind.Provider}", p.Metadata.Version))
+                .OrderBy(p => p.Kind, StringComparer.Ordinal),
+            envelope.Providers);
+        Assert.Equal(images, envelope.Images);
+    }
+
     private static async Task<ReproducibilityEnvelopeEvent[]> RunAsync(
         IReadOnlyList<ContainerImageDigest> images, string? secretReference = null)
     {
-        const string yaml = """
-            environment:
-              source: { driver: envelope-wiring, config: unused.fixture }
-            steps:
-              - id: touch
-                type: script.csharp
-                code: |
-                  Vars["touched"] = true;
-            """;
-
         var directory = Directory.CreateTempSubdirectory("vouchfx-envelope-wiring-").FullName;
         try
         {
             var events = Path.Combine(directory, "events.jsonl");
             var live = Path.Combine(directory, "live.jsonl");
-            var output = new StringWriter();
             var result = await ScenarioRunner.RunSuiteAsync(
-                new[] { AstBuilder.Build(YamlDocumentParser.Parse(yaml), s_registry) },
-                s_scenarioNames, new[] { yaml }, s_providers, "unused-host", output, seedBaseDirectory: directory,
+                new[] { AstBuilder.Build(YamlDocumentParser.Parse(Yaml), s_registry) },
+                s_scenarioNames, new[] { Yaml }, s_providers, "unused-host", new StringWriter(), seedBaseDirectory: directory,
                 eventsReportPath: events, eventsStreamPath: live,
                 environmentDrivers: new EnvironmentDriverRegistry(new[] { new ImageDriver(images, secretReference) }));
-            Assert.True(result.Verdict == Verdict.Pass, output.ToString());
+            Assert.Equal(Verdict.Pass, result.Verdict);
 
             return new[] { await ReadEnvelopeAsync(events), await ReadEnvelopeAsync(live) };
         }
@@ -108,8 +128,11 @@ public sealed class ReproducibilityEnvelopeWiringTests
     }
 
     private static async Task<ReproducibilityEnvelopeEvent> ReadEnvelopeAsync(string path) =>
+        SingleEnvelope(await File.ReadAllLinesAsync(path));
+
+    private static ReproducibilityEnvelopeEvent SingleEnvelope(IEnumerable<string> lines) =>
         EventStreamJson.FromLine<ReproducibilityEnvelopeEvent>(Assert.Single(
-            await File.ReadAllLinesAsync(path),
+            lines,
             line => EventStreamJson.FromLine(line).Type == EventTypes.ReproducibilityEnvelope));
 
     private sealed class ImageDriver : IEnvironmentDriver

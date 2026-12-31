@@ -1023,9 +1023,10 @@ public sealed class HtmlRenderer
     /// Writes the reproducibility-envelope panel — the engine version, the provider
     /// versions, the container images, the secret REFERENCE digests and the
     /// seed-fixture digests (§17, docs/02 §3.2.2).  This is the panel the terminal
-    /// renderer does not draw.  Every value here is a version, a non-sensitive reference,
-    /// source id, or content hash by construction (the secret resolver is never invoked to
-    /// build the envelope); each is still HTML-escaped on the way out.
+    /// renderer does not draw.  Secret reference text, content hashes and versions cannot
+    /// hold a resolved secret.  An image reference can, so the runner redacts resolved
+    /// values from it before it builds the envelope.  Every value is HTML-escaped on the
+    /// way out.
     /// </summary>
     private static void WriteReproducibilityEnvelopes(TextWriter output, ReportModel model)
     {

@@ -621,10 +621,11 @@ public sealed record ScenarioCompletedEvent
 /// written by an engine that did not record them has no such keys.
 /// </para>
 /// <para>
-/// <strong>Secret-safe by construction (§17):</strong> the envelope is built from
-/// reference text, fixture content, versions and image references only, and never
-/// from variable values — the secret resolver is never invoked
-/// — so no resolved secret value can appear in this event.  The terminal renderer
+/// <strong>Secret safety (§17):</strong> the envelope is built from secret reference
+/// text, fixture content hashes, versions and image references only, and never from
+/// variable values.  Reference text, content hashes and versions cannot hold a resolved
+/// secret.  An image reference can, so the runner redacts resolved values from it before
+/// it builds the envelope.  The terminal renderer
 /// does not yet have a case for this type and therefore silently ignores it via
 /// its <c>default:</c> branch (§14 forward-compatibility); the envelope is for the
 /// JSON Lines consumers (reproducibility diffing, the Healer).

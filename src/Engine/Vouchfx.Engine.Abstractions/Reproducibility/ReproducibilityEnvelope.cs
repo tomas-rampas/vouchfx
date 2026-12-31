@@ -9,14 +9,13 @@
 //     with their registry digests, when the producer supplies them.
 // Variable VALUES are never recorded: they can hold sensitive data.
 //
-// Secret-safety by construction (§17 — the headline guarantee of this task):
-//   • This type is built from REFERENCE TEXT, FIXTURE CONTENT, versions and image
-//     references/digests only.  The
-//     secret RESOLVER is NEVER invoked here — there is no code path through
-//     which a resolved secret value can enter the envelope.  Hashing the
-//     reference (not the value) means the same reference yields the same digest
-//     across runs (the reproducibility property) while the resolved material is
-//     never present, never serialised, never logged.
+// Secret safety (§17 — the headline guarantee of this task):
+//   • This type is built from secret REFERENCE TEXT, FIXTURE CONTENT HASHES, versions
+//     and image references/digests only, and the secret RESOLVER is NEVER invoked here.
+//     Reference text, content hashes and versions cannot hold a resolved secret.  An
+//     image reference can, so the runner redacts resolved values from it before it
+//     builds the envelope.  Hashing the reference (not the value) means the same
+//     reference yields the same digest across runs (the reproducibility property).
 //   • Pure BCL only — Vouchfx.Engine.Abstractions is a leaf library that
 //     references nothing beyond the in-box framework, so it can be referenced by
 //     every other engine project without forming a cycle.
@@ -164,12 +163,13 @@ public sealed record ContainerImageDigest(
 /// secret-safe (§17).
 /// </para>
 /// <para>
-/// <strong>No resolved secret value can ever enter this type.</strong>
-/// <see cref="Compute"/> and <see cref="HashReference"/> operate purely on the
-/// verbatim reference text; the secret resolver is never called. This property
-/// is proven by a unit test that sets the
-/// backing env var to a known value and asserts the value is absent from the
-/// serialised envelope.
+/// <strong>Secret safety.</strong> Secret reference text, fixture content hashes and
+/// versions cannot hold a resolved secret: <see cref="Compute"/> and
+/// <see cref="HashReference"/> operate purely on the verbatim reference text, and the
+/// secret resolver is never called. A unit test sets the backing env var to a known
+/// value and asserts the value is absent from the serialised envelope. An image
+/// reference can hold a resolved secret, so the runner redacts resolved values from it
+/// before it builds the envelope.
 /// </para>
 /// </remarks>
 /// <param name="SchemaVersion">

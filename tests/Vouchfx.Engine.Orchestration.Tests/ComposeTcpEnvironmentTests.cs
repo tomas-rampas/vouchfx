@@ -282,7 +282,9 @@ public sealed class ComposeTcpEnvironmentTests
         Assert.Equal(new ContainerImageDigest("broker:1.0", digest), Assert.Single(lease.ImageDigests));
         var inspections = process.Calls.Where(c => c.IsImageInspection).ToArray();
         Assert.Equal(2, inspections.Length);
-        Assert.All(inspections, c => Assert.Equal("unix:///var/run/docker.sock", c.DockerHost));
+        var expected = process.Calls.Single(c => c.Arguments.Contains("up")).DockerHost;
+        Assert.NotNull(expected);
+        Assert.All(inspections, c => Assert.Equal(expected, c.DockerHost));
 
         await lease.DisposeAsync();
         AssertClean(inputs, process);
@@ -295,16 +297,16 @@ public sealed class ComposeTcpEnvironmentTests
     [InlineData("stall-past-startup-deadline")]
     public async Task FailedImageInspection_StillReturnsTheReadyLease(string failure)
     {
-        using var inputs = new Inputs("tcp", startupSeconds: failure.StartsWith("stall", StringComparison.Ordinal) ? 1 : 30);
+        using var inputs = new Inputs("tcp", startupSeconds: failure.StartsWith("stall", StringComparison.Ordinal) ? 5 : 30);
         await using var listener = new ReadyTcpServer();
         var process = new FakeProcess(listener.Port)
         {
             OnImageInspection = async token =>
             {
                 if (failure == "missing-cli") throw ComposeProcess.Failure("Docker CLI could not start.");
-                // Outlasts the one-second start-up deadline: the environment is ready by then, so
+                // Outlasts the five-second start-up deadline: the environment is ready by then, so
                 // that deadline must not reach the lookup.
-                if (failure.StartsWith("stall", StringComparison.Ordinal)) await Task.Delay(TimeSpan.FromSeconds(1.5), token);
+                if (failure.StartsWith("stall", StringComparison.Ordinal)) await Task.Delay(TimeSpan.FromSeconds(6), token);
                 return new ComposeProcessResult(failure == "exit" ? 1 : 0, Canary);
             },
         };
@@ -314,6 +316,31 @@ public sealed class ComposeTcpEnvironmentTests
         Assert.Empty(lease.ImageDigests);
         Assert.True(process.HasOwnedResources);
         Assert.Contains(process.Calls, c => c.IsImageInspection);
+
+        await lease.DisposeAsync();
+        AssertClean(inputs, process);
+    }
+
+    [Theory]
+    [InlineData("exit")]
+    [InlineData("missing-cli")]
+    public async Task FailedContainerListing_StillReturnsTheReadyLease(string failure)
+    {
+        using var inputs = new Inputs("tcp");
+        await using var listener = new ReadyTcpServer();
+        var process = new FakeProcess(listener.Port)
+        {
+            OnContainerListing = () => failure == "missing-cli"
+                ? throw ComposeProcess.Failure("Docker CLI could not start.")
+                : new ComposeProcessResult(1, Canary),
+        };
+        var lease = await Start(inputs, process);
+
+        Assert.Equal($"127.0.0.1:{listener.Port}", lease.DiscoveredServices["broker"]);
+        Assert.Empty(lease.ImageDigests);
+        Assert.Contains(process.Calls, c => c.Arguments.Contains("ps"));
+        Assert.DoesNotContain(process.Calls, c => c.IsImageInspection);
+        Assert.True(process.HasOwnedResources);
 
         await lease.DisposeAsync();
         AssertClean(inputs, process);
@@ -423,6 +450,7 @@ public sealed class ComposeTcpEnvironmentTests
         internal string? ImageReference { get; init; }
         internal string? RepositoryDigest { get; init; }
         internal Func<CancellationToken, Task<ComposeProcessResult>>? OnImageInspection { get; init; }
+        internal Func<ComposeProcessResult>? OnContainerListing { get; init; }
         internal int HealthInspections { get; private set; }
         internal int RemovedContainers { get; private set; }
         internal bool HasOwnedResources => _container || _network || _volume;
@@ -453,7 +481,11 @@ public sealed class ComposeTcpEnvironmentTests
                     OnUp?.Invoke(cancellationToken);
                 }
                 else if (arguments.Contains("port")) output = PublishedEndpoint ?? $"127.0.0.1:{_port}";
-                else if (arguments.Contains("ps")) output = HealthInventory;
+                else if (arguments.Contains("ps"))
+                {
+                    if (OnContainerListing is not null) return OnContainerListing();
+                    output = HealthInventory;
+                }
             }
             else if (call.IsHealthInspection)
             {

@@ -60,7 +60,8 @@ public interface IKeptTopology : IAsyncDisposable
     /// <summary>
     /// Gets the container images this topology runs, with the registry digest of each where the
     /// container runtime knows one. Looked up once, when the topology started; empty when the
-    /// topology has no containers or does not report them.
+    /// topology has no containers or does not report them. For a Compose environment it can also be
+    /// empty because the lookup failed.
     /// </summary>
     IReadOnlyList<ContainerImageDigest> ImageDigests => Array.Empty<ContainerImageDigest>();
 

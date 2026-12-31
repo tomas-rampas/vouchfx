@@ -107,6 +107,25 @@ public sealed class ImageDigestResolverTests
     }
 
     [Fact]
+    public async Task SameReferenceWithTwoDigests_IsOrderedByDigest()
+    {
+        var process = new FakeCli()
+            .WithContainer(s_containerA, "redis:7", s_imageOne)
+            .WithContainer(s_containerB, "redis:7", s_imageTwo)
+            .WithImage(s_imageOne, $"redis@{s_otherDigest}")
+            .WithImage(s_imageTwo, $"redis@{s_digest}");
+
+        Assert.Equal(
+            new[] { new ContainerImageDigest("redis:7", s_digest), new ContainerImageDigest("redis:7", s_otherDigest) },
+            await ResolveAsync(process,
+                new ImageDigestSource(s_containerA, "redis:7"), new ImageDigestSource(s_containerB, "redis:7")));
+    }
+
+    [Fact]
+    public void DefaultBudget_IsTenSeconds()
+        => Assert.Equal(TimeSpan.FromSeconds(10), ImageDigestResolver.DefaultBudget);
+
+    [Fact]
     public async Task NoContainers_StartsNoProcess()
     {
         var process = new FakeCli();
@@ -164,7 +183,8 @@ public sealed class ImageDigestResolverTests
         Assert.Equal(
             new ContainerImageDigest("redis:7", null),
             Assert.Single(await resolver.ResolveAsync(
-                new[] { new ImageDigestSource(s_containerA, "redis:7") }, CancellationToken.None)));
+                    new[] { new ImageDigestSource(s_containerA, "redis:7") }, CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(30))));
         Assert.Equal(command, process.Calls[^1][0]);
     }
 
@@ -203,7 +223,12 @@ public sealed class ImageDigestResolverTests
         Assert.All(process.Calls, call =>
         {
             Assert.Equal("inspect", call[1]);
-            Assert.Contains("--format", call);
+            Assert.Equal("--format", call[2]);
+            Assert.Equal(
+                call[0] == "container"
+                    ? "[{{json .Config.Image}},{{json .Image}}]"
+                    : "[{{json .Id}},{{json .RepoDigests}}]",
+                call[3]);
             Assert.DoesNotContain(call, argument => argument.Contains("Env", StringComparison.OrdinalIgnoreCase));
             // Neither a whole document nor the whole configuration section.
             Assert.DoesNotContain(call, argument => argument.Contains("{{json .}}", StringComparison.Ordinal)
