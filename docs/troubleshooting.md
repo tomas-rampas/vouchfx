@@ -946,12 +946,19 @@ The step's observation in the event stream (`--events`) also names the variable:
 
 or a placeholder resolves to an empty string or stays as literal text.
 
+or `vouchfx validate` refuses the scenario:
+
+```
+FAIL  orders.e2e.yaml
+    [Pipeline] step 'fetch': the placeholder '{order-id}' cannot be substituted in this field and would not be replaced by its value. Rename the capture 'order-id': use only letters, digits and underscores, and do not start with a digit (field 'path')
+```
+
 **What it means:**
 
 - **The capturing step is Inconclusive.** Its capture expression (JSONPath or XPath) did not match the step result.
 - **A later step was skipped.** It uses `{resource_id}`, which the earlier step `create` should have captured but did not. The engine does not execute such a step, because an empty value could make it fail and blame the wrong component. Under `verifyMode: RETRY` it does not poll. Steps that depend on the skipped step's own captures are skipped as well.
 - **A placeholder is empty or stays as written.** No earlier step declares the name under `capture`, and nothing else sets it. This is usually a misspelt name. The step still runs. In most fields the value is an empty string; in the `filter` of `db-assert.mongodb`, the `key` of `db-assert.dynamodb` and the `query` of `cache-assert.elasticsearch` the text `{name}` stays as written. `http.rest` body assertions make the step Inconclusive (`placeholderUnmet`) instead.
-- **A scenario is refused because a placeholder cannot be substituted.** The scenario declares the name, but the field cannot substitute it, usually because the name contains a hyphen or a dot. `vouchfx validate` and `vouchfx run` refuse the scenario before it starts any container, and the message names the step, the field and the placeholder. The exit code is 4, unless another result in the same run already selected a nonzero code. Other valid scenarios in the run still execute. Rename the variable, capture, listener or receiver with letters, digits and underscores (`order-id` becomes `order_id`), and change its placeholders to match. Earlier releases did not substitute it and gave no warning.
+- **A scenario is refused because a placeholder cannot be substituted.** The scenario declares the name, but the field cannot substitute it, usually because the name contains a hyphen or a dot. `vouchfx validate` and `vouchfx run` refuse the scenario before it starts any container, and the message names the step, the field and the placeholder. The exit code is 4, unless another result in the same run already selected a nonzero code. `run --watch` reports the refusal and keeps watching; no verdict changes its exit code. Other valid scenarios in the run still execute. Rename the variable, capture, listener or receiver with letters, digits and underscores (`order-id` becomes `order_id`), and change its placeholders to match. Earlier releases did not substitute it and gave no warning.
 
 For a skipped step, fix the step that the reason names (`originStepId` in the event stream); the skipped step itself needs no change. If that step passed, check its type: of the Core step types, only `http.rest`, `http.soap`, `metrics-assert.prometheus`, `storage-assert.s3` and `trace-expect.otlp` write captured values. For an external provider, check that provider's documentation. A run whose only problem is Inconclusive steps exits 0 unless you pass `--fail-on-inconclusive`.
 
