@@ -2,7 +2,8 @@
 //
 // Exercises the four topology-free compile-validation stages
 // (Schema → Parse → Pipeline → Roslyn) against REAL Core providers (http.rest,
-// script.csharp) — no stub providers, no topology, no container. Each test drives
+// script.csharp, db-assert.postgres, cache-assert.elasticsearch, trace-expect.otlp,
+// webhook-listen.http) — no stub providers, no topology, no container. Each test drives
 // exactly one stage's failure mode plus one full happy path that reaches Roslyn
 // success.
 //
@@ -40,9 +41,12 @@ using Vouchfx.Engine.Authoring.Ast;
 using Vouchfx.Engine.Authoring.Model;
 using Vouchfx.Engine.Runtime;
 using Vouchfx.Sdk;
+using Vouchfx.Steps.CacheAssert.Elasticsearch;
 using Vouchfx.Steps.DbAssert.Postgres;
 using Vouchfx.Steps.HttpRest;
 using Vouchfx.Steps.Script.Csharp;
+using Vouchfx.Steps.TraceExpect.Otlp;
+using Vouchfx.Steps.WebhookListen.Http;
 using Xunit;
 
 namespace Vouchfx.Engine.Runtime.Tests;
@@ -54,6 +58,9 @@ public sealed class ScenarioValidatorTests
         typeof(HttpRestProvider).Assembly,
         typeof(ScriptCsharpProvider).Assembly,
         typeof(DbAssertPostgresProvider).Assembly,
+        typeof(CacheAssertElasticsearchProvider).Assembly,
+        typeof(TraceExpectOtlpProvider).Assembly,
+        typeof(WebhookListenHttpProvider).Assembly,
     };
 
     private static readonly StepKindRegistry s_registry =
@@ -178,6 +185,519 @@ public sealed class ScenarioValidatorTests
         Assert.Contains("unknown source 'bogus'", diagnostic.Message, StringComparison.Ordinal);
     }
 
+    // -- Placeholders whose declared name the field cannot substitute ----------------
+
+    private const string HttpService = """
+        environment:
+          services:
+            svc: { image: example/svc:1 }
+
+        """;
+
+    private static List<string> PlaceholderRefusals(string yaml)
+    {
+        var result = ScenarioValidator.ValidateScenario(yaml, "placeholder.e2e.yaml", s_registry);
+
+        Assert.False(result.IsValid);
+        Assert.All(result.Diagnostics, d => Assert.Equal(ValidationStage.Pipeline, d.Stage));
+        return result.Diagnostics.Select(d => d.Message).ToList();
+    }
+
+    private static void AssertValid(string yaml)
+    {
+        var result = ScenarioValidator.ValidateScenario(yaml, "placeholder.e2e.yaml", s_registry);
+
+        Assert.Empty(result.Diagnostics);
+        Assert.True(result.IsValid);
+    }
+
+    private static void AssertNames(string message, string stepId, string field, string name)
+    {
+        Assert.StartsWith($"step '{stepId}': ", message, StringComparison.Ordinal);
+        Assert.Contains($"'{{{name}}}'", message, StringComparison.Ordinal);
+        Assert.EndsWith($"(field '{field}')", message, StringComparison.Ordinal);
+        Assert.Contains("cannot be substituted", message, StringComparison.Ordinal);
+        Assert.Contains("letters, digits and underscores", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>One step that captures <paramref name="name"/> and one that uses it in a path.</summary>
+    private static string CaptureThenPath(string name, string path) => HttpService + $$"""
+        steps:
+          - id: create
+            type: http.rest
+            target: svc
+            method: POST
+            path: /orders
+            capture:
+              "{{name}}": $.id
+          - id: fetch
+            type: http.rest
+            target: svc
+            method: GET
+            path: "{{path}}"
+        """;
+
+    [Fact]
+    public void ValidateScenario_HyphenatedCaptureInHttpPath_IsRefusedNamingStepFieldAndName()
+    {
+        // Used twice in the field: still one finding.
+        var message = Assert.Single(
+            PlaceholderRefusals(CaptureThenPath("order-id", "/orders/{order-id}/{order-id}")));
+
+        AssertNames(message, "fetch", "path", "order-id");
+    }
+
+    [Fact]
+    public void ValidateScenario_DottedCaptureInHttpPath_IsRefused()
+    {
+        var message = Assert.Single(
+            PlaceholderRefusals(CaptureThenPath("order.id", "/orders/{order.id}")));
+
+        AssertNames(message, "fetch", "path", "order.id");
+    }
+
+    /// <summary>
+    /// The engine stages a listener or receiver under two names. The author can only fix the
+    /// <c>_container</c> one by renaming the listener or receiver, so the message says that.
+    /// </summary>
+    [Theory]
+    [InlineData("webhook-listen.http", "listener", "{ method: POST }")]
+    [InlineData("trace-expect.otlp", "receiver", "{ traceId: abc }")]
+    public void ValidateScenario_HyphenatedListenerInHttpBody_IsRefused(
+        string type, string field, string match)
+    {
+        var messages = PlaceholderRefusals(HttpService + $$"""
+            steps:
+              - id: register
+                type: http.rest
+                target: svc
+                method: POST
+                path: /register
+                body:
+                  local: "{order-hook}"
+                  remote: "{order-hook_container}/callbacks"
+              - id: wait
+                type: {{type}}
+                {{field}}: order-hook
+                match: {{match}}
+            """);
+
+        Assert.Equal(2, messages.Count);
+        AssertNames(messages[0], "register", "body", "order-hook");
+        AssertNames(messages[1], "register", "body", "order-hook_container");
+        Assert.Contains("Rename the listener or receiver 'order-hook'", messages[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateScenario_HyphenatedVariableInHttpHeader_IsRefused()
+    {
+        var message = Assert.Single(PlaceholderRefusals("""
+            variables:
+              tenant-id: acme
+
+            """ + HttpService + """
+            steps:
+              - id: call
+                type: http.rest
+                target: svc
+                method: GET
+                path: /orders
+                headers:
+                  X-Tenant: "{tenant-id}"
+            """));
+
+        AssertNames(message, "call", "headers[*]", "tenant-id");
+    }
+
+    private static string ElasticsearchScenario(string name, string expected) => $$$"""
+        environment:
+          services:
+            svc: { image: example/svc:1 }
+          dependencies:
+            search: { type: elasticsearch }
+        steps:
+          - id: create
+            type: http.rest
+            target: svc
+            method: POST
+            path: /orders
+            capture:
+              {{{name}}}: $.id
+          - id: find
+            type: cache-assert.elasticsearch
+            target: search
+            index: orders
+            query: '{"term":{"id":"{{{{name}}}}"}}'
+            expect:
+              fields:
+                - { field: id, value: "{{{expected}}}" }
+        """;
+
+    [Fact]
+    public void ValidateScenario_HyphenatedCaptureInElasticsearchQuery_IsValid() =>
+        AssertValid(ElasticsearchScenario("order-id", "o-1"));
+
+    /// <summary>Only <c>query</c> accepts a hyphen, and it accepts no other extra character.</summary>
+    [Fact]
+    public void ValidateScenario_ElasticsearchException_CoversOnlyAHyphenInQuery()
+    {
+        AssertNames(
+            Assert.Single(PlaceholderRefusals(ElasticsearchScenario("order-id", "{order-id}"))),
+            "find", "expect.fields[*].value", "order-id");
+        AssertNames(
+            Assert.Single(PlaceholderRefusals(ElasticsearchScenario("order.id", "o-1"))),
+            "find", "query", "order.id");
+    }
+
+    /// <summary>
+    /// A declared name nobody substitutes, brace text that names nothing declared, <c>{}</c>
+    /// beside an empty declared name, and code that is never substituted.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_HyphenatedNameNotUsedAsPlaceholder_IsValid() =>
+        AssertValid("""
+            variables:
+              tenant-id: acme
+              "": empty
+
+            """ + HttpService + """
+            steps:
+              - id: call
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders/{not-declared}/tenant-id
+                body: '{"options":{},"tenant-id":1}'
+              - id: script
+                type: script.csharp
+                code: 'var text = "{tenant-id}";'
+            """);
+
+    /// <summary>
+    /// The path of a secret reference is not a placeholder; the same text outside one is.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_DeclaredNameInsideASecretReference_IsNotAPlaceholder()
+    {
+        AssertValid(CaptureThenPath("order-id", "/orders/${secret:env/{order-id}"));
+
+        Assert.Single(PlaceholderRefusals(
+            CaptureThenPath("order-id", "/orders/${secret:env/{order-id}/{order-id}")));
+    }
+
+    /// <summary>
+    /// Another step's own refusal does not hide a capture finding.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_PipelineFailureAndHyphenatedCapture_ReportsBoth()
+    {
+        var messages = PlaceholderRefusals(CaptureThenPath("order-id", "/orders/{order-id}") + """
+
+              - id: rows
+                type: db-assert.postgres
+                target: undeclared-db
+                query: SELECT 1
+                expect:
+                  rowCount: 1
+            """);
+
+        Assert.Equal(2, messages.Count);
+        Assert.Contains("undeclared-db", messages[0], StringComparison.Ordinal);
+        AssertNames(messages[1], "fetch", "path", "order-id");
+    }
+
+    /// <summary>Two headers share one field location, so they give one finding.</summary>
+    [Fact]
+    public void ValidateScenario_SameNameInTwoHeaders_IsReportedOnce()
+    {
+        var message = Assert.Single(PlaceholderRefusals("""
+            variables:
+              order-id: o-1
+
+            """ + HttpService + """
+            steps:
+              - id: call
+                type: http.rest
+                target: svc
+                method: GET
+                path: /orders
+                headers:
+                  X-Order: "{order-id}"
+                  X-Correlation: "order-{order-id}"
+            """));
+
+        AssertNames(message, "call", "headers[*]", "order-id");
+    }
+
+    /// <summary>A name counts as declared even when a later step captures it.</summary>
+    [Fact]
+    public void ValidateScenario_HyphenatedNameUsedBeforeItsCapture_IsRefused()
+    {
+        var message = Assert.Single(PlaceholderRefusals(HttpService + """
+            steps:
+              - id: fetch
+                type: http.rest
+                target: svc
+                method: GET
+                path: "/orders/{order-id}"
+              - id: create
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                capture:
+                  order-id: $.id
+            """));
+
+        AssertNames(message, "fetch", "path", "order-id");
+    }
+
+    /// <summary>
+    /// The hyphen exception belongs to Elasticsearch, not to every field called <c>query</c>.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_HyphenatedVariableInPostgresQuery_IsRefused()
+    {
+        var message = Assert.Single(PlaceholderRefusals("""
+            variables:
+              order-id: o-1
+            environment:
+              dependencies:
+                orders-db: { type: postgres }
+            steps:
+              - id: rows
+                type: db-assert.postgres
+                target: orders-db
+                query: "SELECT 1 FROM orders WHERE id = '{order-id}'"
+                expect:
+                  rowCount: 1
+            """));
+
+        AssertNames(message, "rows", "query", "order-id");
+    }
+
+    /// <summary>The names that the refusal recommends are accepted, in both listener forms.</summary>
+    [Fact]
+    public void ValidateScenario_UnderscoredCaptureAndListenerPlaceholders_AreValid() =>
+        AssertValid(CaptureThenPath("order_id", "/orders/{order_id}") + """
+
+              - id: register
+                type: http.rest
+                target: svc
+                method: POST
+                path: /register
+                body:
+                  remote: "{order_hook_container}/callbacks"
+              - id: wait
+                type: webhook-listen.http
+                listener: order_hook
+                match: { method: POST }
+            """);
+
+    /// <summary>
+    /// A control character in a declared name cannot start a new line of output. The schema
+    /// refuses a newline inside a variable or capture name, but accepts one at the end; it
+    /// accepts a newline anywhere in a listener name, and a carriage return in all of them.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_ControlCharacterInDeclaredName_IsEscapedInTheMessage()
+    {
+        var listener = Assert.Single(PlaceholderRefusals(HttpService + """
+            steps:
+              - id: call
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                body: "{order\nid}"
+              - id: wait
+                type: webhook-listen.http
+                listener: "order\nid"
+                match: { method: POST }
+            """));
+
+        AssertNames(listener, "call", "body", @"order\u000aid");
+        Assert.Contains(@"Rename the listener or receiver 'order\u000aid'", listener, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", listener, StringComparison.Ordinal);
+
+        var variable = Assert.Single(PlaceholderRefusals("""
+            variables:
+              "order\rid": o-1
+
+            """ + HttpService + """
+            steps:
+              - id: call
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                body: "{order\rid}"
+            """));
+
+        AssertNames(variable, "call", "body", @"order\u000did");
+        Assert.Contains(@"Rename the variable 'order\u000did'", variable, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r", variable, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateScenario_CaptureStartingWithADigit_IsRefusedWithTheRule()
+    {
+        var message = Assert.Single(PlaceholderRefusals(CaptureThenPath("1st", "/orders/{1st}")));
+
+        AssertNames(message, "fetch", "path", "1st");
+        Assert.Contains("do not start with a digit", message, StringComparison.Ordinal);
+        Assert.Contains("Rename the capture '1st'", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Each combination of step and field gives its own finding, even for the same name.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_SameNameInTwoFieldsAndTwoSteps_IsReportedForEach()
+    {
+        var messages = PlaceholderRefusals("""
+            variables:
+              order-id: o-1
+
+            """ + HttpService + """
+            steps:
+              - id: first
+                type: http.rest
+                target: svc
+                method: GET
+                path: "/orders/{order-id}"
+                headers:
+                  X-Order: "{order-id}"
+              - id: second
+                type: http.rest
+                target: svc
+                method: GET
+                path: "/orders/{order-id}"
+                headers:
+                  X-Order: "{order-id}"
+            """);
+
+        Assert.Equal(4, messages.Count);
+        foreach (var stepId in new[] { "first", "second" })
+        {
+            foreach (var field in new[] { "path", "headers[*]" })
+            {
+                Assert.Single(messages, message =>
+                    message.StartsWith($"step '{stepId}': ", StringComparison.Ordinal)
+                    && message.EndsWith($"(field '{field}')", StringComparison.Ordinal));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The field's pattern matches the inner <c>{b}</c>, but that is not the declared name.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_DeclaredNameContainingAPlaceholder_IsRefused()
+    {
+        var message = Assert.Single(PlaceholderRefusals(CaptureThenPath("a{b}", "/orders/{a{b}}")));
+
+        AssertNames(message, "fetch", "path", "a{b}");
+    }
+
+    /// <summary><c>run --watch</c> refuses the save before it builds a topology.</summary>
+    [Fact]
+    public void WatchPlan_HyphenatedCapturePlaceholder_IsRefusedNamingStepFieldAndName()
+    {
+        var yaml = CaptureThenPath("order-id", "/orders/{order-id}");
+        var ast = AstBuilder.Build(YamlDocumentParser.Parse(yaml), s_registry);
+
+        var plan = WatchIterationPlan.Create(ast, yaml, "watch", s_registry, "unused-host", null);
+
+        Assert.True(plan.IsRefused);
+        AssertNames(plan.Diagnostic!, "fetch", "path", "order-id");
+    }
+
+    /// <summary>
+    /// A line or paragraph separator, a bidirectional override or a format character above U+FFFF
+    /// in a declared name is shown as an escape.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_LineSeparatorAndFormatCharactersInDeclaredName_AreEscaped()
+    {
+        var message = Assert.Single(PlaceholderRefusals("""
+            variables:
+              "order\u2028\u2029\u202e\U000E0001id": o-1
+
+            """ + HttpService + """
+            steps:
+              - id: call
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                body: "{order\u2028\u2029\u202e\U000E0001id}"
+            """));
+
+        AssertNames(message, "call", "body", @"order\u2028\u2029\u202e\udb40\udc01id");
+        Assert.DoesNotContain("\u2028", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u2029", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u202e", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\U000E0001", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The schema accepts a newline at the end of a capture name. The placeholder is in the body
+    /// because the schema refuses a control character in the path.
+    /// </summary>
+    [Fact]
+    public void ValidateScenario_NewlineAtEndOfCaptureName_IsEscapedInTheMessage()
+    {
+        var message = Assert.Single(PlaceholderRefusals(HttpService + """
+            steps:
+              - id: create
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                capture:
+                  "order\n": $.id
+              - id: confirm
+                type: http.rest
+                target: svc
+                method: POST
+                path: /confirm
+                body: "{order\n}"
+            """));
+
+        AssertNames(message, "confirm", "body", @"order\u000a");
+        Assert.Contains(@"Rename the capture 'order\u000a'", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Calls the walk directly, because the schema refuses a newline inside a step id.
+    /// </summary>
+    [Fact]
+    public void UnsubstitutablePlaceholders_NewlineInStepId_IsEscapedInTheMessage()
+    {
+        var ast = AstBuilder.Build(
+            YamlDocumentParser.Parse("""
+                variables:
+                  order-id: o-1
+
+                """ + HttpService + """
+                steps:
+                  - id: "ca\nll"
+                    type: http.rest
+                    target: svc
+                    method: GET
+                    path: "/orders/{order-id}"
+                """),
+            s_registry);
+
+        var message = Assert.Single(
+            UnsubstitutablePlaceholders.Collect(ast, Array.Empty<HostResourcePlanEntry>()));
+
+        Assert.StartsWith(@"step 'ca\u000all': ", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", message, StringComparison.Ordinal);
+    }
+
     // ── Roslyn stage failure (script.csharp — the one real-provider route, see file header) ──
 
     [Fact]
@@ -207,8 +727,8 @@ public sealed class ScenarioValidatorTests
     public void ValidateScenario_UnknownStepType_FailsBeforeRoslyn()
     {
         // A step 'type' naming a kind absent from the registry cannot bind — AstBuilder
-        // rejects it. This scenario's registry only carries http.rest + script.csharp, so
-        // 'noop.missing' is unknown; the failure must be reported (Schema or Parse — the
+        // rejects it. No provider in this class's registry has the kind 'noop.missing', so
+        // it is unknown; the failure must be reported (Schema or Parse — the
         // schema's step 'type' pattern alone doesn't know the registry's kinds, so this is
         // rejected at whichever of the two stages catches an unregistered kind) and must
         // never reach Pipeline or Roslyn.

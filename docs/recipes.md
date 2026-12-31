@@ -497,7 +497,7 @@ steps:
   # (The engine stands up a Kestrel listener on an unguessable path)
   - id: receive-webhook
     type: webhook-listen.http
-    listener: job-webhook
+    listener: job_webhook
     timeout: 30s
     match:
       method: POST

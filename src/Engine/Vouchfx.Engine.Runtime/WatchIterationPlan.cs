@@ -20,8 +20,10 @@
 // #412 IS THE SAME OBJECT'S SECOND JOB. The retired ordering — secret pass first, return at its
 // first fault, THEN ProviderPipeline.Compile — survived here in a third spelling after #399 merged
 // the two doors on `run` and `--parallel`. Create() calls the ONE extracted door
-// (ScenarioRunner.RunPreTopologyAuthoringDoor), so a document with faults in both walks now reports
-// both, in the run path's order, on all three paths. The cost is the one #399 already accepted and
+// (ScenarioRunner.RunPreTopologyAuthoringDoor), so a document with faults in more than one of
+// the pipeline compile, the secret-reference walk and the placeholder-name walk reports each of
+// them, in the run path's order, on all three paths. The exception is a listener or receiver name,
+// which is checked only once the compile succeeds. The cost is the one #399 already accepted and
 // recorded: a document whose only fault is a step-secret fault pays a full in-memory CSX emit that
 // is then thrown away. Guarding the Compile call on `stepSecretFault is null` would reinstate the
 // divergence silently, which is why it is written down here rather than left to be "optimised".
@@ -234,8 +236,9 @@ public sealed class WatchIterationPlan
         }
 
         // ── Door 2: the merged authoring door (#412) ──────────────────────────
-        // ProviderPipeline.Compile AND the secret-reference walk, both run, both reported, in the
-        // run path's order — the same helper `run` and `--parallel` call.
+        // ProviderPipeline.Compile, the secret-reference walk and the placeholder-name walk all
+        // run, and what each finds is reported, in the run path's order — the same helper `run`
+        // and `--parallel` call.
         var (pipeline, authoringFault) =
             ScenarioRunner.RunPreTopologyAuthoringDoor(ast, registry, suiteDirectory, environmentDrivers);
         if (authoringFault is not null)

@@ -1248,7 +1248,7 @@ Example: A service publishes a webhook callback URL to a third-party system, whi
   method: POST
   path: "/register"
   body:
-    callbackUrl: "{webhook-listener}"
+    callbackUrl: "{webhook_listener}"
   expect:
     status: 200
 
@@ -1256,7 +1256,7 @@ Example: A service publishes a webhook callback URL to a third-party system, whi
   type: webhook-listen.http
   verifyMode: RETRY
   timeout: 30s
-  listener: webhook-listener
+  listener: webhook_listener
   match:
     method: POST
     path: "/callbacks/delivery"
@@ -1494,7 +1494,7 @@ A `trace-expect` step scans the spans exported over OTLP/HTTP by the system unde
 
 | Field | Required | Meaning |
 |---|---|---|
-| receiver | Yes | Logical name of the host-owned OTLP/HTTP receiver whose captured spans this step asserts against. The engine stands the receiver up and stages its base URL at `svc::<receiver>` (and the plain `Vars[<receiver>]` key), ready to be handed to the SUT's OTel SDK configuration, e.g. `OTEL_EXPORTER_OTLP_ENDPOINT: "{traces}"`. |
+| receiver | Yes | Logical name of the host-owned OTLP/HTTP receiver whose captured spans this step asserts against. The engine stands the receiver up and stages its base URL at `svc::<receiver>` (and the plain `Vars[<receiver>]` key). An earlier step can pass the URL to the system under test as `{<receiver>}`, or as `{<receiver>_container}` when it runs in a container. A service's `env` map does not substitute either form (see the known limitation above). |
 | match.traceId | **Yes** | Required expected trace id — the transaction this assertion is tied to. Accepts either a bare 32-hex trace id or a full W3C `traceparent` value (`00-<32hex>-<16hex>-<2hex>`) — the 32-hex segment is extracted automatically. Matched case-insensitively. May contain `{placeholder}` / `${secret:...}` tokens. Never omit it: a match with no trace id would accept any span with the right service/spanName/attributes, from any trace, ever exported (see the security note below) — validation rejects a match with no `traceId`. |
 | match.service | No | Expected exporting-resource service name (the span's resource-level `service.name` attribute). Matched by ordinal equality. An optional *refinement* on top of `traceId`, never a substitute for it. |
 | match.spanName | No | Expected span name (operation name). Matched by ordinal equality. An optional refinement on top of `traceId`. |
@@ -1603,6 +1603,8 @@ capture:
   orderId: { xpath: "//order/@id" }        # XPath into XML result
 ```
 
+Name captures with letters, digits and underscores only, and do not start the name with a digit: any other name cannot be used as a placeholder in most fields (§6.2).
+
 ### 6.2 Substituting values
 
 Anywhere a value is expected in a declarative step, a captured or seeded variable can be substituted with brace syntax: `{newUserId}` is replaced, at execution time, by the current value of the `newUserId` variable. Substitution also works with secret references: `{foo}` reads from the context, whilst `${secret:source/path}` resolves from a configured secret source. Both are resolved at step-execution time (never at compile time), ensuring secrets are never baked into the compiled code. Substitution works inside:
@@ -1612,6 +1614,13 @@ Anywhere a value is expected in a declarative step, a captured or seeded variabl
 - Kafka topic names, message keys, plain payloads, Avro field values, and message headers.
 - Database query strings and parameter values.
 - Webhook listener URLs (via the `listener` name staged at `{<listener>}`), and all fields of the `match` criteria.
+
+**Names a placeholder can use.** A name is substituted only if it is made of letters (`A` to `Z`, `a` to `z`), digits and underscores, and does not start with a digit. There is one exception: the `query` field of `cache-assert.elasticsearch` also accepts hyphens after the first character. The language itself accepts other names, such as `order-id` or `order.id`, for a variable, a capture, a webhook listener or an OTLP receiver. If a field that supports substitution contains the placeholder of such a declared name and cannot substitute it, `vouchfx validate` and `vouchfx run` refuse the scenario before it starts any container, and the message names the step, the field and the placeholder. `run` reports the verdict **Inconclusive**; `validate` lists the file as `FAIL`. The exit code is 4, unless another result in the same run already selected a nonzero code. To fix it, rename the variable, capture, listener or receiver, for example to `order_id`, and change its placeholders to match.
+
+- A listener or receiver is declared under two names, `<name>` and `<name>_container`. Both are checked. If the scenario is also refused for another reason, these names may be reported only after that is fixed.
+- A declared name that no placeholder uses is not refused, whatever characters it contains.
+- Brace text that matches no declared name is not refused by this check. Neither is text inside a `${secret:source/path}` reference.
+- The check does not cover `script.csharp` code or steps from external providers.
 
 Because substitution happens at execution time, a placeholder always reflects the most recent value — which is what lets a generated identifier from step one appear in the assertions of step five.
 

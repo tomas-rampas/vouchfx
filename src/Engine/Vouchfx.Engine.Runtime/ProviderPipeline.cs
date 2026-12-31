@@ -914,6 +914,17 @@ internal static class ProviderPipeline
         new(@"\{([A-Za-z_][A-Za-z0-9_\-]*)\}", RegexOptions.Compiled);
 
     /// <summary>
+    /// The placeholder pattern the resolver of the field at <paramref name="location"/> of
+    /// <paramref name="node"/> uses. The capture dependencies and
+    /// <see cref="UnsubstitutablePlaceholders"/> both read it, so they cannot disagree.
+    /// </summary>
+    internal static Regex PlaceholderPatternFor(StepNode node, string location) =>
+        string.Equals(node.CanonicalType, "cache-assert.elasticsearch", StringComparison.Ordinal)
+        && string.Equals(location, "query", StringComparison.Ordinal)
+            ? s_elasticsearchQueryPlaceholder
+            : s_placeholder;
+
+    /// <summary>
     /// The captures the step at <paramref name="index"/> depends on: each distinct placeholder,
     /// in a field its provider substitutes, that an EARLIER step declares under <c>capture</c>;
     /// in the field order of <see cref="StepTemplateCensus.CollectSubstituted"/>, then in order
@@ -933,14 +944,8 @@ internal static class ProviderPipeline
             return Array.Empty<StepCaptureDependency>();
         }
 
-        var isElasticsearch = string.Equals(
-            steps[index].CanonicalType, "cache-assert.elasticsearch", StringComparison.Ordinal);
-
         return StepTemplateCensus.CollectSubstituted(steps[index]).Fields
-            .SelectMany(field =>
-                (isElasticsearch && string.Equals(field.Location, "query", StringComparison.Ordinal)
-                    ? s_elasticsearchQueryPlaceholder
-                    : s_placeholder).Matches(field.Text))
+            .SelectMany(field => PlaceholderPatternFor(steps[index], field.Location).Matches(field.Text))
             .Select(match => match.Groups[1].Value)
             .Distinct(StringComparer.Ordinal)
             .Where(origins.ContainsKey)
