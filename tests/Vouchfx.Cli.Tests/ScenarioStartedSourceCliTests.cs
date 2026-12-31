@@ -100,7 +100,7 @@ public sealed class ScenarioStartedSourceCliTests : IDisposable
 
         var discovered = ScenarioDiscovery.ParseFile(path, ProviderRegistryFactory.BuildCoreRegistry());
 
-        Assert.False(discovered.Failed, discovered.ParseError);
+        Assert.False(discovered.Failed, "The encoded suite did not parse.");
         Assert.StartsWith("# caf\u00e9", discovered.YamlText, StringComparison.Ordinal);
         Assert.Equal(File.ReadAllText(path), discovered.YamlText);
     }

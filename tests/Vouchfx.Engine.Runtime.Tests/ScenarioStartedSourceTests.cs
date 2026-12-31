@@ -103,8 +103,9 @@ public sealed class ScenarioStartedSourceTests : IDisposable
         Assert.Equal("orders.e2e.yaml", ScenarioFileIdentity.ToRecordedPath("d:/suites/orders.e2e.yaml"));
         Assert.Equal("orders.e2e.yaml", ScenarioFileIdentity.ToRecordedPath(@"\\server\share\orders.e2e.yaml"));
         Assert.Equal("orders.e2e.yaml", ScenarioFileIdentity.ToRecordedPath(@"..\..\orders.e2e.yaml"));
+        Assert.Equal("orders.e2e.yaml", ScenarioFileIdentity.ToRecordedPath(@"x\..\..\orders.e2e.yaml"));
 
-        // Only a first segment of exactly ".." leaves the root.
+        // Only a segment of exactly ".." counts; a name that starts with two dots does not.
         Assert.Equal("..drafts/orders.e2e.yaml", ScenarioFileIdentity.ToRecordedPath(@"..drafts\orders.e2e.yaml"));
     }
 
@@ -238,16 +239,20 @@ public sealed class ScenarioStartedSourceTests : IDisposable
         Assert.Equal(Expected("only"), StartedLines(File.ReadAllLines(livePath)));
     }
 
-    /// <summary>The two buffers the fan-out writes itself, when no core returned one.</summary>
+    /// <summary>
+    /// The three places where the fan-out writes a slot's buffer itself, because no core returned one.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ParallelRunner_SlotCancelledOrCrashed_StillCarriesTheFile(bool cancelled)
+    [InlineData("before-start", Verdict.Inconclusive, "Cancelled before this scenario started")]
+    [InlineData("mid-run", Verdict.Inconclusive, "Cancelled while this scenario was running.")]
+    [InlineData("crash", Verdict.EnvironmentError, "Scenario did not complete: InvalidOperationException.")]
+    public async Task ParallelRunner_SlotCancelledOrCrashed_StillCarriesTheFile(
+        string door, Verdict expectedVerdict, string cause)
     {
         var names = new[] { "first", "second" };
         var archive = Path.Combine(_directory, "events.jsonl");
         using var cancellation = new CancellationTokenSource();
-        if (cancelled)
+        if (door == "before-start")
         {
             cancellation.Cancel();
         }
@@ -255,12 +260,16 @@ public sealed class ScenarioStartedSourceTests : IDisposable
         var result = await ParallelSuiteRunner.RunParallelCoreAsync(
             s_kinds, new[] { Build(RefusedYaml), Build(RefusedYaml) }, names, new[] { RefusedYaml, RefusedYaml },
             appHostAssemblyName: null, new StringWriter(), diffLookup: (_, _) => null, maxConcurrency: 2,
-            runScenario: (_, _, _, _, _, _, _, _, _, _) => throw new InvalidOperationException("boom"),
+            runScenario: (_, _, _, _, _, _, _, _, _, _) => throw (door == "mid-run"
+                ? new OperationCanceledException()
+                : new InvalidOperationException("boom")),
             seedBaseDirectory: null, eventsReportPath: archive,
             fileIdentities: names.Select(Identity).ToArray(), ct: cancellation.Token);
 
-        Assert.Equal(cancelled ? Verdict.Inconclusive : Verdict.EnvironmentError, result.Verdict);
-        Assert.Equal(Expected(names), StartedLines(File.ReadAllLines(archive)));
+        var lines = File.ReadAllLines(archive);
+        Assert.Equal(expectedVerdict, result.Verdict);
+        Assert.Equal(2, lines.Count(line => line.Contains(cause, StringComparison.Ordinal)));
+        Assert.Equal(Expected(names), StartedLines(lines));
     }
 
     // ── The optional list ─────────────────────────────────────────────────────
@@ -280,6 +289,14 @@ public sealed class ScenarioStartedSourceTests : IDisposable
 
         Assert.Contains("fileIdentities", sequential.Message, StringComparison.Ordinal);
         Assert.Contains("fileIdentities", parallel.Message, StringComparison.Ordinal);
+
+        // No scenarios at all: the list is still one too long, and neither runner may ignore it.
+        var noAsts = Array.Empty<ScenarioAst>();
+        var noText = Array.Empty<string>();
+        await Assert.ThrowsAsync<ArgumentException>(() => ScenarioRunner.RunSuiteAsync(
+            noAsts, noText, noText, s_providers, "no-host", new StringWriter(), fileIdentities: tooShort));
+        await Assert.ThrowsAsync<ArgumentException>(() => ParallelSuiteRunner.RunParallelAsync(
+            noAsts, noText, noText, s_providers, "no-host", new StringWriter(), fileIdentities: tooShort));
     }
 
     [Fact]
@@ -322,7 +339,9 @@ public sealed class ScenarioStartedSourceTests : IDisposable
             .Where(path => !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal)
                 && !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal))
             .SelectMany(path => Regex
-                .Matches(File.ReadAllText(path), @"new\s+ScenarioStartedEvent\b")
+                .Matches(
+                    File.ReadAllText(path),
+                    @"new\s+(?:[\w.:]+\.)?ScenarioStartedEvent\b|\bScenarioStartedEvent\??\s+\w+\s*=\s*new\s*\(")
                 .Select(_ => Path.GetRelativePath(runtimeRoot, path)));
 
         Assert.Equal("StepEventBuilder.cs", Assert.Single(constructing));

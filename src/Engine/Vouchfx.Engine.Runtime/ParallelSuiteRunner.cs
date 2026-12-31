@@ -388,6 +388,11 @@ public static class ParallelSuiteRunner
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(diffLookup);
         ArgumentNullException.ThrowIfNull(runScenario);
+        if (fileIdentities is not null && fileIdentities.Count != scenarios.Count)
+        {
+            throw new ArgumentException(
+                "fileIdentities must have the same length as scenarios.", nameof(fileIdentities));
+        }
 
         // Mirror RunSuiteAsync's arg-validation: empty → Pass; mismatched lengths → ArgumentException.
         //
@@ -407,12 +412,10 @@ public static class ParallelSuiteRunner
 
         if (scenarioNames.Count != scenarios.Count
             || yamlTexts.Count != scenarios.Count
-            || (seedBaseDirectories is not null && seedBaseDirectories.Count != scenarios.Count)
-            || (fileIdentities is not null && fileIdentities.Count != scenarios.Count))
+            || (seedBaseDirectories is not null && seedBaseDirectories.Count != scenarios.Count))
         {
             throw new ArgumentException(
-                "scenarios, scenarioNames, yamlTexts, and (when supplied) seedBaseDirectories and "
-                + "fileIdentities must all have the same length.",
+                "scenarios, scenarioNames, yamlTexts, and (when supplied) seedBaseDirectories must all have the same length.",
                 nameof(scenarios));
         }
 

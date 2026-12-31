@@ -52,13 +52,14 @@ public sealed record ScenarioFileIdentity
 
     /// <summary>
     /// Turns the result of <see cref="Path.GetRelativePath(string, string)"/> into the recorded
-    /// path: <c>/</c> separators, and the file name alone when the result leaves the root.
+    /// path: <c>/</c> separators, and the file name alone when the result is rooted or has a
+    /// <c>..</c> segment.
     /// </summary>
     /// <remarks>
-    /// <see cref="Path.GetRelativePath(string, string)"/> returns its second argument unchanged when
-    /// the two paths are on different Windows drives. The rooted forms are matched on the text, not
-    /// with <see cref="Path.IsPathRooted(string)"/>, whose answer for <c>D:\x</c> depends on the
-    /// operating system that runs it.
+    /// <see cref="Path.GetRelativePath(string, string)"/> returns the full path of its second
+    /// argument when the two paths are on different Windows drives. The rooted forms are matched on
+    /// the text, not with <see cref="Path.IsPathRooted(string)"/>, whose answer for <c>D:\x</c>
+    /// depends on the operating system that runs it.
     /// </remarks>
     internal static string ToRecordedPath(string relativePath)
     {
@@ -66,8 +67,7 @@ public sealed record ScenarioFileIdentity
 
         var leavesRoot = path.StartsWith('/')
             || (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':')
-            || path == ".."
-            || path.StartsWith("../", StringComparison.Ordinal);
+            || path.Split('/').Contains("..");
 
         return leavesRoot ? path[(path.LastIndexOf('/') + 1)..] : path;
     }
