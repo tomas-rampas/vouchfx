@@ -217,8 +217,8 @@ public sealed class SuiteTopology : IAsyncDisposable, IKeptTopology
     /// </summary>
     /// <remarks>
     /// Looked up once, at the end of <see cref="StartAsync"/>. The lookup is best effort: when it
-    /// fails, an image is listed without a digest and the topology still starts. A service that
-    /// runs from a project has no image and is not listed.
+    /// fails, an image that is not pinned by digest is listed without one and the topology still
+    /// starts. A service that runs from a project has no image and is not listed.
     /// </remarks>
     public IReadOnlyList<ContainerImageDigest> ImageDigests { get; private init; } =
         Array.Empty<ContainerImageDigest>();
