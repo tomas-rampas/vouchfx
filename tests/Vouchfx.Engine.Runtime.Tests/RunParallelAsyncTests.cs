@@ -151,7 +151,7 @@ public sealed class RunParallelAsyncTests
             var sw = new StringWriter();
 
             ParallelSuiteRunner.ScenarioCoreFunc fake =
-                async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+                async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
                 {
                     // Index by declaration order via the scenario name suffix.
                     var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
@@ -202,7 +202,7 @@ public sealed class RunParallelAsyncTests
         var gate = new object();
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 lock (gate)
                 {
@@ -261,7 +261,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(n);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
                 var verdict = perScenario[idx];
@@ -314,7 +314,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(n);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
 
@@ -365,7 +365,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(n);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
                 var verdict = idx == 1 ? Verdict.EnvironmentError : Verdict.Pass;
@@ -624,7 +624,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(n);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
 
@@ -693,7 +693,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(n);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
                 var verdict = idx == 1 ? Verdict.Inconclusive : Verdict.Pass;
@@ -733,7 +733,7 @@ public sealed class RunParallelAsyncTests
         var ran = new ConcurrentDictionary<int, bool>();
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
 
@@ -794,7 +794,7 @@ public sealed class RunParallelAsyncTests
         var gate = new object();
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            async (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 lock (gate)
                 {
@@ -862,7 +862,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(n);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 var idx = int.Parse(scenarioName.Split('-')[^1], System.Globalization.CultureInfo.InvariantCulture);
                 if (idx == 2)
@@ -918,7 +918,7 @@ public sealed class RunParallelAsyncTests
         var names = new[] { "scenario-0", hostileName };
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
             {
                 if (string.Equals(scenarioName, hostileName, StringComparison.Ordinal))
                 {
@@ -1007,7 +1007,7 @@ public sealed class RunParallelAsyncTests
             output: sw,
             diffLookup: NoDiff,
             maxConcurrency: 1,
-            runScenario: (_, _, _, _, _, _, _, _, _) =>
+            runScenario: (_, _, _, _, _, _, _, _, _, _) =>
                 throw new InvalidOperationException("no slot may run on the empty arm"),
             seedBaseDirectory: null,
             unbuiltDocuments: unbuilt);
@@ -1080,7 +1080,7 @@ public sealed class RunParallelAsyncTests
             output: sw,
             diffLookup: NoDiff,
             maxConcurrency: 1,
-            runScenario: (_, _, _, _, _, _, _, _, _) =>
+            runScenario: (_, _, _, _, _, _, _, _, _, _) =>
                 throw new InvalidOperationException("no slot may run on the empty arm"),
             seedBaseDirectory: null,
             unbuiltDocuments: unbuilt);
@@ -1150,7 +1150,7 @@ public sealed class RunParallelAsyncTests
         var (asts, names, yamls) = MakeInputs(1);
 
         ParallelSuiteRunner.ScenarioCoreFunc fake =
-            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, ct) =>
+            (registry, yamlText, scenarioName, declared, appHost, output, seedBaseDir, livePump, fileIdentity, ct) =>
                 throw new InvalidOperationException(
                     "The scenario core must never be invoked: the length-mismatch guard should "
                     + "fire before any scenario slot is launched.");

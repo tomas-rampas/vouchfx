@@ -112,6 +112,10 @@ public static class ParallelSuiteRunner
     /// <see cref="RunOneSlotAsync"/> does NOT additionally post that slot's returned buffer —
     /// see its remarks.
     /// </param>
+    /// <param name="fileIdentity">
+    /// The suite file the scenario came from, recorded on its <c>scenario-started</c> line, or
+    /// <see langword="null"/> when the caller supplied none.
+    /// </param>
     /// <param name="ct">Propagated to all async operations in the core.</param>
     /// <returns>The scenario's verdict and complete event buffer.</returns>
     public delegate Task<ScenarioCoreResult> ScenarioCoreFunc(
@@ -123,6 +127,7 @@ public static class ParallelSuiteRunner
         TextWriter output,
         string? seedBaseDirectory,
         LiveEventPump? livePump,
+        ScenarioFileIdentity? fileIdentity,
         CancellationToken ct);
 
     /// <summary>
@@ -232,6 +237,12 @@ public static class ParallelSuiteRunner
     /// (never <see cref="Verdict.Fail"/>, §12.1), and every launched task is still awaited so every
     /// topology disposes.
     /// </param>
+    /// <param name="fileIdentities">
+    /// The suite file each scenario came from, in the same order as <paramref name="scenarios"/>,
+    /// recorded as <c>file</c> and <c>contentHash</c> on its <c>scenario-started</c> line.
+    /// <see langword="null"/> (the default), or a <see langword="null"/> element, omits both fields.
+    /// When supplied, must have the same length as <paramref name="scenarios"/>.
+    /// </param>
     /// <returns>The <see cref="SuiteResult"/> (aggregate verdict + per-scenario breakdown).</returns>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The parallel lists differ in length.</exception>
@@ -256,7 +267,8 @@ public static class ParallelSuiteRunner
         bool decorate = false,
         IReadOnlyList<UnbuiltDocument>? unbuiltDocuments = null,
         CancellationToken cancellationToken = default,
-        EnvironmentDriverRegistry? environmentDrivers = null)
+        EnvironmentDriverRegistry? environmentDrivers = null,
+        IReadOnlyList<ScenarioFileIdentity?>? fileIdentities = null)
     {
         ArgumentNullException.ThrowIfNull(scenarios);
         ArgumentNullException.ThrowIfNull(scenarioNames);
@@ -279,9 +291,9 @@ public static class ParallelSuiteRunner
             diffLookup,
             maxConcurrency,
             // Default seam: the real no-render core that builds/owns/disposes a topology.
-            runScenario: (kinds, yaml, name, targets, host, writer, directory, pump, ct)
+            runScenario: (kinds, yaml, name, targets, host, writer, directory, pump, identity, ct)
                 => ScenarioRunner.RunScenarioOwningTopologyAsync(kinds, yaml, name, targets, host, writer,
-                    directory, pump, ct, environmentDrivers),
+                    directory, pump, ct, environmentDrivers, identity),
             seedBaseDirectory,
             htmlReportPath,
             junitReportPath,
@@ -290,6 +302,7 @@ public static class ParallelSuiteRunner
             decorate,
             seedBaseDirectories: seedBaseDirectories,
             unbuiltDocuments: unbuiltDocuments,
+            fileIdentities: fileIdentities,
             ct: cancellationToken).ConfigureAwait(false);
     }
 
@@ -341,6 +354,10 @@ public static class ParallelSuiteRunner
     /// <paramref name="scenarios"/> (issue #411). Seeds the assurance fold below; see
     /// <see cref="RunParallelAsync"/>'s parameter of the same name.
     /// </param>
+    /// <param name="fileIdentities">
+    /// The suite file each scenario came from; see <see cref="RunParallelAsync"/>'s parameter of
+    /// the same name.
+    /// </param>
     /// <param name="ct">The external cancellation token, honoured throughout.</param>
     /// <returns>The <see cref="SuiteResult"/>.</returns>
     internal static async Task<SuiteResult> RunParallelCoreAsync(
@@ -361,6 +378,7 @@ public static class ParallelSuiteRunner
         bool decorate = false,
         IReadOnlyList<string?>? seedBaseDirectories = null,
         IReadOnlyList<UnbuiltDocument>? unbuiltDocuments = null,
+        IReadOnlyList<ScenarioFileIdentity?>? fileIdentities = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -389,11 +407,12 @@ public static class ParallelSuiteRunner
 
         if (scenarioNames.Count != scenarios.Count
             || yamlTexts.Count != scenarios.Count
-            || (seedBaseDirectories is not null && seedBaseDirectories.Count != scenarios.Count))
+            || (seedBaseDirectories is not null && seedBaseDirectories.Count != scenarios.Count)
+            || (fileIdentities is not null && fileIdentities.Count != scenarios.Count))
         {
             throw new ArgumentException(
-                "scenarios, scenarioNames, yamlTexts, and (when supplied) seedBaseDirectories "
-                + "must all have the same length.",
+                "scenarios, scenarioNames, yamlTexts, and (when supplied) seedBaseDirectories and "
+                + "fileIdentities must all have the same length.",
                 nameof(scenarios));
         }
 
@@ -510,6 +529,7 @@ public static class ParallelSuiteRunner
                     slotAuthoringRefusals,
                     SecurityDeclarations.Enumerate(scenarios[index], scenarioBaseDirectory),
                     livePump,
+                    fileIdentities?[index],
                     ct);
                 if (degree == 1)
                 {
@@ -572,6 +592,7 @@ public static class ParallelSuiteRunner
         bool[] slotAuthoringRefusals,
         IReadOnlyList<SecurityDeclarationIdentity> declared,
         LiveEventPump? livePump,
+        ScenarioFileIdentity? fileIdentity,
         CancellationToken ct)
     {
         // Yield before waiting for the gate, which bounds concurrency for parallel runs.
@@ -588,7 +609,7 @@ public static class ParallelSuiteRunner
         {
             slotVerdicts[index] = Verdict.Inconclusive;
             slotBuffers[index] = BuildCancelledBuffer(
-                scenarioName, "Cancelled before this scenario started; no topology was built.");
+                scenarioName, fileIdentity, "Cancelled before this scenario started; no topology was built.");
             // Cancellation is not a REFUSAL: the engine did not reject the declaration, it never
             // got to it. No refusal recorded ⇒ nothing raised, which is the behaviour that shipped.
             slotAssurances[index] = SecurityAssurance.None.Declaring(declared);
@@ -609,6 +630,7 @@ public static class ParallelSuiteRunner
                 rawWriter,
                 seedBaseDirectory,
                 livePump,
+                fileIdentity,
                 ct).ConfigureAwait(false);
 
             slotVerdicts[index] = result.Verdict;
@@ -659,7 +681,7 @@ public static class ParallelSuiteRunner
             // Inconclusive, NEVER Fail (§12.1) — the engine could not determine correctness.
             slotVerdicts[index] = Verdict.Inconclusive;
             slotBuffers[index] = BuildCancelledBuffer(
-                scenarioName, "Cancelled while this scenario was running.");
+                scenarioName, fileIdentity, "Cancelled while this scenario was running.");
             slotAssurances[index] = SecurityAssurance.None.Declaring(declared);
 
             // Issue #480: written explicitly even though the array default is already `false`,
@@ -692,7 +714,7 @@ public static class ParallelSuiteRunner
                 DisplaySanitiser.SanitiseForDisplay(
                     $"[environment-error] scenario '{scenarioName}' did not complete: {ex.GetType().Name}"));
             slotVerdicts[index] = Verdict.EnvironmentError;
-            slotBuffers[index] = BuildEnvironmentErrorBuffer(scenarioName, ex.GetType().Name);
+            slotBuffers[index] = BuildEnvironmentErrorBuffer(scenarioName, fileIdentity, ex.GetType().Name);
             // An engine fault escaping the core is not a refusal of the declaration either — it is
             // the same class as a topology that would not come up, and raises nothing.
             slotAssurances[index] = SecurityAssurance.None
@@ -904,18 +926,14 @@ public static class ParallelSuiteRunner
     /// Inconclusive: one scenario never started, the other was stopped mid-flight with a topology
     /// already up.
     /// </param>
-    private static List<string> BuildCancelledBuffer(string scenarioName, string cause)
+    private static List<string> BuildCancelledBuffer(
+        string scenarioName, ScenarioFileIdentity? fileIdentity, string cause)
     {
         var runId = Guid.NewGuid().ToString("n");
         var now = DateTimeOffset.UtcNow;
         return new List<string>
         {
-            EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }),
+            StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity),
 
             // No ledger: this buffer is synthesised by the fan-out itself, which owns no secret
             // accessor — the per-scenario one lives inside the core that never ran or was
@@ -946,18 +964,14 @@ public static class ParallelSuiteRunner
     /// slot that crashed produced a bare EnvironmentError in --junit/--html/--events and the only
     /// clue was a terminal line the artefacts do not carry.
     /// </param>
-    private static List<string> BuildEnvironmentErrorBuffer(string scenarioName, string exceptionTypeName)
+    private static List<string> BuildEnvironmentErrorBuffer(
+        string scenarioName, ScenarioFileIdentity? fileIdentity, string exceptionTypeName)
     {
         var runId = Guid.NewGuid().ToString("n");
         var now = DateTimeOffset.UtcNow;
         return new List<string>
         {
-            EventStreamJson.ToLine(new ScenarioStartedEvent
-            {
-                RunId = runId,
-                Timestamp = now,
-                ScenarioId = scenarioName,
-            }),
+            StepEventBuilder.ScenarioStartedLine(runId, now, scenarioName, fileIdentity),
 
             // No ledger, and no message to scrub against one: the exception's own message is
             // deliberately NOT carried here (§17), only its type name. A type name cannot carry

@@ -1599,6 +1599,7 @@ internal static class RunCommand
             var asts = parsed.Select(p => p.Ast!).ToList();
             var names = parsed.Select(ScenarioName).ToList();
             var yamlTexts = parsed.Select(p => p.YamlText).ToList();
+            var fileIdentities = parsed.Select(p => p.FileIdentity).ToList();
 
             // Per-scenario base directories (issue #268): each scenario's OWN directory. This
             // is what resolves a step's relative `file:` reference (e.g. script.csharp) — and
@@ -1689,7 +1690,8 @@ internal static class RunCommand
                     decorate: decorate,
                     unbuiltDocuments: unbuiltDocuments,
                     cancellationToken: runCancellationToken,
-                    environmentDrivers: environmentDrivers).ConfigureAwait(false)
+                    environmentDrivers: environmentDrivers,
+                    fileIdentities: fileIdentities).ConfigureAwait(false)
                 : await ScenarioRunner.RunSuiteAsync(
                     asts,
                     names,
@@ -1706,7 +1708,8 @@ internal static class RunCommand
                     decorate: decorate,
                     unbuiltDocuments: unbuiltDocuments,
                     cancellationToken: runCancellationToken,
-                    environmentDrivers: environmentDrivers).ConfigureAwait(false);
+                    environmentDrivers: environmentDrivers,
+                    fileIdentities: fileIdentities).ConfigureAwait(false);
 
             suiteVerdict = result.Verdict;
             // Capture before telemetry: a later EOF must not reclassify a completed result.

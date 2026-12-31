@@ -36,14 +36,25 @@ namespace Vouchfx.Engine.Runtime;
 internal static class StepEventBuilder
 {
     /// <summary>
-    /// Builds a <c>scenario-started</c> line.
+    /// Builds a <c>scenario-started</c> line.  <strong>The single place in this assembly that
+    /// constructs a <see cref="ScenarioStartedEvent"/></strong>, pinned by
+    /// <c>ScenarioStartedSourceTests
+    /// .EveryScenarioStartedEmission_InRuntime_GoesThroughScenarioStartedLine</c>.
     /// </summary>
-    internal static string ScenarioStartedLine(string runId, DateTimeOffset timestamp, string scenarioId)
+    /// <param name="fileIdentity">
+    /// The suite file the scenario came from, or <see langword="null"/> when the caller has none;
+    /// <c>file</c> and <c>contentHash</c> are then omitted from the line.  Required rather than
+    /// defaulted, so that a new emission site has to decide.
+    /// </param>
+    internal static string ScenarioStartedLine(
+        string runId, DateTimeOffset timestamp, string scenarioId, ScenarioFileIdentity? fileIdentity)
         => EventStreamJson.ToLine(new ScenarioStartedEvent
         {
             RunId = runId,
             Timestamp = timestamp,
             ScenarioId = scenarioId,
+            File = fileIdentity?.File,
+            ContentHash = fileIdentity?.ContentHash,
         });
 
     /// <summary>

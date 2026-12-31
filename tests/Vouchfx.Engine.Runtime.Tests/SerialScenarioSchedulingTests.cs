@@ -49,7 +49,7 @@ public sealed class SerialScenarioSchedulingTests
                 var entries = new List<string>();
                 var cleanup = new List<string>();
                 var output = new StringWriter();
-                ParallelSuiteRunner.ScenarioCoreFunc core = (_, _, name, _, _, _, _, _, ct) =>
+                ParallelSuiteRunner.ScenarioCoreFunc core = (_, _, name, _, _, _, _, _, _, ct) =>
                 {
                     entries.Add(name);
                     try

@@ -286,7 +286,7 @@ public sealed class InboundListenerAssuranceTests : IDisposable
             Providers, null, new StringWriter(), unbuiltDocuments: new[] { unbuilt });
         var parallel = await ParallelSuiteRunner.RunParallelCoreAsync(Registry, Array.Empty<ScenarioAst>(), Array.Empty<string>(),
             Array.Empty<string>(), null, new StringWriter(), (_, _) => null, 1,
-            (_, _, _, _, _, _, _, _, _) => throw new InvalidOperationException("No slot should run"), null,
+            (_, _, _, _, _, _, _, _, _, _) => throw new InvalidOperationException("No slot should run"), null,
             unbuiltDocuments: new[] { unbuilt });
         Assert.True(sequential.Assurance.Unconfirmed);
         Assert.True(parallel.Assurance.Unconfirmed);
@@ -321,7 +321,7 @@ public sealed class InboundListenerAssuranceTests : IDisposable
         if (failure == "pre-start") cancellation.Cancel();
         var calls = 0;
         var result = await ParallelSuiteRunner.RunParallelCoreAsync(Registry, asts, names, new[] { "", "" }, null,
-            new StringWriter(), (_, _) => null, 1, (_, _, name, declared, _, _, _, _, _) =>
+            new StringWriter(), (_, _) => null, 1, (_, _, name, declared, _, _, _, _, _, _) =>
             {
                 calls++;
                 if (name == "secured")
@@ -352,7 +352,7 @@ public sealed class InboundListenerAssuranceTests : IDisposable
         var names = reverse ? new[] { "failed", "confirmed" } : new[] { "confirmed", "failed" };
         var result = await ParallelSuiteRunner.RunParallelCoreAsync(Registry, new[] { ast, ast }, names,
             new[] { "", "" }, null, new StringWriter(), (_, _) => null, 2,
-            (_, _, name, declared, _, _, _, _, _) => Task.FromResult(new ScenarioCoreResult(
+            (_, _, name, declared, _, _, _, _, _, _) => Task.FromResult(new ScenarioCoreResult(
                 name == "confirmed" ? Verdict.Pass : Verdict.EnvironmentError, new List<string>())
             {
                 Assurance = name == "confirmed"
@@ -394,7 +394,7 @@ public sealed class InboundListenerAssuranceTests : IDisposable
             """ + "\n" + Steps);
         var result = await ParallelSuiteRunner.RunParallelCoreAsync(Registry, new[] { ast }, new[] { "outbound" },
             new[] { "" }, null, new StringWriter(), (_, _) => null, 1,
-            (_, _, _, _, _, _, _, _, _) => throw new IOException("infrastructure"), _directory);
+            (_, _, _, _, _, _, _, _, _, _) => throw new IOException("infrastructure"), _directory);
         Assert.Single(result.Assurance.Declared);
         Assert.Empty(result.Assurance.Confirmed);
         Assert.Equal(SecurityAbortKind.TopologyUnavailable, result.Assurance.Refusal);
