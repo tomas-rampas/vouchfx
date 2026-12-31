@@ -23,9 +23,9 @@ internal sealed record ImageDigestSource(string ContainerId, string? DeclaredRef
 /// caller's own cancellation propagates.
 /// </para>
 /// <para>
-/// After a failure, an image with a declared reference stays listed without a digest. A container
-/// whose reference was to come from the failed inspection is left out, and a failed container
-/// listing gives an empty list.
+/// After a failure, an image with a declared reference stays listed, without a digest unless the
+/// reference carries its own. A container whose reference was to come from the failed inspection is
+/// left out, and a failed container listing gives an empty list.
 /// </para>
 /// <para>
 /// The commands select single fields. A container's whole inspection document holds its environment

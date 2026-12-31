@@ -622,10 +622,10 @@ public sealed record ScenarioCompletedEvent
 /// </para>
 /// <para>
 /// <strong>Secret safety (§17):</strong> the envelope is built from secret reference
-/// text, fixture content hashes, versions and image references only, and never from
-/// variable values.  Reference text, content hashes and versions cannot hold a resolved
-/// secret.  An image reference can, so the runner redacts resolved values from it before
-/// it builds the envelope.  The terminal renderer
+/// text, fixture paths and content hashes, versions and image references only, and never
+/// from variable values.  Reference text, content hashes and versions cannot hold a
+/// resolved secret.  An image reference can, so the runner redacts resolved values from
+/// it before it builds the envelope.  The terminal renderer
 /// does not yet have a case for this type and therefore silently ignores it via
 /// its <c>default:</c> branch (§14 forward-compatibility); the envelope is for the
 /// JSON Lines consumers (reproducibility diffing, the Healer).
@@ -713,8 +713,8 @@ public sealed record ReproducibilityEnvelopeEvent
     public IReadOnlyList<ProviderVersionRecord>? Providers { get; init; }
 
     /// <summary>
-    /// The container images of the topology, ordered by reference.  Omitted from the wire when
-    /// <see langword="null"/>.
+    /// The container images of the topology, ordered by reference as looked up, before
+    /// redaction.  Omitted from the wire when <see langword="null"/>.
     /// </summary>
     [JsonPropertyName("images")]
     public IReadOnlyList<ContainerImageDigest>? Images { get; init; }

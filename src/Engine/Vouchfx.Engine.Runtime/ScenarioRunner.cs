@@ -6299,8 +6299,8 @@ public static class ScenarioRunner
     /// <remarks>
     /// <para>
     /// <strong>Secret safety (§17 — the headline guarantee):</strong>
-    /// the envelope is built from secret REFERENCE TEXT, FIXTURE CONTENT HASHES, versions
-    /// and the supplied image references only, and never from variable values.  The
+    /// the envelope is built from secret REFERENCE TEXT, FIXTURE PATHS AND CONTENT HASHES,
+    /// versions and the supplied image references only, and never from variable values.  The
     /// secret resolver (<c>ISecretResolver</c>) is never invoked here.  Reference text,
     /// content hashes and versions cannot hold a resolved secret; an image reference can,
     /// so the runner redacts resolved values from it before it calls this method.

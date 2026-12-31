@@ -44,6 +44,17 @@ public sealed class ImageDigestResolverTests
             Assert.Single(await ResolveAsync(process, new ImageDigestSource(s_containerA))));
     }
 
+    [Fact]
+    public async Task SeveralMatchingDigests_TheFirstInOrdinalOrderIsUsed()
+    {
+        var process = new FakeCli().WithContainer(s_containerA, "redis:7", s_imageOne)
+            .WithImage(s_imageOne, $"redis@{s_otherDigest}", $"redis@{s_digest}");
+
+        Assert.Equal(
+            new ContainerImageDigest("redis:7", s_digest),
+            Assert.Single(await ResolveAsync(process, new ImageDigestSource(s_containerA))));
+    }
+
     [Theory]
     [InlineData("other/postgres@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")]
     [InlineData("postgres@sha256:dddd")]
@@ -70,6 +81,19 @@ public sealed class ImageDigestResolverTests
 
         Assert.Equal(
             new ContainerImageDigest(pinned, s_digest),
+            Assert.Single(await ResolveAsync(process, new ImageDigestSource(s_containerA))));
+        Assert.DoesNotContain(process.Calls, call => call[0] == "image");
+    }
+
+    [Theory]
+    [InlineData("redis@sha512:dddd")]
+    [InlineData("redis@sha256:dddd")]
+    public async Task PinnedDigestThatIsNotAccepted_RecordsTheReferenceAloneWithoutAnImageInspection(string pinned)
+    {
+        var process = new FakeCli().WithContainer(s_containerA, pinned, s_imageOne);
+
+        Assert.Equal(
+            new ContainerImageDigest(pinned, null),
             Assert.Single(await ResolveAsync(process, new ImageDigestSource(s_containerA))));
         Assert.DoesNotContain(process.Calls, call => call[0] == "image");
     }
@@ -186,6 +210,20 @@ public sealed class ImageDigestResolverTests
                     new[] { new ImageDigestSource(s_containerA, "redis:7") }, CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(30))));
         Assert.Equal(command, process.Calls[^1][0]);
+    }
+
+    [Fact]
+    public async Task FailedImageInspection_KeepsTheReferenceTheContainerGave()
+    {
+        var process = new FakeCli
+        {
+            OnCall = (call, _) => Task.FromResult(call[0] == "image" ? new ComposeProcessResult(1, "") : null),
+        }.WithContainer(s_containerA, "redis:7", s_imageOne);
+
+        Assert.Equal(
+            new ContainerImageDigest("redis:7", null),
+            Assert.Single(await ResolveAsync(process, new ImageDigestSource(s_containerA))));
+        Assert.Equal("image", process.Calls[^1][0]);
     }
 
     [Theory]

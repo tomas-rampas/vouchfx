@@ -3,15 +3,17 @@
 // The reproducibility envelope records, for a single scenario, the verbatim
 // evidence needed to reason about *what the run depended on* without ever
 // capturing a secret VALUE:
-//   • every distinct secret REFERENCE (the ${secret:src/path} token), hashed;
+//   • every distinct secret REFERENCE the producer supplies (the ${secret:src/path}
+//     token), hashed;
 //   • the content hash of every applied seed fixture; and
 //   • the engine version, the registered provider versions and the container images
 //     with their registry digests, when the producer supplies them.
 // Variable VALUES are never recorded: they can hold sensitive data.
 //
 // Secret safety (§17 — the headline guarantee of this task):
-//   • This type is built from secret REFERENCE TEXT, FIXTURE CONTENT HASHES, versions
-//     and image references/digests only, and the secret RESOLVER is NEVER invoked here.
+//   • This type is built from secret REFERENCE TEXT, FIXTURE PATHS AND CONTENT HASHES,
+//     versions and image references/digests only, and the secret RESOLVER is NEVER
+//     invoked here.
 //     Reference text, content hashes and versions cannot hold a resolved secret.  An
 //     image reference can, so the runner redacts resolved values from it before it
 //     builds the envelope.  Hashing the reference (not the value) means the same
@@ -150,9 +152,9 @@ public sealed record ContainerImageDigest(
 
 /// <summary>
 /// The reproducibility envelope for a single scenario (§17, docs/02 §3.2.2):
-/// a hash of every distinct secret reference, the content hash of every applied
-/// fixture, and the engine, provider and image versions the run used, with no
-/// resolved secret material and no variable values.
+/// a hash of every distinct secret reference the producer supplies, the content hash
+/// of every applied fixture, and the engine, provider and image versions the run used,
+/// with no resolved secret material and no variable values.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -207,9 +209,9 @@ public sealed record ReproducibilityEnvelope(
     public IReadOnlyList<ProviderVersionRecord>? Providers { get; init; }
 
     /// <summary>
-    /// The container images of the topology, ordered by reference; or <see langword="null"/>
-    /// when the producer did not record them. The producer must redact any resolved secret value
-    /// from a reference before it sets this.
+    /// The container images of the topology, ordered by reference as looked up, before redaction;
+    /// or <see langword="null"/> when the producer did not record them. The producer must redact
+    /// any resolved secret value from a reference before it sets this.
     /// </summary>
     [JsonPropertyName("images")]
     public IReadOnlyList<ContainerImageDigest>? Images { get; init; }
