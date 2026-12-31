@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Npgsql;
+using Vouchfx.Engine.Abstractions.Reproducibility;
 using Vouchfx.Engine.Abstractions.Secrets;
 
 namespace Vouchfx.Engine.Orchestration.Environments;
@@ -14,6 +15,7 @@ internal sealed class ComposeLease : IKeptTopology
     private static readonly string[] s_contextArguments = { "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}" };
     private static readonly string[] s_configArguments = { "config", "--format", "json" };
     private static readonly string[] s_upArguments = { "up", "--detach", "--build" };
+    private static readonly string[] s_containersArguments = { "ps", "--all", "--quiet" };
     private const string HealthInspectionTemplate = """
         {{json (index .Config.Labels "com.docker.compose.project")}}
         {{json (index .Config.Labels "com.docker.compose.service")}}
@@ -48,6 +50,7 @@ internal sealed class ComposeLease : IKeptTopology
     }
 
     public EnvironmentStatePolicy StatePolicy => EnvironmentStatePolicy.FreshOwned;
+    public IReadOnlyList<ContainerImageDigest> ImageDigests { get; private init; } = Array.Empty<ContainerImageDigest>();
     public IReadOnlyList<SecurityConfirmation> SecurityConfirmations => Array.Empty<SecurityConfirmation>();
     public IReadOnlyList<EndpointSelectionNotice> EndpointSelectionNotices => Array.Empty<EndpointSelectionNotice>();
     public IReadOnlyList<EndpointTrustNotice> EndpointTrustNotices => Array.Empty<EndpointTrustNotice>();
@@ -132,7 +135,13 @@ internal sealed class ComposeLease : IKeptTopology
                 await WaitPostgresAsync(connection, startup.Token).ConfigureAwait(false);
                 discovered[name] = connection;
             }
-            return new ComposeLease(configuration, process, environment, project, journal, json, ownership, discovered);
+            // The environment is ready, so its start-up deadline no longer applies: only the caller's
+            // token may end this lookup with an exception.
+            var images = await lease.ResolveImageDigestsAsync(ct).ConfigureAwait(false);
+            return new ComposeLease(configuration, process, environment, project, journal, json, ownership, discovered)
+            {
+                ImageDigests = images,
+            };
         }
         catch (Exception primary)
         {
@@ -172,6 +181,16 @@ internal sealed class ComposeLease : IKeptTopology
     private Task<string> RunAsync(string[] command, CancellationToken ct)
         => RunCheckedAsync(_process, SnapshotArguments(_configuration, _project).Concat(command).ToArray(),
             _configuration.ProjectDirectory, _environment, ct, _nativeModel);
+
+    private Task<IReadOnlyList<ContainerImageDigest>> ResolveImageDigestsAsync(CancellationToken ct)
+        => new ImageDigestResolver(_process, _configuration.ProjectDirectory, _environment).ResolveAsync(
+            async token =>
+            {
+                var inventory = await RunAsync(s_containersArguments, token).ConfigureAwait(false);
+                return inventory.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(id => new ImageDigestSource(id)).ToArray();
+            },
+            ct);
 
     private async Task<IPEndPoint> DiscoverAsync(string service, int port, CancellationToken ct)
     {

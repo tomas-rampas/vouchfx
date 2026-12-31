@@ -11,10 +11,10 @@
 //   non-docker pattern already used for provenance/redaction, we exercise the exact
 //   internal the runner uses — ScenarioRunner.BuildReproducibilityEnvelope — fed by
 //   real StepNodes built from YAML via the live parser + AstBuilder, and a real seed
-//   SQL fixture written to a temp directory.  We then wrap the envelope in the same
-//   ReproducibilityEnvelopeEvent via the same EventStreamJson.ToLine the runner uses
-//   and assert on the emitted line.  The full live end-to-end emission is the
-//   Docker M2 scenario.
+//   SQL fixture written to a temp directory.  We then build the line with
+//   StepEventBuilder.ReproducibilityLine, as the runner does, and assert on it.
+//   ReproducibilityEnvelopeWiringTests covers the emission through RunSuiteAsync; the
+//   full live end-to-end emission is the Docker M2 scenario.
 
 using System;
 using System.Collections.Generic;
@@ -23,6 +23,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Vouchfx.Engine.Abstractions.Events;
 using Vouchfx.Engine.Abstractions.Reproducibility;
 using Vouchfx.Engine.Authoring;
@@ -30,6 +31,7 @@ using Vouchfx.Engine.Authoring.Ast;
 using Vouchfx.Engine.Compilation;
 using Vouchfx.Sdk;
 using Vouchfx.Steps.HttpRest;
+using Vouchfx.Steps.Script.Csharp;
 using Xunit;
 
 namespace Vouchfx.Engine.Runtime.Tests;
@@ -65,22 +67,117 @@ public sealed class ReproducibilityEnvelopeRunnerTests
 
     /// <summary>
     /// Reproduces the runner's per-scenario envelope emission: build the envelope
-    /// via the internal, wrap it in <see cref="ReproducibilityEnvelopeEvent"/> via
-    /// the shared <see cref="EventStreamJson.ToLine{T}"/> — exactly as the runner
-    /// buffers it.
+    /// via the internal, then its line via <see cref="StepEventBuilder.ReproducibilityLine"/>.
     /// </summary>
-    private static string EmitEnvelopeLine(ScenarioAst ast, string? seedBaseDirectory)
+    private static string EmitEnvelopeLine(
+        ScenarioAst ast,
+        string? seedBaseDirectory,
+        StepKindRegistry? registry = null,
+        IReadOnlyList<ContainerImageDigest>? images = null)
+        => StepEventBuilder.ReproducibilityLine(
+            "run-repro-runner",
+            DateTimeOffset.UtcNow,
+            "repro-runner-scenario",
+            ScenarioRunner.BuildReproducibilityEnvelope(
+                ast, seedBaseDirectory, registry: registry, images: images));
+
+    // -------------------------------------------------------------------------
+    // 0. Engine version, provider versions and image digests; no variable values.
+    // -------------------------------------------------------------------------
+
+    private const string OneHttpStepYaml = """
+        steps:
+          - id: call
+            type: http.rest
+            target: api
+            method: GET
+            path: /api
+            expect:
+              status: 200
+        """;
+
+    private static readonly string[] s_envelopeKeys =
     {
-        var envelope = ScenarioRunner.BuildReproducibilityEnvelope(ast, seedBaseDirectory);
-        return EventStreamJson.ToLine(new ReproducibilityEnvelopeEvent
+        "engineVersion", "envSchemaVersion", "fixtures", "images", "providers", "runId",
+        "scenarioId", "schemaVersion", "secretReferences", "ts", "type", "v",
+    };
+
+    private static readonly string s_imageDigest = "sha256:" + new string('a', 64);
+
+    // Listed out of kind order, so the ordering asserted below is the envelope's own.
+    private static readonly StepKindRegistry s_twoProviderRegistry = StepKindRegistry.BuildAndFreeze(
+        new[] { typeof(ScriptCsharpProvider).Assembly, typeof(HttpRestProvider).Assembly });
+
+    [Fact]
+    public void Envelope_CarriesEngineAndProviderVersions()
+    {
+        var line = EmitEnvelopeLine(BuildAst(OneHttpStepYaml), null, s_twoProviderRegistry);
+
+        using var document = JsonDocument.Parse(line);
+        Assert.Equal(
+            HostProviderRegistry.EngineVersion,
+            document.RootElement.GetProperty("engineVersion").GetString());
+
+        var recorded = document.RootElement.GetProperty("providers").EnumerateArray()
+            .Select(p => (Kind: p.GetProperty("kind").GetString(), Version: p.GetProperty("version").GetString()))
+            .ToArray();
+        var expected = s_twoProviderRegistry.All
+            .Select(p => (Kind: (string?)$"{p.Kind.Family}.{p.Kind.Provider}", Version: (string?)p.Metadata.Version))
+            .OrderBy(p => p.Kind, StringComparer.Ordinal)
+            .ToArray();
+        Assert.True(expected.Length >= 2);
+        Assert.Equal(expected, recorded);
+
+        // The scenario has no script step; the registered provider is recorded all the same.
+        Assert.Contains(recorded, p => p.Kind == "script.csharp");
+    }
+
+    [Fact]
+    public void Envelope_CarriesImageDigests()
+    {
+        var line = EmitEnvelopeLine(BuildAst(OneHttpStepYaml), null, s_twoProviderRegistry, new[]
         {
-            RunId = "run-repro-runner",
-            Timestamp = DateTimeOffset.UtcNow,
-            ScenarioId = "repro-runner-scenario",
-            EnvSchemaVersion = envelope.SchemaVersion,
-            SecretReferences = envelope.SecretReferences,
-            Fixtures = envelope.Fixtures,
+            new ContainerImageDigest("postgres:16", s_imageDigest),
+            new ContainerImageDigest("my-local-build:dev", null),
         });
+
+        using var document = JsonDocument.Parse(line);
+        var images = document.RootElement.GetProperty("images").EnumerateArray().ToArray();
+        Assert.Equal(2, images.Length);
+        Assert.Equal("postgres:16", images[0].GetProperty("reference").GetString());
+        Assert.Equal(s_imageDigest, images[0].GetProperty("digest").GetString());
+        Assert.Equal("my-local-build:dev", images[1].GetProperty("reference").GetString());
+        Assert.False(images[1].TryGetProperty("digest", out _));
+    }
+
+    [Fact]
+    public void Envelope_NeverCarriesVariableValues()
+    {
+        const string canary = "variable-value-canary-5b1f";
+        var ast = BuildAst($$"""
+            variables:
+              customer: "{{canary}}"
+            steps:
+              - id: call
+                type: http.rest
+                target: api
+                method: GET
+                path: "/api/{customer}"
+                expect:
+                  status: 200
+            """);
+        Assert.Contains(ast.Variables!.Values, value => Equals(value, canary));
+
+        var line = EmitEnvelopeLine(
+            ast, null, s_twoProviderRegistry, new[] { new ContainerImageDigest("postgres:16", s_imageDigest) });
+
+        Assert.DoesNotContain(canary, line, StringComparison.Ordinal);
+
+        // The exact key set: a field added later for variables fails here, whatever it is called.
+        using var document = JsonDocument.Parse(line);
+        Assert.Equal(
+            s_envelopeKeys,
+            document.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
     // -------------------------------------------------------------------------

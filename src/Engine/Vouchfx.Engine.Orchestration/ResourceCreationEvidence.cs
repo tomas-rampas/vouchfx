@@ -90,4 +90,14 @@ internal static class ResourceCreationEvidence
         // through to its ordinary message heuristics.
         return false;
     }
+
+    /// <summary>
+    /// Returns the container id reported for <paramref name="resourceName"/>, or
+    /// <see langword="null"/> when none is.
+    /// </summary>
+    internal static string? ContainerIdOf(DistributedApplication app, string resourceName)
+        => app.ResourceNotifications.TryGetCurrentState(resourceName, out var resourceEvent)
+            ? resourceEvent.Snapshot.Properties
+                .FirstOrDefault(property => property.Name == ContainerIdPropertyName)?.Value as string
+            : null;
 }

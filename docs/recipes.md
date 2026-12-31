@@ -341,7 +341,7 @@ vouchfx run tests/secure
 - Vault sources are configured at runtime via environment variables (`VAULT_ADDR`, `VAULT_TOKEN` and, optionally, `VAULT_KV_MOUNT`).
 - A `${secret:vault/<kvPath>#<field>}` reference is resolved from Vault at run time, never at compile time. In a step's own field that is immediately before the step executes; the one environment-level field that takes a reference, `security.clientKeyPassword`, resolves earlier — at first use of the certificate material, before any step runs (blueprint [§17.1.1](01_Technical_Architecture_and_Engineering_Blueprint.md#1711-resolution-happens-at-run-time-never-at-compile-time)).
 - In `script.csharp` steps, a resolved secret is available as a `SecretString` (see blueprint [§17](01_Technical_Architecture_and_Engineering_Blueprint.md#17-secrets-and-configuration-management)) — a type that prevents accidental logging or serialization of the value.
-- The reference path (e.g., `vault/database/prod#password`) appears in output and the reproducibility envelope; the resolved value does not.
+- The resolved value does not appear in output. A reference that `script.csharp` code resolves, as in this recipe, is not listed among the step's substitutions, and the reproducibility envelope records no hash for it.
 - For the full Vault configuration and API, see blueprint [§17 (Secrets)](01_Technical_Architecture_and_Engineering_Blueprint.md#17-secrets-and-configuration-management).
 
 ---

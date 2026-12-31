@@ -47,10 +47,13 @@ class Vouchfx.Engine.Abstractions.Events.EventTypes
 record Vouchfx.Engine.Abstractions.Events.ReproducibilityEnvelopeEvent : System.IEquatable<Vouchfx.Engine.Abstractions.Events.ReproducibilityEnvelopeEvent>
   .ctor()
   property System.Collections.Generic.IReadOnlyDictionary<System.String,System.String> CorrelationIds { get; init }
+  property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.ContainerImageDigest> Images { get; init }
   property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest> Fixtures { get; init }
+  property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.ProviderVersionRecord> Providers { get; init }
   property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.SecretReferenceDigest> SecretReferences { get; init }
   property System.DateTimeOffset Timestamp { get; init }
   property System.Int32 Version { get; init }
+  property System.String EngineVersion { get; init }
   property System.String EnvSchemaVersion { get; init }
   property System.String RunId { get; init }
   property System.String ScenarioId { get; init }
@@ -178,18 +181,31 @@ interface Vouchfx.Engine.Abstractions.IStepEventSink
   method System.Void OnStepCompleted(System.String stepId, Vouchfx.Engine.Abstractions.StepOutcome outcome, System.String captureStatus)
   method System.Void OnStepStarted(System.String stepId)
 
+record Vouchfx.Engine.Abstractions.Reproducibility.ContainerImageDigest : System.IEquatable<Vouchfx.Engine.Abstractions.Reproducibility.ContainerImageDigest>
+  .ctor(System.String Reference, System.String Digest)
+  property System.String Digest { get; init }
+  property System.String Reference { get; init }
+
 record Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest : System.IEquatable<Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest>
   .ctor(System.String Reference, System.String ContentHash)
   property System.String ContentHash { get; init }
   property System.String Reference { get; init }
+
+record Vouchfx.Engine.Abstractions.Reproducibility.ProviderVersionRecord : System.IEquatable<Vouchfx.Engine.Abstractions.Reproducibility.ProviderVersionRecord>
+  .ctor(System.String Kind, System.String Version)
+  property System.String Kind { get; init }
+  property System.String Version { get; init }
 
 record Vouchfx.Engine.Abstractions.Reproducibility.ReproducibilityEnvelope : System.IEquatable<Vouchfx.Engine.Abstractions.Reproducibility.ReproducibilityEnvelope>
   .ctor(System.String SchemaVersion, System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.SecretReferenceDigest> SecretReferences, System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest> Fixtures)
   field const System.String CurrentSchemaVersion
   method static System.String HashReference(System.String raw)
   method static Vouchfx.Engine.Abstractions.Reproducibility.ReproducibilityEnvelope Compute(System.Collections.Generic.IEnumerable<Vouchfx.Engine.Abstractions.Secrets.SecretReference> references, System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest> fixtures)
+  property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.ContainerImageDigest> Images { get; init }
   property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.FixtureDigest> Fixtures { get; init }
+  property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.ProviderVersionRecord> Providers { get; init }
   property System.Collections.Generic.IReadOnlyList<Vouchfx.Engine.Abstractions.Reproducibility.SecretReferenceDigest> SecretReferences { get; init }
+  property System.String EngineVersion { get; init }
   property System.String SchemaVersion { get; init }
 
 record Vouchfx.Engine.Abstractions.Reproducibility.SecretReferenceDigest : System.IEquatable<Vouchfx.Engine.Abstractions.Reproducibility.SecretReferenceDigest>

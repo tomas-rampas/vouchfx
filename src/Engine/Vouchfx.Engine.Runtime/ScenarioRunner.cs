@@ -1311,7 +1311,8 @@ public static class ScenarioRunner
                 livePump: livePump,
                 sharedLedger: runSecretLedger,
                 sharedPathLedger: runPathLedger,
-                fileIdentity: fileIdentity).ConfigureAwait(false);
+                fileIdentity: fileIdentity,
+                registry: registry).ConfigureAwait(false);
 
             // The topology came up and every declared block was confirmed — reaching here at all
             // means that (a failure aborts StartAsync). What was confirmed is carried rather than
@@ -2885,7 +2886,8 @@ public static class ScenarioRunner
                         livePump: livePump,
                         sharedLedger: runSecretLedger,
                         sharedPathLedger: runPathLedger,
-                        fileIdentity: fileIdentities?[i]).ConfigureAwait(false);
+                        fileIdentity: fileIdentities?[i],
+                        registry: registry).ConfigureAwait(false);
 
                     authoringRefusalObserved |= execution.AuthoringRefusalObserved;
                     scenarioAssurances[i] = scenarioAssurances[i].Confirming(
@@ -4313,7 +4315,8 @@ public static class ScenarioRunner
             // Named, because the two parameters between here and it (scriptBaseDirectory,
             // livePump) are both optional and both stay at their defaults on this path.
             sharedLedger: sharedLedger,
-            sharedPathLedger: sharedPathLedger).ConfigureAwait(false);
+            sharedPathLedger: sharedPathLedger,
+            registry: registry).ConfigureAwait(false);
 
         TerminalRenderer.Render(buffer, output, diffLookup);
         return verdict;
@@ -4436,6 +4439,10 @@ public static class ScenarioRunner
     /// <see cref="RunSuiteAsync"/>'s per-scenario loop supplies a distinct value, when a
     /// non-first scenario's own directory differs from the shared seed root.
     /// </param>
+    /// <param name="registry">
+    /// The run's frozen provider registry, recorded in the reproducibility envelope. Every
+    /// production caller passes it; <see langword="null"/> leaves the provider list out.
+    /// </param>
     // internal (not private), issue #566: Vouchfx.Engine.Runtime.Tests drives this method
     // DIRECTLY against a fake, zero-dependency IKeptTopology (no SuiteTopology, no
     // HeadlessTopology, no Aspire/DCP call anywhere on this path) so the archive
@@ -4466,11 +4473,12 @@ public static class ScenarioRunner
         LiveEventPump? livePump = null,
         ResolvedSecretLedger? sharedLedger = null,
         SecurityPathDisclosureLedger? sharedPathLedger = null,
-        ScenarioFileIdentity? fileIdentity = null)
+        ScenarioFileIdentity? fileIdentity = null,
+        StepKindRegistry? registry = null)
         => (await RunScenarioExecutionAgainstTopologyAsync(ast, scenarioName, runId, suite,
             assembled, compileReferencePaths, hostResourcePlan, buffer, isolation, output,
             seedBaseDirectory, cancellationToken, scriptBaseDirectory, livePump, sharedLedger,
-            sharedPathLedger, fileIdentity).ConfigureAwait(false)).Verdict;
+            sharedPathLedger, fileIdentity, registry).ConfigureAwait(false)).Verdict;
 
     internal sealed record ScenarioExecutionOutcome(Verdict Verdict, bool AuthoringRefusalObserved = false)
     {
@@ -4495,7 +4503,8 @@ public static class ScenarioRunner
         LiveEventPump? livePump = null,
         ResolvedSecretLedger? sharedLedger = null,
         SecurityPathDisclosureLedger? sharedPathLedger = null,
-        ScenarioFileIdentity? fileIdentity = null)
+        ScenarioFileIdentity? fileIdentity = null,
+        StepKindRegistry? registry = null)
     {
         // isolation.BeginScenarioAsync is called by the suite loop (or is a no-op for RunAsync).
         _ = isolation;
@@ -4716,6 +4725,7 @@ public static class ScenarioRunner
                 output,
                 seedBaseDirectory,
                 fileIdentity,
+                registry,
                 cancellationToken,
                 scriptBaseDirectory: scriptBaseDirectory,
                 livePump: livePump,
@@ -4803,6 +4813,10 @@ public static class ScenarioRunner
     /// <see cref="RunScenarioAgainstTopologyAsync"/>'s parameter of the same name. Threaded
     /// through unchanged to <see cref="BuildReproducibilityEnvelope"/>.
     /// </param>
+    /// <param name="registry">
+    /// The run's provider registry for the reproducibility envelope. Required, so that a new caller
+    /// cannot leave the provider list out by accident.
+    /// </param>
     /// <param name="sharedLedger">
     /// The RUN's <see cref="ResolvedSecretLedger"/> (client-key-password REQ-010), so this
     /// scenario's step accessor records into the same net the topology probe recorded into.
@@ -4827,6 +4841,7 @@ public static class ScenarioRunner
         TextWriter output,
         string? seedBaseDirectory,
         ScenarioFileIdentity? fileIdentity,
+        StepKindRegistry? registry,
         CancellationToken cancellationToken,
         string? scriptBaseDirectory = null,
         LiveEventPump? livePump = null,
@@ -5223,14 +5238,20 @@ public static class ScenarioRunner
 
             // ── Reproducibility envelope (§17, docs/02 §3.2.2, S05-B-03) ──────────
             // Emitted once per scenario, alongside ScenarioCompletedEvent.  Built from
-            // reference text + fixture content ONLY — the secret resolver is never
-            // invoked here, so by construction no resolved secret value can enter the
-            // envelope.  Reuses SeedFixtures.ComputeContentHash for fixture digests.
+            // reference text, fixture content, versions and the images looked up when the
+            // topology started — the secret resolver is never invoked here.  An image
+            // reference is the one input a resolved secret can already be part of (a Compose
+            // file can interpolate it), so it is scrubbed first.
+            // Reuses SeedFixtures.ComputeContentHash for fixture digests.
             // seedBaseDirectory roots the seed-fixture digests (the shared topology's single
             // seed root, unchanged); scriptBaseDirectory roots THIS scenario's own
             // script.csharp file: digest (issue #268) — falls back to seedBaseDirectory when
             // null (every single-scenario caller).
-            var envelope = BuildReproducibilityEnvelope(ast, seedBaseDirectory, scriptBaseDirectory);
+            var images = suite.ImageDigests
+                .Select(image => image with { Reference = sharedLedger?.Scrub(image.Reference) ?? image.Reference })
+                .ToArray();
+            var envelope = BuildReproducibilityEnvelope(
+                ast, seedBaseDirectory, scriptBaseDirectory, registry, images);
             var reproLine = StepEventBuilder.ReproducibilityLine(
                 runId, DateTimeOffset.UtcNow, scenarioName, envelope);
             buffer.Add(reproLine);
@@ -6245,7 +6266,8 @@ public static class ScenarioRunner
     /// Assembles the reproducibility envelope for a scenario (§17, docs/02 §3.2.2,
     /// S05-B-03): the hash of every distinct secret <em>reference</em> across all
     /// steps' substitutable fields, plus the content hash of every applied seed
-    /// fixture.
+    /// fixture, the engine version, the registered provider versions and the
+    /// topology's image digests.
     /// </summary>
     /// <param name="ast">The scenario whose steps and seed block are scanned.</param>
     /// <param name="seedBaseDirectory">
@@ -6262,16 +6284,27 @@ public static class ScenarioRunner
     /// preserving the pre-#268 single-scenario behaviour where the two directories are one
     /// and the same.
     /// </param>
+    /// <param name="registry">
+    /// The run's provider registry. All of its providers are recorded, whether the scenario uses
+    /// them or not. <see langword="null"/> leaves the list out.
+    /// </param>
+    /// <param name="images">
+    /// The images the topology reported when it started, with any resolved secret value already
+    /// scrubbed from their references; this method does no container I/O.
+    /// <see langword="null"/> leaves the list out.
+    /// </param>
     /// <returns>
     /// The assembled <see cref="ReproducibilityEnvelope"/>.
     /// </returns>
     /// <remarks>
     /// <para>
-    /// <strong>Secret-safe by construction (§17 — the headline guarantee):</strong>
-    /// the envelope is built from REFERENCE TEXT and FIXTURE CONTENT only.  The
-    /// secret resolver (<c>ISecretResolver</c>) is never invoked on this code path,
-    /// so there is no mechanism by which a resolved secret value can enter the
-    /// envelope.  Secret references are discovered via the same
+    /// <strong>Secret safety (§17 — the headline guarantee):</strong>
+    /// the envelope is built from secret REFERENCE TEXT, FIXTURE PATHS AND CONTENT HASHES,
+    /// versions and the supplied image references only, and never from variable values.  The
+    /// secret resolver (<c>ISecretResolver</c>) is never invoked here.  Reference text,
+    /// content hashes and versions cannot hold a resolved secret; an image reference can,
+    /// so the runner redacts resolved values from it before it calls this method.
+    /// Secret references are discovered via the same
     /// <see cref="CollectSubstitutableTexts"/> + <see cref="SecretReference.FindAll"/>
     /// scan used for provenance and pre-compile validation, and hashed from
     /// <see cref="SecretReference.Raw"/> (the verbatim token) so the digest is
@@ -6314,7 +6347,9 @@ public static class ScenarioRunner
     internal static ReproducibilityEnvelope BuildReproducibilityEnvelope(
         ScenarioAst ast,
         string? seedBaseDirectory,
-        string? scriptBaseDirectory = null)
+        string? scriptBaseDirectory = null,
+        StepKindRegistry? registry = null,
+        IReadOnlyList<ContainerImageDigest>? images = null)
     {
         // ── 1. Distinct secret references across every substitutable field ──────
         // Reuse the exact compile-time scan used for provenance + validation so the
@@ -6394,7 +6429,16 @@ public static class ScenarioRunner
         }
 
         // Compute() is pure: reference text + fixture digests only, no resolver.
-        return ReproducibilityEnvelope.Compute(references, fixtures);
+        return ReproducibilityEnvelope.Compute(references, fixtures) with
+        {
+            EngineVersion = HostProviderRegistry.EngineVersion,
+            Providers = registry?.All
+                .Select(provider => new ProviderVersionRecord(
+                    $"{provider.Kind.Family}.{provider.Kind.Provider}", provider.Metadata.Version))
+                .OrderBy(provider => provider.Kind, StringComparer.Ordinal)
+                .ToArray(),
+            Images = images,
+        };
     }
 
     /// <summary>

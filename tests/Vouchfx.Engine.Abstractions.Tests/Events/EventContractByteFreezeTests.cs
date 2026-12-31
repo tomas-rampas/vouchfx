@@ -111,6 +111,9 @@ public sealed partial class EventContractFreezeTests
                 Timestamp = timestamp, RunId = "run-1", ScenarioId = "scenario-1", CorrelationIds = correlations,
                 EnvSchemaVersion = "v1", SecretReferences = new[] { new SecretReferenceDigest("env", "sha256:reference") },
                 Fixtures = new[] { new FixtureDigest(escaped, "sha256:fixture"), new FixtureDigest("seed.sql", null) },
+                EngineVersion = "1.2.3",
+                Providers = new[] { new ProviderVersionRecord("http.rest", "1.0.0"), new ProviderVersionRecord(escaped, "2.0.0") },
+                Images = new[] { new ContainerImageDigest("postgres:16", "sha256:image"), new ContainerImageDigest(escaped, null) },
             }),
             Canonical(new ReproducibilityEnvelopeEvent
             {

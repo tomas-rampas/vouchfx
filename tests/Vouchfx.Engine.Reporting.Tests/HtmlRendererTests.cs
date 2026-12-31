@@ -646,6 +646,79 @@ public sealed class HtmlRendererTests
     }
 
     // -------------------------------------------------------------------------
+    // Test 8b: the envelope panel shows the engine version, the providers and the
+    // images, and omits each of them for a stream that does not carry it.
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void Render_EnvelopeVersionsAndImages_AreShownAndEscaped()
+    {
+        var digest = "sha256:" + new string('a', 64);
+        var output = RenderEnvelope(new ReproducibilityEnvelopeEvent
+        {
+            RunId = "run-env",
+            ScenarioId = "versions",
+            EnvSchemaVersion = "v1",
+            SecretReferences = Array.Empty<SecretReferenceDigest>(),
+            Fixtures = Array.Empty<FixtureDigest>(),
+            EngineVersion = "9.8.7<b>",
+            Providers = new[] { new ProviderVersionRecord("http.rest", "3.2.1"), new ProviderVersionRecord("x.y<i>", "1<u>") },
+            Images = new[]
+            {
+                new ContainerImageDigest("postgres:16", digest),
+                new ContainerImageDigest("<script>alert('image')</script>", null),
+            },
+        });
+
+        Assert.Contains("<h4>Engine version</h4><p class=\"mono\">9.8.7&lt;b&gt;</p>", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "<h4>Providers</h4><ul>" + Environment.NewLine
+            + "<li><span class=\"mono\">http.rest</span> version <span class=\"mono\">3.2.1</span></li>",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "<span class=\"mono\">x.y&lt;i&gt;</span> version <span class=\"mono\">1&lt;u&gt;</span>",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "<h4>Container images</h4><ul>" + Environment.NewLine
+            + "<li><span class=\"mono\">postgres:16</span> digest <span class=\"mono\">" + digest + "</span></li>",
+            output,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "<li><span class=\"mono\">&lt;script&gt;alert(&#39;image&#39;)&lt;/script&gt;</span> digest "
+            + "<span class=\"mono\">(no digest recorded)</span></li>",
+            output,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("<script>", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Render_EnvelopeWithoutVersionsAndImages_OmitsTheirHeadings()
+    {
+        var output = RenderEnvelope(new ReproducibilityEnvelopeEvent
+        {
+            RunId = "run-env",
+            ScenarioId = "older-engine",
+            EnvSchemaVersion = "v1",
+            SecretReferences = Array.Empty<SecretReferenceDigest>(),
+            Fixtures = Array.Empty<FixtureDigest>(),
+        });
+
+        Assert.Contains("<h4>Fixtures</h4>", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("<h4>Engine version</h4>", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("<h4>Providers</h4>", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("<h4>Container images</h4>", output, StringComparison.Ordinal);
+    }
+
+    private static string RenderEnvelope(ReproducibilityEnvelopeEvent envelope)
+    {
+        using var writer = new StringWriter();
+        HtmlRenderer.Render(new[] { Line(envelope) }, writer);
+        return writer.ToString();
+    }
+
+    // -------------------------------------------------------------------------
     // Test 9: the scenario heading shows a duration DERIVED from the
     // scenario-started / scenario-completed timestamp delta, because the frozen
     // v1 wire contract never gave ScenarioCompletedEvent a durationMs field. See
@@ -1100,7 +1173,8 @@ public sealed class HtmlRendererTests
     // being written, outside that guard: the provenance thread (captured
     // name/path/matched, substitution placeholder/secretDerived/originStepId), the
     // reproducibility envelope (secret-reference source/referenceHash, fixture
-    // reference/contentHash) and the provider diff. Each row asserts the three outcomes
+    // reference/contentHash, provider kind/version, image reference/digest) and the
+    // provider diff. Each row asserts the three outcomes
     // an unguarded or swallowed read cannot all meet: the line is COUNTED, the document
     // is complete, and the poisoned entry is not rendered with a value the stream never
     // carried.
@@ -1123,6 +1197,10 @@ public sealed class HtmlRendererTests
     [InlineData("secretReferences", """{"source":"env","referenceHash":"h1\uD800"}""", "(unknown)")]
     [InlineData("fixtures", """{"reference":"seed\uD800.sql","contentHash":"c1"}""", "(unknown)")]
     [InlineData("fixtures", """{"reference":"seed.sql","contentHash":"c1\uD800"}""", "(no hash recorded)")]
+    [InlineData("providers", """{"kind":"http\uD800.rest","version":"1.0.0"}""", "(unknown)")]
+    [InlineData("providers", """{"kind":"http.rest","version":"1\uD800"}""", "(unknown)")]
+    [InlineData("images", """{"reference":"app\uD800","digest":"d1"}""", "(unknown)")]
+    [InlineData("images", """{"reference":"app","digest":"d1\uD800"}""", "(no digest recorded)")]
     [InlineData("observation", """{"actual":"x\uD800"}""", "<div class=\"diff\">")]
     public void Render_UnreadableValueInAMaterialisedRead_CountsTheLine_AndRendersNoFabricatedValue(
         string readClass, string poisonedJson, string fabricatedFragment)
@@ -1139,7 +1217,7 @@ public sealed class HtmlRendererTests
             "captured" or "substitutions" =>
                 """{"v":1,"schemaVersion":"v1","type":"step-completed","ts":"2026-01-01T00:00:02Z","runId":"run-m1","stepId":"m1-step","verdict":"PASS","durationMs":3,"""
                 + "\"" + readClass + "\":[" + poisonedJson + "]}",
-            "secretReferences" or "fixtures" =>
+            "secretReferences" or "fixtures" or "providers" or "images" =>
                 """{"v":1,"schemaVersion":"v1","type":"reproducibility-envelope","ts":"2026-01-01T00:00:02Z","runId":"run-m1","scenarioId":"m1-flow","envSchemaVersion":"1","""
                 + "\"" + readClass + "\":[" + poisonedJson + "]}",
 

@@ -157,6 +157,9 @@ internal static class StepEventBuilder
             EnvSchemaVersion = envelope.SchemaVersion,
             SecretReferences = envelope.SecretReferences,
             Fixtures = envelope.Fixtures,
+            EngineVersion = envelope.EngineVersion,
+            Providers = envelope.Providers,
+            Images = envelope.Images,
         });
 
     /// <summary>
