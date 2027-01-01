@@ -684,6 +684,75 @@ public sealed class AstBuilderTests
     }
 
     // =========================================================================
+    // Line break at the end of a name
+    // =========================================================================
+
+    /// <summary>A document with one step that carries the three names an author chooses.</summary>
+    private static E2eDocument DocWithNames(string stepId, string variable, string capture) =>
+        new(
+            Metadata: null,
+            Environment: null,
+            Variables: new Dictionary<string, string>(StringComparer.Ordinal) { [variable] = "x" },
+            Steps: new[]
+            {
+                StepSpecWith(
+                    id: stepId,
+                    type: "http.rest",
+                    capture: new Dictionary<string, CaptureExpr>(StringComparer.Ordinal)
+                    {
+                        [capture] = new CaptureExpr(CaptureFormat.JsonPath, "$.id"),
+                    }),
+            });
+
+    [Theory]
+    [InlineData("s1\n", "v", "c", "s1\n", @"s1\u000a")]
+    [InlineData("s1", "v\n", "c", "(variables)", @"v\u000a")]
+    [InlineData("s1", "v", "c\n", "s1", @"c\u000a")]
+    public void Build_NameEndingInLineBreak_Throws(
+        string stepId, string variable, string capture, string expectedStepId, string shown)
+    {
+        var registry = RegistryWith(new StubProvider("http", "rest"));
+
+        var ex = Assert.Throws<AstBuildException>(
+            () => AstBuilder.Build(DocWithNames(stepId, variable, capture), registry));
+
+        // The property keeps the raw id; only the message is escaped.
+        Assert.Equal(expectedStepId, ex.StepId);
+        Assert.Contains($"'{shown}' may not contain a line break", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("svc::x\n", "c", @"svc::x\u000a")]
+    [InlineData("v", "conn::y\n", @"conn::y\u000a")]
+    public void Build_ReservedNameEndingInLineBreak_KeepsTheReservedReason(
+        string variable, string capture, string shown)
+    {
+        var registry = RegistryWith(new StubProvider("http", "rest"));
+
+        var ex = Assert.Throws<AstBuildException>(
+            () => AstBuilder.Build(DocWithNames("s1", variable, capture), registry));
+
+        Assert.Contains($"'{shown}' begins with the engine-reserved prefix", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Build_StepIdEndingInLineBreakBesideTheSameId_ReportsTheLineBreak()
+    {
+        var registry = RegistryWith(new StubProvider("http", "rest"));
+        var doc = DocWith(
+            StepSpecWith(id: "a", type: "http.rest"),
+            StepSpecWith(id: "a\n", type: "http.rest"));
+
+        var ex = Assert.Throws<AstBuildException>(() => AstBuilder.Build(doc, registry));
+
+        Assert.Equal("a\n", ex.StepId);
+        Assert.Contains("line break", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("duplicate", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // =========================================================================
     // Helpers — document and step spec factories
     // =========================================================================
 

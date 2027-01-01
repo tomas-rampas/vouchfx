@@ -1,6 +1,5 @@
-using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
+using Vouchfx.Engine.Abstractions;
 using Vouchfx.Engine.Abstractions.Secrets;
 using Vouchfx.Engine.Authoring.Ast;
 
@@ -51,7 +50,7 @@ internal static class UnsubstitutablePlaceholders
                     }
 
                     messages.Add(
-                        $"step '{Printable(node.Id)}': the placeholder '{{{Printable(name)}}}' cannot be substituted in "
+                        $"step '{AuthoredTextEscaper.Escape(node.Id)}': the placeholder '{{{AuthoredTextEscaper.Escape(name)}}}' cannot be substituted in "
                         + $"this field and would not be replaced by its value. {remedy}: use only letters, "
                         + $"digits and underscores, and do not start with a digit (field '{field.Location}')");
                 }
@@ -74,14 +73,14 @@ internal static class UnsubstitutablePlaceholders
         }
 
         foreach (var name in ast.Variables.Keys)
-            Declare(name, $"Rename the variable '{Printable(name)}'");
+            Declare(name, $"Rename the variable '{AuthoredTextEscaper.Escape(name)}'");
         foreach (var name in ast.Steps.SelectMany(step => step.Capture.Keys))
-            Declare(name, $"Rename the capture '{Printable(name)}'");
+            Declare(name, $"Rename the capture '{AuthoredTextEscaper.Escape(name)}'");
         foreach (var requirement in hostResources.Select(entry => entry.Requirement))
         {
             if (requirement.Kind is not (ScenarioRunner.WebhookListenerKind or ScenarioRunner.OtlpReceiverKind))
                 continue;
-            var remedy = $"Rename the listener or receiver '{Printable(requirement.VarName)}'";
+            var remedy = $"Rename the listener or receiver '{AuthoredTextEscaper.Escape(requirement.VarName)}'";
             Declare(requirement.VarName, remedy);
             Declare(requirement.VarName + ScenarioRunner.ContainerVarSuffix, remedy);
         }
@@ -100,40 +99,6 @@ internal static class UnsubstitutablePlaceholders
             ? new[] { text }
             : text.Split(references.Select(reference => reference.Raw).ToArray(), StringSplitOptions.None);
     }
-
-    /// <summary>
-    /// The text with each control, line-separator, paragraph-separator and format character shown
-    /// as an escape, so that authored text cannot break or reorder a line of output.
-    /// </summary>
-    private static string Printable(string text)
-    {
-        var printable = new StringBuilder(text.Length);
-        for (var index = 0; index < text.Length; index++)
-        {
-            var length = char.IsSurrogatePair(text, index) ? 2 : 1;
-            if (NeedsEscape(text, index))
-            {
-                foreach (var unit in text.AsSpan(index, length))
-                    printable.Append("\\u").Append(((int)unit).ToString("x4", CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                printable.Append(text, index, length);
-            }
-
-            index += length - 1;
-        }
-
-        return printable.ToString();
-    }
-
-    /// <summary>Classifies the whole code point at <paramref name="index"/>, not one half of a pair.</summary>
-    private static bool NeedsEscape(string text, int index) =>
-        char.IsControl(text, index)
-        || CharUnicodeInfo.GetUnicodeCategory(text, index)
-            is UnicodeCategory.LineSeparator
-            or UnicodeCategory.ParagraphSeparator
-            or UnicodeCategory.Format;
 
     private static bool MatchesWhole(Regex pattern, string placeholder)
     {

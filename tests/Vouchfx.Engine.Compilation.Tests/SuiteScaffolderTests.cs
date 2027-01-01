@@ -318,6 +318,19 @@ public sealed class SuiteScaffolderTests
     }
 
     [Fact]
+    public void Generate_StepIdEndingInLineBreak_Throws()
+    {
+        var ex = Assert.Throws<ScaffoldException>(() =>
+            SuiteScaffolder.Generate(
+                BuildHttpAndPostgresRegistry(),
+                new ScaffoldIntent(
+                    Steps: new[] { new ScaffoldStepIntent("get-api\n", "http.rest") })));
+
+        Assert.Contains(@"'get-api\u000a'", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Generate_LabelWithNewlines_StaysSingleLineComment()
     {
         // Labels must not inject multi-line content into the YAML comment header.

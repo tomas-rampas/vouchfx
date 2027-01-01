@@ -4,6 +4,8 @@
 // Carries the step identifier and the 1-based source position from the YAML
 // node so that diagnostic messages name the author-visible location.
 
+using Vouchfx.Engine.Abstractions;
+
 namespace Vouchfx.Engine.Authoring;
 
 /// <summary>
@@ -16,7 +18,9 @@ namespace Vouchfx.Engine.Authoring;
 /// The exception message is formatted as
 /// <c>"(line N, col C): step 'id': &lt;reason&gt;"</c> so that it is immediately
 /// actionable in CI output and IDE terminals without requiring the caller to
-/// inspect the structured properties.
+/// inspect the structured properties. Control characters in the step id and the reason are shown
+/// as <c>\uXXXX</c> escapes (see <see cref="AuthoredTextEscaper"/>), because both echo authored
+/// text; <see cref="StepId"/> keeps the raw value.
 /// </para>
 /// <para>
 /// <see cref="Line"/> and <see cref="Column"/> are 1-based positions sourced
@@ -85,9 +89,9 @@ public sealed class AstBuildException : Exception
             : string.Empty;
 
         var stepPart = stepId is not null
-            ? $"step '{stepId}': "
+            ? $"step '{AuthoredTextEscaper.Escape(stepId)}': "
             : string.Empty;
 
-        return $"{location}{stepPart}{reason}";
+        return $"{location}{stepPart}{AuthoredTextEscaper.Escape(reason)}";
     }
 }

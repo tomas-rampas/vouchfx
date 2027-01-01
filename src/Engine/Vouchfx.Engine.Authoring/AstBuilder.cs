@@ -36,23 +36,8 @@ namespace Vouchfx.Engine.Authoring;
 /// </remarks>
 public static class AstBuilder
 {
-    /// <summary>
-    /// All engine-reserved <c>Vars</c> key prefixes that authors must not use for
-    /// capture variable names or <c>variables:</c> block entries (M-A security fix).
-    /// </summary>
-    /// <remarks>
-    /// Sourced from <see cref="VarKeys"/> constants so the enforcement and the
-    /// documentation remain in sync.  Checked at AST build time so the rejection
-    /// is a deterministic compile-time error, not a silent runtime overwrite.
-    /// </remarks>
-    private static readonly string[] s_reservedPrefixes =
-    {
-        VarKeys.ServicesPrefix,
-        VarKeys.ConnectionsPrefix,
-        VarKeys.OutcomePrefix,
-        VarKeys.CaptureStatusPrefix,
-        VarKeys.AttemptsPrefix,
-    };
+    /// <summary>Stands in for the step id in an error about the <c>variables</c> block.</summary>
+    private const string VariablesStepId = "(variables)";
 
     /// <summary>
     /// Normalises <paramref name="doc"/> into a <see cref="ScenarioAst"/> using
@@ -72,7 +57,9 @@ public static class AstBuilder
     /// <exception cref="AstBuildException">
     /// Thrown for any step that has an unknown, bare (non-dotted), or
     /// otherwise invalid type string, an unrecognised <c>verifyMode</c> token,
-    /// or an unparseable <c>timeout</c> value.
+    /// or an unparseable <c>timeout</c> value; for a duplicate step id; for a variable or
+    /// capture name that begins with an engine-reserved prefix; and for a step id, variable
+    /// name or capture name that ends in a line break.
     /// </exception>
     public static ScenarioAst Build(E2eDocument doc, StepKindRegistry registry)
     {
@@ -86,6 +73,7 @@ public static class AstBuilder
         foreach (var varName in rawVariables.Keys)
         {
             CheckReservedPrefix(varName, context: "variables");
+            CheckLineBreakAtEnd(varName, $"variables key '{varName}'", VariablesStepId, line: 0, col: 0);
         }
 
         var variables = rawVariables;
@@ -99,6 +87,10 @@ public static class AstBuilder
         var nodes = new List<StepNode>(doc.Steps.Count);
         foreach (var step in doc.Steps)
         {
+            // Before the duplicate check, so that a repeated id still reports its line break.
+            CheckLineBreakAtEnd(step.Id, $"step id '{step.Id}'", step.Id,
+                step.RawNode.Start.Line, step.RawNode.Start.Column);
+
             var sanitised = CsxFragment.SanitiseId(step.Id);
             if (seenSanitised.TryGetValue(sanitised, out var collidingRaw))
             {
@@ -148,6 +140,8 @@ public static class AstBuilder
         {
             CheckReservedPrefix(captureKey, context: "capture", stepId: step.Id,
                 line: step.RawNode.Start.Line, col: step.RawNode.Start.Column);
+            CheckLineBreakAtEnd(captureKey, $"capture key '{captureKey}'", step.Id,
+                step.RawNode.Start.Line, step.RawNode.Start.Column);
         }
 
         var capture = rawCapture;
@@ -274,19 +268,35 @@ public static class AstBuilder
         long line = 0,
         long col = 0)
     {
-        var matchedPrefix = s_reservedPrefixes
-            .FirstOrDefault(p => name.StartsWith(p, StringComparison.Ordinal));
+        var matchedPrefix = ReservedVariablePrefixes.Find(name);
 
         if (matchedPrefix is null)
             return;
 
         throw new AstBuildException(
-            stepId ?? "(variables)",
+            stepId ?? VariablesStepId,
             line,
             col,
             $"{context} key '{name}' begins with the engine-reserved prefix '{matchedPrefix}' " +
             $"and cannot be used as an author-defined name; this prefix is reserved for " +
             $"internal engine bookkeeping (see VarKeys).");
+    }
+
+    // -------------------------------------------------------------------------
+    // Line break at the end of a name
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Throws <see cref="AstBuildException"/> when <paramref name="name"/> ends in a line feed.
+    /// </summary>
+    /// <remarks>
+    /// The schema refuses a line feed anywhere else in these names. It accepts one at the end,
+    /// because the .NET <c>$</c> anchor also matches before a final line feed.
+    /// </remarks>
+    private static void CheckLineBreakAtEnd(string name, string subject, string stepId, long line, long col)
+    {
+        if (name.EndsWith('\n'))
+            throw new AstBuildException(stepId, line, col, $"{subject} may not contain a line break");
     }
 
     // -------------------------------------------------------------------------

@@ -677,6 +677,23 @@ public sealed class SecurityProfileRegistryTests
         Assert.Equal(message, JsonSerializer.Deserialize<string>(JsonSerializer.Serialize(message)));
     }
 
+    /// <summary>
+    /// The value is cut first and escaped afterwards, so the bound and the total count the
+    /// characters the author wrote, as in <c>SchemaErrorCollector.TruncateForDisplay</c>.
+    /// </summary>
+    [Fact]
+    public void UnknownProfileMessage_ControlCharacter_IsEscaped()
+    {
+        const int bound = SecurityProfileRegistry.MaxOffendingValueChars;
+
+        Assert.Contains(@"'mt\u000als'", SecurityProfileRegistry.BuiltIn.DescribeUnknownProfile("mt\nls"),
+            System.StringComparison.Ordinal);
+
+        var longProfile = "\n" + new string('a', bound);
+        Assert.Contains($@"'\u000a{new string('a', bound - 1)}... ({bound + 1} chars total)'",
+            SecurityProfileRegistry.BuiltIn.DescribeUnknownProfile(longProfile), System.StringComparison.Ordinal);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────────
 
     private const string TestOnlyProfileName = "acme-sasl";

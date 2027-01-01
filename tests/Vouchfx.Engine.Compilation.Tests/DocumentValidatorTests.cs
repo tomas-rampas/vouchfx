@@ -299,6 +299,26 @@ public sealed class DocumentValidatorTests
     }
 
     /// <summary>
+    /// The schema's type pattern also accepts a line break at the end, so the message must
+    /// escape the value it echoes.
+    /// </summary>
+    [Fact]
+    public void Validate_UnknownStepType_EndingInLineBreak_IsEscapedInTheMessage()
+    {
+        const string yaml = """
+            steps:
+              - id: call-unknown
+                type: "no-such.provider\n"
+                target: orders-api
+            """;
+
+        var error = Assert.Single(DocumentValidator.Validate(yaml, _registry).Errors);
+
+        Assert.Contains(@"unknown step type 'no-such.provider\u000a'", error.Message, System.StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", error.Message, System.StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A document whose steps all use KNOWN, registered types and are otherwise
     /// valid must remain valid — the unknown-step-type cross-check must never
     /// produce a false positive against a real provider. Exercised across two

@@ -82,6 +82,12 @@
     <Compile Include="..\Vouchfx.Engine.Authoring\YamlDepthGuard.Scan.cs" Link="Shared\YamlDepthGuard.Scan.cs" />
   </ItemGroup>
 
+  <!-- One list of reserved variable-name prefixes for the AST builder and the schema diagnostics.
+       It depends only on VarKeys. -->
+  <ItemGroup>
+    <Compile Include="..\Vouchfx.Engine.Authoring\ReservedVariablePrefixes.cs" Link="Shared\ReservedVariablePrefixes.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" />
     <PackageReference Include="JsonSchema.Net" />

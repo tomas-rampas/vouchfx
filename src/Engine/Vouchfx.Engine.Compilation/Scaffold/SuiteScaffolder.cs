@@ -9,6 +9,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Vouchfx.Engine.Abstractions;
 using Vouchfx.Engine.Compilation.Schema;
 using Vouchfx.Sdk;
 
@@ -23,9 +24,11 @@ public static partial class SuiteScaffolder
     /// <summary>
     /// Root language schema step-id pattern (<c>^[A-Za-z_][A-Za-z0-9_-]*$</c>).
     /// Kept in lock-step with <c>root-language-schema.json</c> so scaffold fails closed
-    /// rather than emitting YAML that DocumentValidator would reject.
+    /// rather than emitting YAML that DocumentValidator would reject. It is stricter at the end
+    /// of the id: <c>\z</c> refuses a final line feed, which <c>$</c> accepts and the AST
+    /// builder refuses.
     /// </summary>
-    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_-]*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_-]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex StepIdPattern();
 
     /// <summary>Default OCI image for scaffolded services.</summary>
@@ -238,7 +241,7 @@ public static partial class SuiteScaffolder
             if (!StepIdPattern().IsMatch(step.Id))
             {
                 throw new ScaffoldException(
-                    $"Step id '{step.Id}' is invalid; ids must match "
+                    $"Step id '{AuthoredTextEscaper.Escape(step.Id)}' is invalid; ids must match "
                     + "^[A-Za-z_][A-Za-z0-9_-]*$ (letter or underscore first, then "
                     + "letters, digits, underscores, or hyphens).");
             }
