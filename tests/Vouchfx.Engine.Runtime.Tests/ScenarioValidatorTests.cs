@@ -538,6 +538,27 @@ public sealed class ScenarioValidatorTests
         AssertNames(variable, "call", "body", @"order\u000did");
         Assert.Contains(@"Rename the variable 'order\u000did'", variable, StringComparison.Ordinal);
         Assert.DoesNotContain("\r", variable, StringComparison.Ordinal);
+
+        var capture = Assert.Single(PlaceholderRefusals(HttpService + """
+            steps:
+              - id: create
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                capture:
+                  "order\rid": $.id
+              - id: fetch
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                body: "{order\rid}"
+            """));
+
+        AssertNames(capture, "fetch", "body", @"order\u000did");
+        Assert.Contains(@"Rename the capture 'order\u000did'", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r", capture, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1724,7 +1724,7 @@ A variable or capture name contains a line break (the line feed character). Whic
 
 **Fix:**
 
-Remove the line break from the name. It can come from `\n` in a double-quoted key, or from a block scalar used as a key:
+Remove the line break from the name. It can come from `\n` in a double-quoted name, or from a block scalar (`|`) used as the name; a step `id` is a value, and a variable or capture name is a key. For a variable name:
 
 ```yaml
 # Refused: the quoted key ends in a line break

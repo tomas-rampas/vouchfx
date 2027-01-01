@@ -87,7 +87,7 @@ public static class AstBuilder
         var nodes = new List<StepNode>(doc.Steps.Count);
         foreach (var step in doc.Steps)
         {
-            // Before the duplicate check, so that a repeated id still reports its line break.
+            // Checked per step, before the id is used for anything else.
             CheckLineBreakAtEnd(step.Id, $"step id '{step.Id}'", step.Id,
                 step.RawNode.Start.Line, step.RawNode.Start.Column);
 

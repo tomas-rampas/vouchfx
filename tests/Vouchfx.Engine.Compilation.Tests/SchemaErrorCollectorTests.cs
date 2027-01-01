@@ -415,8 +415,7 @@ public sealed class SchemaErrorCollectorTests
     }
 
     /// <summary>
-    /// Uses JSON instances, because the YAML-to-JSON bridge fails on an escape character before
-    /// any message can echo it.
+    /// Uses JSON instances, so that each message kind is tested with a minimal schema of its own.
     /// </summary>
     [Theory]
     [InlineData("\n", @"\u000a")]
@@ -451,6 +450,20 @@ public sealed class SchemaErrorCollectorTests
             Assert.Equal(expected, error.Message);
             Assert.DoesNotContain(error.Message, char.IsControl);
         }
+    }
+
+    [Fact]
+    public void NameDisplay_ControlCharacterInLongName_IsCutBeforeItIsEscaped()
+    {
+        var name = "\n" + new string('a', 200);
+
+        var error = Assert.Single(SchemaErrorCollector.CollectErrors(Evaluate(
+            """{"unevaluatedProperties":false}""",
+            $$"""{ {{JsonSerializer.Serialize(name)}}:1 }""")));
+
+        Assert.Equal(
+            @"[unevaluatedProperties] Unknown property '\u000a" + new string('a', 199) + "... (201 chars total)'",
+            error.Message);
     }
 
     private const string ThreeBranchOneOfSchema = """
