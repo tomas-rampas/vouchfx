@@ -18,6 +18,15 @@ release cadence, unlike the provider contract.
 - Testing a step provider? Reference
   **[`Vouchfx.Sdk.Testing`](https://www.nuget.org/packages/Vouchfx.Sdk.Testing)**.
 
+## Calling `CsxAssembler.Assemble` directly
+
+When you pass several steps and one ends as Fail, the later steps still run. Both overloads
+behave this way.
+
+YAML suites differ: there, a failed step stops its scenario unless it sets
+`continueOnFailure: true`. The engine's YAML pipeline applies that rule. `Assemble` has no
+public switch for it.
+
 ## Schema and catalogue export
 
 In-process hosts (MCP, custom runners, documentation pipelines) should treat the **running

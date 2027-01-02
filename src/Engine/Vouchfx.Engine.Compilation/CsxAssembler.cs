@@ -102,11 +102,12 @@ public sealed record StepCompilePlan(
         Array.Empty<StepCaptureDependency>();
 
     /// <summary>
-    /// The step's <c>continueOnFailure</c> (§4). When <see langword="false"/> (the default) and
-    /// the step's final verdict is <c>Fail</c>, the later steps of the scenario are not executed
-    /// and end <c>Inconclusive</c> (§12.1, upstream-step-failed).
+    /// When <see langword="true"/> and the step's final verdict is <c>Fail</c>, the later steps of
+    /// the scenario are not executed and end <c>Inconclusive</c> (§12.1, upstream-step-failed).
+    /// <see langword="false"/> is the default, so plans built outside the engine do not stop. The
+    /// YAML pipeline sets it for each step without <c>continueOnFailure: true</c> (§4).
     /// </summary>
-    internal bool ContinueOnFailure { get; init; }
+    internal bool StopsScenarioOnFail { get; init; }
 }
 
 /// <summary>A captured variable a step reads, and the step that should have captured it.</summary>
@@ -196,6 +197,11 @@ public static class CsxAssembler
     /// namespace string, or when two <see cref="CsxFragment.RequiredHelpers"/>
     /// entries share a class name but have different source text.
     /// </exception>
+    /// <remarks>
+    /// A step whose verdict is <c>Fail</c> does not stop the later steps: they still run. In a
+    /// YAML suite a failed step stops its scenario unless it sets <c>continueOnFailure: true</c>;
+    /// the engine's YAML pipeline applies that rule, not this method.
+    /// </remarks>
     public static AssembledScript Assemble(
         IReadOnlyList<(string StepId, CsxFragment Fragment)> steps)
     {
@@ -238,6 +244,11 @@ public static class CsxAssembler
     /// namespace string, or when two <see cref="CsxFragment.RequiredHelpers"/>
     /// entries share a class name but have different source text.
     /// </exception>
+    /// <remarks>
+    /// A step whose verdict is <c>Fail</c> does not stop the later steps: they still run. In a
+    /// YAML suite a failed step stops its scenario unless it sets <c>continueOnFailure: true</c>;
+    /// the engine's YAML pipeline applies that rule, not this method.
+    /// </remarks>
     public static AssembledScript Assemble(IReadOnlyList<StepCompilePlan> steps)
     {
         ArgumentNullException.ThrowIfNull(steps);
@@ -261,7 +272,7 @@ public static class CsxAssembler
         var blocks = new List<string>(steps.Count);
         var stepIds = new List<string>(steps.Count);
 
-        // True once an earlier step can stop the scenario by failing (continueOnFailure: false).
+        // True once an earlier step can stop the scenario by failing (StopsScenarioOnFail).
         var canBeStopped = false;
 
         for (var stepIndex = 0; stepIndex < steps.Count; stepIndex++)
@@ -322,8 +333,8 @@ public static class CsxAssembler
             //   declares no timeout).
             // RETRY: wrap it in the engine-owned polling loop (§7).
             // Either is then guarded when the step reads an earlier step's capture (§12.1).
-            // The outermost guard, for a step after one that can stop the scenario, skips it
-            // once such a step has failed (§4 continueOnFailure).
+            // The outermost guard, for a step after one that stops the scenario on Fail, skips
+            // it once such a step has failed (StopsScenarioOnFail).
             var block = plan.Retry
                 ? WrapForRetry(stepId, fragment.StatementBlock, plan.TimeoutMs, plan.PollIntervalMs)
                 : WrapForImmediate(stepId, fragment.StatementBlock, plan.TimeoutMs);
@@ -334,7 +345,7 @@ public static class CsxAssembler
 
             blocks.Add(block);
 
-            if (!plan.ContinueOnFailure && stepIndex < steps.Count - 1)
+            if (plan.StopsScenarioOnFail && stepIndex < steps.Count - 1)
             {
                 blocks.Add(StopScenarioOnFail(stepId));
                 canBeStopped = true;
@@ -742,9 +753,9 @@ public static class CsxAssembler
     }
 
     /// <summary>
-    /// Emits the block that follows a step without <c>continueOnFailure: true</c>: when the
-    /// step's final outcome is <c>Fail</c>, it stops the scenario. A skipped step is
-    /// <c>Inconclusive</c>, so the observation keeps naming the step that failed.
+    /// Emits the block that follows a step with <see cref="StepCompilePlan.StopsScenarioOnFail"/>
+    /// set: when the step's final outcome is <c>Fail</c>, it stops the scenario. A skipped step
+    /// is <c>Inconclusive</c>, so the observation keeps naming the step that failed.
     /// </summary>
     private static string StopScenarioOnFail(string stepId)
     {
