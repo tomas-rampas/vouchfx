@@ -14,7 +14,8 @@
 //   • end-to-end: assembled script compiles once and runs via collectible ALC
 //   • CompileScenario sugar helper round-trip
 //   • a step with an unmet upstream capture is skipped as Inconclusive
-//   • a failed step stops the scenario unless it sets continueOnFailure
+//   • a failed step stops the scenario when its plan opts in, as the YAML pipeline does
+//   • the later steps of a direct caller run after a failed step
 using Vouchfx.Engine.Abstractions;
 using Vouchfx.Engine.Abstractions.Secrets;
 using Vouchfx.Engine.Abstractions.Traces;
@@ -747,6 +748,52 @@ public sealed class CsxAssemblerTests
         Assert.Contains("__vouchfxStopped", stopping.CsxSource, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Plans built with the public constructor alone, as a caller outside the engine builds them,
+    /// do not stop: the steps after a failed one run and keep their own verdicts.
+    /// </summary>
+    [Fact]
+    public async Task Assemble_DirectPlans_FailedStep_RunsLaterSteps()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        await RunAsync(
+            vars,
+            sink: null,
+            new StepCompilePlan(
+                "check-order", VerdictFragment("check-order", Verdict.Fail),
+                Retry: false, TimeoutMs: null, PollIntervalMs: null),
+            new StepCompilePlan(
+                "later-one", VerdictFragment("later-one", Verdict.Pass),
+                Retry: false, TimeoutMs: null, PollIntervalMs: null),
+            new StepCompilePlan(
+                "later-two", VerdictFragment("later-two", Verdict.EnvironmentError),
+                Retry: false, TimeoutMs: null, PollIntervalMs: null));
+
+        AssertRan(vars, "check_order", Verdict.Fail);
+        AssertRan(vars, "later_one", Verdict.Pass);
+        AssertRan(vars, "later_two", Verdict.EnvironmentError);
+    }
+
+    /// <summary>The <c>(stepId, fragment)</c> overload does not stop after a failed step either.</summary>
+    [Fact]
+    public async Task Assemble_TupleOverload_FailedStep_RunsLaterSteps()
+    {
+        var vars = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        var assembled = CsxAssembler.Assemble(new (string, CsxFragment)[]
+        {
+            ("check-order", VerdictFragment("check-order", Verdict.Fail)),
+            ("later-one", VerdictFragment("later-one", Verdict.Pass)),
+            ("later-two", VerdictFragment("later-two", Verdict.EnvironmentError)),
+        });
+        await RunAssembledAsync(vars, sink: null, assembled, CancellationToken.None);
+
+        AssertRan(vars, "check_order", Verdict.Fail);
+        AssertRan(vars, "later_one", Verdict.Pass);
+        AssertRan(vars, "later_two", Verdict.EnvironmentError);
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private static readonly string[] StoppedRunEvents = new[]
@@ -777,7 +824,10 @@ public sealed class CsxAssemblerTests
         };
     }
 
-    /// <summary>A plan whose block records that it ran and ends with <paramref name="verdict"/>.</summary>
+    /// <summary>
+    /// A plan with <see cref="VerdictFragment"/>'s block that, like a step the YAML pipeline
+    /// compiles, stops the scenario on Fail unless <paramref name="continueOnFailure"/> is set.
+    /// </summary>
     private static StepCompilePlan VerdictPlan(
         string stepId,
         Verdict verdict,
@@ -785,7 +835,15 @@ public sealed class CsxAssemblerTests
         bool retry = false,
         long? timeoutMs = null,
         string prologue = "",
-        string epilogue = "")
+        string epilogue = "") =>
+        new(stepId, VerdictFragment(stepId, verdict, prologue, epilogue), retry, timeoutMs, PollIntervalMs: 10)
+        {
+            StopsScenarioOnFail = !continueOnFailure,
+        };
+
+    /// <summary>A fragment whose block records that it ran and ends with <paramref name="verdict"/>.</summary>
+    private static CsxFragment VerdictFragment(
+        string stepId, Verdict verdict, string prologue = "", string epilogue = "")
     {
         var safeId = CsxFragment.SanitiseId(stepId);
         var block = $$"""
@@ -797,11 +855,7 @@ public sealed class CsxAssemblerTests
                 {{epilogue}}
             }
             """;
-        return new StepCompilePlan(
-            stepId, new CsxFragment(EmptyStrings, EmptyStrings, block), retry, timeoutMs, PollIntervalMs: 10)
-        {
-            ContinueOnFailure = continueOnFailure,
-        };
+        return new CsxFragment(EmptyStrings, EmptyStrings, block);
     }
 
     private static void AssertRan(Dictionary<string, object?> vars, string safeId, Verdict expected)
@@ -824,13 +878,19 @@ public sealed class CsxAssemblerTests
         Dictionary<string, object?> vars, IStepEventSink? sink, params StepCompilePlan[] plans) =>
         RunAsync(vars, sink, CancellationToken.None, plans);
 
-    private static async Task RunAsync(
+    private static Task RunAsync(
         Dictionary<string, object?> vars,
         IStepEventSink? sink,
         CancellationToken cancellationToken,
-        params StepCompilePlan[] plans)
+        params StepCompilePlan[] plans) =>
+        RunAssembledAsync(vars, sink, CsxAssembler.Assemble(plans), cancellationToken);
+
+    private static async Task RunAssembledAsync(
+        Dictionary<string, object?> vars,
+        IStepEventSink? sink,
+        AssembledScript assembled,
+        CancellationToken cancellationToken)
     {
-        var assembled = CsxAssembler.Assemble(plans);
         Assert.DoesNotContain("using var", assembled.CsxSource, StringComparison.Ordinal);
 
         var globals = new ScriptGlobalVariables(
@@ -841,7 +901,9 @@ public sealed class CsxAssemblerTests
             NullTraceCaptureAccessor.Instance,
             sink);
         await RoslynScriptCompiler.RunIsolatedAsync(
-            RoslynScriptCompiler.CompileOnce(assembled.CsxSource), globals, cancellationToken: cancellationToken);
+            RoslynScriptCompiler.CompileOnce(assembled.CsxSource, cancellationToken: cancellationToken),
+            globals,
+            cancellationToken: cancellationToken);
     }
 
     private static void AssertSkipped(
