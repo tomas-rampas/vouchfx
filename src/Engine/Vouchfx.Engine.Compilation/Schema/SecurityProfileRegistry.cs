@@ -53,6 +53,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using Vouchfx.Engine.Abstractions;
 
 namespace Vouchfx.Engine.Compilation.Schema;
 
@@ -278,7 +279,8 @@ internal sealed class SecurityProfileRegistry
     // internal, and the assembly's InternalsVisibleTo list is the reachable set.
     /// <summary>
     /// Truncates <paramref name="value"/> to <see cref="MaxOffendingValueChars"/> with a
-    /// "… (N chars total)" tail when it exceeds that bound, returning it unchanged otherwise —
+    /// "… (N chars total)" tail when it exceeds that bound, then escapes the control characters
+    /// of the part that is shown (see <see cref="AuthoredTextEscaper"/>) —
     /// character-for-character the same rendering <c>SchemaErrorCollector.TruncateForDisplay</c>
     /// produces, so an author never sees two spellings of the same truncated value. Never splits
     /// a UTF-16 surrogate pair.
@@ -302,7 +304,7 @@ internal sealed class SecurityProfileRegistry
     {
         if (value.Length <= MaxOffendingValueChars)
         {
-            return value;
+            return AuthoredTextEscaper.Escape(value);
         }
 
         var cut = MaxOffendingValueChars;
@@ -312,7 +314,7 @@ internal sealed class SecurityProfileRegistry
         }
 
         var totalChars = value.Length.ToString(CultureInfo.InvariantCulture);
-        return $"{value[..cut]}... ({totalChars} chars total)";
+        return $"{AuthoredTextEscaper.Escape(value[..cut])}... ({totalChars} chars total)";
     }
 
     /// <summary>

@@ -510,6 +510,23 @@ public sealed class ValidateCommandTests : IDisposable
     }
 
     [Fact]
+    public void Validate_LineBreakInVariableName_CannotStartANewOutputLine()
+    {
+        File.WriteAllText(
+            Path.Combine(_root, "forged-line.e2e.yaml"),
+            "variables:\n  \"x\\nPASS  forged.e2e.yaml\": \"1\"\n" + ValidScenario);
+
+        var sw = new StringWriter();
+        var exitCode = Execute(_root, json: false, sw);
+
+        Assert.Equal(ExitCodes.Inconclusive, exitCode);
+        var text = sw.ToString();
+        Assert.Contains(@"x\u000aPASS  forged.e2e.yaml", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            text.Split('\n'), line => line.StartsWith("PASS", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Execute_DiagnosticWithEmbeddedControlCharacter_Json_StaysByteClean()
     {
         var file = Path.Combine(_root, "hostile.e2e.yaml");

@@ -495,9 +495,10 @@ public sealed class ScenarioValidatorTests
             """);
 
     /// <summary>
-    /// A control character in a declared name cannot start a new line of output. The schema
-    /// refuses a newline inside a variable or capture name, but accepts one at the end; it
-    /// accepts a newline anywhere in a listener name, and a carriage return in all of them.
+    /// A control character in a declared name cannot start a new line of output. A variable or
+    /// capture name cannot contain a newline: the schema refuses one inside the name, and the
+    /// engine refuses one at the end, which the schema accepts. Both accept a newline anywhere
+    /// in a listener name, and a carriage return in all of these names.
     /// </summary>
     [Fact]
     public void ValidateScenario_ControlCharacterInDeclaredName_IsEscapedInTheMessage()
@@ -537,6 +538,27 @@ public sealed class ScenarioValidatorTests
         AssertNames(variable, "call", "body", @"order\u000did");
         Assert.Contains(@"Rename the variable 'order\u000did'", variable, StringComparison.Ordinal);
         Assert.DoesNotContain("\r", variable, StringComparison.Ordinal);
+
+        var capture = Assert.Single(PlaceholderRefusals(HttpService + """
+            steps:
+              - id: create
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                capture:
+                  "order\rid": $.id
+              - id: fetch
+                type: http.rest
+                target: svc
+                method: POST
+                path: /orders
+                body: "{order\rid}"
+            """));
+
+        AssertNames(capture, "fetch", "body", @"order\u000did");
+        Assert.Contains(@"Rename the capture 'order\u000did'", capture, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r", capture, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -642,32 +664,38 @@ public sealed class ScenarioValidatorTests
     }
 
     /// <summary>
-    /// The schema accepts a newline at the end of a capture name. The placeholder is in the body
-    /// because the schema refuses a control character in the path.
+    /// The schema accepts a line break at the end of each of these names, because the .NET
+    /// <c>$</c> anchor also matches before a final line feed. The engine refuses it afterwards.
     /// </summary>
-    [Fact]
-    public void ValidateScenario_NewlineAtEndOfCaptureName_IsEscapedInTheMessage()
+    [Theory]
+    [InlineData(@"call\n", "total", "order")]
+    [InlineData("call", @"total\n", "order")]
+    [InlineData("call", "total", @"order\n")]
+    public void ValidateScenario_LineBreakAtEndOfName_IsRefused(string stepId, string variable, string capture)
     {
-        var message = Assert.Single(PlaceholderRefusals(HttpService + """
+        var yaml = $$"""
+            variables:
+              "{{variable}}": "1"
+
+            """ + HttpService + $$"""
             steps:
-              - id: create
+              - id: "{{stepId}}"
                 type: http.rest
                 target: svc
                 method: POST
                 path: /orders
                 capture:
-                  "order\n": $.id
-              - id: confirm
-                type: http.rest
-                target: svc
-                method: POST
-                path: /confirm
-                body: "{order\n}"
-            """));
+                  "{{capture}}": $.id
+            """;
 
-        AssertNames(message, "confirm", "body", @"order\u000a");
-        Assert.Contains(@"Rename the capture 'order\u000a'", message, StringComparison.Ordinal);
-        Assert.DoesNotContain("\n", message, StringComparison.Ordinal);
+        var result = ScenarioValidator.ValidateScenario(yaml, "line-break.e2e.yaml", s_registry);
+
+        Assert.False(result.IsValid);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(ValidationStage.Parse, diagnostic.Stage);
+        Assert.Contains("line break", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains(@"\u000a", diagnostic.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", diagnostic.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -611,7 +611,7 @@ Every step, regardless of type, may carry the fields below. Defining them once h
 
 | Field | Required | Meaning |
 |---|---|---|
-| **id** | Yes | A unique identifier for the step within the file. Used in reporting and as the anchor for any failure message. |
+| **id** | Yes | A unique identifier for the step within the file. Used in reporting and as the anchor for any failure message. It starts with a letter (`A` to `Z`, `a` to `z`) or an underscore, and continues with letters, digits, underscores and hyphens. It may not contain a line break, at the end included. |
 | **type** | Yes | The kind of step, in dotted `family.provider` form, e.g. `http.rest` or `db-assert.postgres`. Determines which additional fields are valid. A bare family name (with no provider) is not accepted. |
 | **description** | No | A short human-readable explanation shown in test output. |
 | **capture** | No | A map of variable names to extractor expressions; writes values from this step's result into the shared context (see section 6). |
@@ -1605,6 +1605,8 @@ capture:
 
 Name captures with letters, digits and underscores only, and do not start the name with a digit: any other name cannot be used as a placeholder in most fields (§6.2).
 
+A variable or capture name may not contain a line break (the line feed character, `\n` in a double-quoted YAML key), at the end included. `vouchfx validate` and `vouchfx run` refuse the scenario, and the message shows the character as `\u000a`.
+
 ### 6.2 Substituting values
 
 Anywhere a value is expected in a declarative step, a captured or seeded variable can be substituted with brace syntax: `{newUserId}` is replaced, at execution time, by the current value of the `newUserId` variable. Substitution also works with secret references: `{foo}` reads from the context, whilst `${secret:source/path}` resolves from a configured secret source. Both are resolved at step-execution time (never at compile time), ensuring secrets are never baked into the compiled code. Substitution works inside:
@@ -1618,7 +1620,7 @@ Anywhere a value is expected in a declarative step, a captured or seeded variabl
 **Names a placeholder can use.** A name is substituted only if it is made of letters (`A` to `Z`, `a` to `z`), digits and underscores, and does not start with a digit. There is one exception: the `query` field of `cache-assert.elasticsearch` also accepts hyphens after the first character. The language itself accepts other names, such as `order-id` or `order.id`, for a variable, a capture, a webhook listener or an OTLP receiver. If a field that supports substitution contains the placeholder of such a declared name and cannot substitute it, `vouchfx validate` and `vouchfx run` refuse the scenario before it starts any container, and the message names the step, the field and the placeholder. `run` reports the verdict **Inconclusive**; `validate` lists the file as `FAIL`. The exit code is 4, unless another result in the same run already selected a nonzero code. `run --watch` reports the refusal and keeps watching; no verdict changes its exit code (§13.5). To fix it, rename the variable, capture, listener or receiver, for example to `order_id`, and change its placeholders to match.
 
 - A listener or receiver is declared under two names, `<name>` and `<name>_container`. Both are checked. If the scenario is also refused for another reason, these names may be reported only after that is fixed.
-- A declared name that no placeholder uses is not refused, whatever characters it contains.
+- A declared name that no placeholder uses is not refused by this check, whatever characters it contains. Other rules still apply to the name itself (§6.1).
 - Brace text that matches no declared name is not refused by this check. Neither is text inside a `${secret:source/path}` reference.
 - The check does not cover `script.csharp` code or steps from external providers.
 

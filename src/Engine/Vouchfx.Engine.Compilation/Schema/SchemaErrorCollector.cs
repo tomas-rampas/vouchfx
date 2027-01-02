@@ -188,6 +188,7 @@ using System.Linq;
 using System.Text.Json;
 using Json.Schema;
 using Vouchfx.Engine.Abstractions;
+using Vouchfx.Engine.Authoring;
 
 namespace Vouchfx.Engine.Compilation.Schema;
 
@@ -1255,7 +1256,7 @@ internal static class SchemaErrorCollector
         if (IsPropertyNamesPatternShape(keyword, evaluationPath))
         {
             if (TryGetEnvMap(instanceLocation, out _, out _)) return EnvironmentVariableNames.SyntaxMessage;
-            return FormatReservedPrefixError(instanceLocation);
+            return FormatPropertyNameError(instanceLocation);
         }
 
         return $"[{keyword}] {message}";
@@ -1314,8 +1315,9 @@ internal static class SchemaErrorCollector
 
     /// <summary>
     /// True for a <c>propertyNames</c> sub-schema's own <c>pattern</c>
-    /// keyword failure — used by the env-name grammar and by <c>capture</c>'s and
-    /// top-level <c>variables</c>'s reserved-bookkeeping-prefix guard (see VarKeys).
+    /// keyword failure — used by the env-name grammar, by <c>capture</c>'s and
+    /// top-level <c>variables</c>'s reserved-bookkeeping-prefix guard (see VarKeys),
+    /// and by provider fragments such as <c>http.rest</c>'s <c>expect.json</c>.
     /// Unlike the blank-keyword
     /// shapes above, this node's OWN keyword is genuinely <c>pattern</c> (a
     /// real, non-boolean sub-schema), so EvaluationPath is what disambiguates
@@ -1325,13 +1327,8 @@ internal static class SchemaErrorCollector
     /// </summary>
     /// <remarks>
     /// FormatError distinguishes recognized environment maps by their instance scope;
-    /// other current property-name guards retain the reserved-prefix reason. Neither
-    /// dispatch infers the rule from human regex error text — see
-    /// <see cref="FormatReservedPrefixError"/>'s own generic-but-specific
-    /// message, which deliberately never hardcodes the prefix list (because
-    /// that list already lives in one place, VarKeys, and the schema's own
-    /// 'description' — repeating it here would be a THIRD place to keep in
-    /// sync).
+    /// <see cref="FormatPropertyNameError"/> chooses the reason for every other guard from
+    /// the place and the name. Neither infers the rule from human regex error text.
     /// </remarks>
     private static bool IsPropertyNamesPatternShape(string keyword, string evaluationPath)
     {
@@ -1929,20 +1926,38 @@ internal static class SchemaErrorCollector
     }
 
     /// <summary>
-    /// Builds the actionable message for a <c>propertyNames</c>
-    /// reserved-prefix rejection: names the offending key and
-    /// explains WHY, generically — never hardcoding the actual prefix list
-    /// (that authoritative list lives in VarKeys and the schema's own
-    /// 'description'; hardcoding it a third time here is exactly the
-    /// drift risk the class remarks warn against elsewhere in this file).
+    /// Builds the message for a <c>propertyNames</c> pattern rejection outside an <c>env</c>
+    /// map, with the reason that applies to this place and this name.
     /// </summary>
-    private static string FormatReservedPrefixError(string instanceLocation)
+    /// <remarks>
+    /// Only a variable or capture name has known reasons: a reserved prefix, which wins when both
+    /// apply, or a line break, which the <c>.</c> of that pattern does not match. Any other
+    /// pattern belongs to a provider, so the message makes no claim about its cause. The prefix
+    /// list itself is not repeated in the text; the schema's own 'description' carries it.
+    /// </remarks>
+    private static string FormatPropertyNameError(string instanceLocation)
     {
-        var propertyName = TruncateForDisplay(LastPointerSegment(instanceLocation));
+        var name = LastPointerSegment(instanceLocation);
+        var displayName = TruncateForDisplay(name);
 
-        return $"[pattern] Property name '{propertyName}' begins with an engine-reserved bookkeeping " +
-               "prefix - see this field's own description for the reserved prefix list.";
+        if (IsVariableOrCaptureName(instanceLocation))
+        {
+            if (ReservedVariablePrefixes.Find(name) is not null)
+            {
+                return $"[pattern] Property name '{displayName}' begins with an engine-reserved bookkeeping " +
+                       "prefix - see this field's own description for the reserved prefix list.";
+            }
+
+            if (name.Contains('\n'))
+                return $"[pattern] Property name '{displayName}' may not contain a line break.";
+        }
+
+        return $"[pattern] Property name '{displayName}' does not match the name pattern required here.";
     }
+
+    /// <summary>True for exactly <c>/variables/&lt;name&gt;</c> and <c>/steps/&lt;n&gt;/capture/&lt;name&gt;</c>.</summary>
+    private static bool IsVariableOrCaptureName(string instanceLocation) =>
+        instanceLocation.Split('/') is ["", "variables", _] or ["", "steps", _, "capture", _];
 
     /// <summary>
     /// Builds the actionable message for a <c>oneOf</c> that failed via
@@ -2091,10 +2106,14 @@ internal static class SchemaErrorCollector
 
     /// <summary>
     /// Truncates <paramref name="value"/> to <see cref="MaxOffendingValueChars"/>
-    /// with a "… (N chars total)" tail when it exceeds that bound, returning
-    /// it unchanged otherwise. Never splits a UTF-16 surrogate pair.
+    /// with a "… (N chars total)" tail when it exceeds that bound, then escapes
+    /// the control characters of the part that is shown (see
+    /// <see cref="AuthoredTextEscaper"/>). Never splits a UTF-16 surrogate pair.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The cut comes first, so the bound and the total count the characters the author wrote.
+    /// </para>
     /// <para>
     /// One bound, one reason, recorded HERE rather than restated at each call site. Two classes
     /// of value pass through it. The first is the offending SCALAR of an <c>enum</c> or
@@ -2130,7 +2149,7 @@ internal static class SchemaErrorCollector
     {
         if (value.Length <= MaxOffendingValueChars)
         {
-            return value;
+            return AuthoredTextEscaper.Escape(value);
         }
 
         var cut = MaxOffendingValueChars;
@@ -2140,7 +2159,7 @@ internal static class SchemaErrorCollector
         }
 
         var totalChars = value.Length.ToString(CultureInfo.InvariantCulture);
-        return $"{value[..cut]}... ({totalChars} chars total)";
+        return $"{AuthoredTextEscaper.Escape(value[..cut])}... ({totalChars} chars total)";
     }
 
     /// <summary>

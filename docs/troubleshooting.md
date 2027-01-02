@@ -1701,6 +1701,47 @@ A step's `type` field is well-formed (matches the `<family>.<provider>` pattern)
    vouchfx validate ./tests/e2e
    ```
 
+**A name contains a line break**
+
+**Symptom:**
+```
+FAIL  break-at-end.e2e.yaml
+    [Parse] Parse / AST error: step '(variables)': variables key 'order_id\u000a' may not contain a line break
+FAIL  break-inside.e2e.yaml
+    [Schema] (line 2) Property name 'order\u000aid' may not contain a line break.
+0 valid, 2 invalid (of 2 discovered).
+```
+
+**What it means:**
+A variable or capture name contains a line break (the line feed character). Which message you see depends on where the line break is:
+
+- Inside the name, the schema refuses it: `[Schema]`, with the line number.
+- At the end of the name, the engine refuses it when it reads the scenario: `[Parse]`. For a capture or a step the message gives the line of the step; for a variable it gives only the name. A step `id` that ends in a line break is refused in the same way.
+
+`\u000a` in the message stands for the line break. In these messages, vouchfx shows a control character in an authored name as `\u` and four hexadecimal digits, so search your file for the name without that part.
+
+`validate` exits 4. `run` reports the scenario as Inconclusive and exits 4, unless another result in the same run already selected a nonzero code. Earlier releases accepted a line break at the end of these names.
+
+**Fix:**
+
+Remove the line break from the name. It can come from `\n` in a double-quoted name, or from a block scalar (`|`) used as the name; a step `id` is a value, and a variable or capture name is a key. For a variable name:
+
+```yaml
+# Refused: the quoted key ends in a line break
+variables:
+  "order_id\n": "o-1"
+
+# Refused: a block scalar (|) keeps the line break after its last line
+variables:
+  ? |
+    order_id
+  : "o-1"
+
+# Correct
+variables:
+  order_id: "o-1"
+```
+
 ---
 
 ## Git selection diagnostics

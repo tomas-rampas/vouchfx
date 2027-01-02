@@ -25,6 +25,7 @@ using Json.Schema;
 using Vouchfx.Engine.Compilation.Schema;
 using Vouchfx.Sdk;
 using Vouchfx.Steps.CacheAssert.Redis;
+using Vouchfx.Steps.HttpRest;
 using Vouchfx.Steps.Script.Csharp;
 using Xunit;
 using YamlDotNet.RepresentationModel;
@@ -350,6 +351,119 @@ public sealed class SchemaErrorCollectorTests
         // JSON output must preserve the rendered message, without replacement characters.
         Assert.Equal(error.Message, JsonSerializer.Deserialize<string>(JsonSerializer.Serialize(error.Message)));
         Assert.DoesNotContain("\uFFFD", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/variables/order\nid")]
+    [InlineData("/steps/0/capture/order\nid")]
+    public void ReservedPrefixMessage_LineBreakInName_GivesTheRealCause(string location)
+    {
+        var yaml = location.StartsWith("/variables/", StringComparison.Ordinal)
+            ? """
+              variables:
+                "order\nid": o-1
+              steps:
+                - id: noop
+                  type: noop.echo
+              """
+            : """
+              steps:
+                - id: noop
+                  type: noop.echo
+                  capture:
+                    "order\nid": $.id
+              """;
+
+        var error = Assert.Single(YamlSchemaValidator.Validate(yaml).Errors);
+
+        // The location keeps the raw name: other code compares it.
+        Assert.Equal(location, error.InstanceLocation);
+        Assert.Contains("line break", error.Message, StringComparison.Ordinal);
+        Assert.Contains(@"order\u000aid", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("reserved", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\n", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReservedPrefixMessage_JsonPathKeyWithoutRoot_DoesNotBlameAReservedPrefix()
+    {
+        var registry = StepKindRegistry.BuildAndFreeze(new[] { typeof(HttpRestProvider).Assembly });
+
+        foreach (var (key, display) in new[] { ("id", "id"), (@"order\nid", @"order\u000aid") })
+        {
+            var yaml = $$"""
+                steps:
+                  - id: get-order
+                    type: http.rest
+                    target: orders-api
+                    method: GET
+                    path: /orders/1
+                    expect:
+                      json:
+                        "{{key}}": { exists: true }
+                """;
+
+            var error = Assert.Single(DocumentValidator.Validate(yaml, registry).Errors);
+
+            Assert.StartsWith("/steps/0/expect/json/", error.InstanceLocation, StringComparison.Ordinal);
+            Assert.Contains(
+                $"Property name '{display}' does not match the name pattern required here",
+                error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("reserved", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("line break", error.Message, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Uses JSON instances, so that each message kind is tested with a minimal schema of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("\n", @"\u000a")]
+    [InlineData("\t", @"\u0009")]
+    [InlineData("\r", @"\u000d")]
+    [InlineData("\u001b", @"\u001b")]
+    public void NameDisplay_ControlCharacters_AreEscaped(string control, string escape)
+    {
+        static string Quote(string text) => JsonSerializer.Serialize(text);
+
+        var cases = new[]
+        {
+            (Schema: """{"unevaluatedProperties":false}""",
+                Instance: $$"""{ {{Quote($"a{control}b")}}:1 }""",
+                Expected: $"[unevaluatedProperties] Unknown property 'a{escape}b'"),
+            (Schema: """{"properties":{"mode":{"enum":["good"]} } }""",
+                Instance: $$"""{"mode":{{Quote($"a{control}b")}} }""",
+                Expected: $"[enum] Value 'a{escape}b' is not one of the accepted values for 'mode': good"),
+            (Schema: """{"properties":{"variables":{"propertyNames":{"pattern":"^(?!svc::).*$"} } } }""",
+                Instance: $$"""{"variables":{ {{Quote($"svc::a{control}b")}}:1 } }""",
+                Expected: $"[pattern] Property name 'svc::a{escape}b' begins with an engine-reserved bookkeeping "
+                    + "prefix - see this field's own description for the reserved prefix list."),
+        };
+
+        foreach (var (schema, instance, expected) in cases)
+        {
+            var error = Assert.Single(SchemaErrorCollector.CollectErrors(
+                Evaluate(schema, instance),
+                instance: ParseSchemaElement(instance),
+                schema: ParseSchemaElement(schema)));
+
+            Assert.Equal(expected, error.Message);
+            Assert.DoesNotContain(error.Message, char.IsControl);
+        }
+    }
+
+    [Fact]
+    public void NameDisplay_ControlCharacterInLongName_IsCutBeforeItIsEscaped()
+    {
+        var name = "\n" + new string('a', 200);
+
+        var error = Assert.Single(SchemaErrorCollector.CollectErrors(Evaluate(
+            """{"unevaluatedProperties":false}""",
+            $$"""{ {{JsonSerializer.Serialize(name)}}:1 }""")));
+
+        Assert.Equal(
+            @"[unevaluatedProperties] Unknown property '\u000a" + new string('a', 199) + "... (201 chars total)'",
+            error.Message);
     }
 
     private const string ThreeBranchOneOfSchema = """

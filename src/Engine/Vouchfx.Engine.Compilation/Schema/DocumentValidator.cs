@@ -12,6 +12,7 @@
 // unparseable, the pointer targets the root, or a numeric index is out of
 // range) the prefix is omitted rather than throwing.
 using System.Linq;
+using Vouchfx.Engine.Abstractions;
 using Vouchfx.Sdk;
 using YamlDotNet.RepresentationModel;
 
@@ -382,7 +383,7 @@ public static class DocumentValidator
             errors ??= new List<SchemaValidationError>();
             errors.Add(new SchemaValidationError(
                 pointer,
-                $"unknown step type '{typeValue}' - not a registered provider " +
+                $"unknown step type '{AuthoredTextEscaper.Escape(typeValue)}' - not a registered provider " +
                 "(expected <family>.<provider>, e.g. 'db-assert.postgres')."));
         }
 
